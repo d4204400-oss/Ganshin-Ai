@@ -4,6 +4,8 @@ import com.amgai.aicore.ActionType
 import com.amgai.aicore.AmgaiNetwork
 import com.amgai.aicore.LearningEventType
 import com.amgai.gamecore.OpenWorldArenaSim
+import com.amgai.gamecore.LearnedSkillProgram
+import com.amgai.gamecore.LearnedSkillStep
 import com.amgai.gamecore.PlatformPuzzleSim
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -44,6 +46,37 @@ class EvolutionCoreTest {
             val reloaded = ExperienceMemoryStore(tmp)
             assertEquals(listOf("game_a", "game_b"), reloaded.listKnownGames())
             assertEquals(5.0, reloaded.loadOrCreateProfile("game_a").bestReward, 1e-4)
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `persists learned skill programs across memory store reload`() {
+        val tmp = Files.createTempDirectory("amgai_skills_").toFile()
+        try {
+            val store = ExperienceMemoryStore(tmp)
+            val program = LearnedSkillProgram(
+                skillId = "game_x_123",
+                gameId = "game_x",
+                triggerSignature = 123L,
+                steps = listOf(
+                    LearnedSkillStep(ActionType.MOVE_NORTH, listOf(0.1f, 0.2f)),
+                    LearnedSkillStep(ActionType.JUMP, listOf(0.3f, 0.4f)),
+                    LearnedSkillStep(ActionType.INTERACT, listOf(0.5f))
+                ),
+                accumulatedOutcome = 1.25,
+                uses = 2L,
+                updatedAtMs = 456L
+            )
+            store.saveLearnedSkillPrograms(listOf(program))
+
+            val restored = ExperienceMemoryStore(tmp).loadLearnedSkillPrograms()
+            assertEquals(1, restored.size)
+            assertEquals(program.skillId, restored.single().skillId)
+            assertEquals(program.triggerSignature, restored.single().triggerSignature)
+            assertEquals(program.steps, restored.single().steps)
+            assertEquals(program.accumulatedOutcome, restored.single().accumulatedOutcome, 1e-6)
         } finally {
             tmp.deleteRecursively()
         }
