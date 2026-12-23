@@ -85,10 +85,41 @@ class MainActivity : AppCompatActivity() {
         if (granted) voiceManager.startListening()
     }
 
+    private val notifPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        captureLauncher.launch(mgr.createScreenCaptureIntent())
+    }
+
+    private var realLoopStatusTv: TextView? = null
+    private var selectedRealProfileId = "genshin_impact"
+
     private val statusListener: (RobotStatus) -> Unit = { st ->
         runOnUiThread {
-            headerStatusTv.text = "الإصدار: ${st.weightGeneration} | خطوات التدريب: ${st.totalTrainSteps} | اللعبة: ${st.activeGameName}"
+            val modeLabel = if (st.isRealGameMode) "تحكم حقيقي" else if (st.isRunning) "محاكاة" else "متوقف"
+            headerStatusTv.text = "الحالة: $modeLabel | الإصدار: ${st.weightGeneration} | تدريب: ${st.totalTrainSteps} | ${st.activeGameName}"
+            realLoopStatusTv?.text = buildRealLoopSummary(st)
         }
+    }
+
+    private fun buildRealLoopSummary(st: RobotStatus): String = buildString {
+        appendLine("التقاط الشاشة: ${if (AmgaiRuntime.screenCaptureActive) "متصل ✓" else "غير مفعّل ✗"} | الوصول: ${if (AmgaiRuntime.accessibilityConnected) "متصل ✓" else "غير مفعّل ✗"}")
+        appendLine("الحزمة المكتشفة: ${st.detectedPackage.ifBlank { "—" }} | ملف التحكم: ${AmgaiRuntime.currentControlGameId}")
+        appendLine("الإيماءات المُرسلة: ${st.realGesturesDispatched} | دفعات التدريب الحي: ${st.realOnlineTrainBatches} | تغيّر المشهد: ${"%.3f".format(Locale.US, st.lastVisualDelta)}")
+        appendLine("تكيفات الأزرار: ${AmgaiRuntime.realGameController.totalAdaptations} | حالات جديدة مكتشفة: ${AmgaiRuntime.realGameController.discoveredStatesCount()}")
+        append(st.realLoopHint)
+    }
+
+    private fun requestScreenCaptureWithNotifPerm() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        captureLauncher.launch(mgr.createScreenCaptureIntent())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -195,6 +226,7 @@ class MainActivity : AppCompatActivity() {
         contentContainer.removeAllViews()
         liveArenaView = null
         arenaStatsTv = null
+        realLoopStatusTv = null
         when (currentTab) {
             0 -> renderHomeTab()
             1 -> renderEvolutionTab()
@@ -210,7 +242,7 @@ class MainActivity : AppCompatActivity() {
         contentContainer.addView(makeCard("#131D31", "#24324D").apply {
             addView(sectionTitle("حالة النموذج المخصص (أوزان من الصفر)"))
             addView(bodyText(
-                "الإصدار: ${net.config.version}\n" +
+                "الإصدار: ${net.config.version} (${net.generationTag})\n" +
                     "عدد المعاملات: ${net.parameterCount()} (Conv2d + LayerNorm + GRU + Actor-Critic + Curiosity)\n" +
                     "Qwen3-VL كنواة أساسية: لا\n" +
                     "خطوات تدريب الأوزان: ${net.totalTrainSteps} | مسافة L2: ${"%.4f".format(Locale.US, net.cumulativeWeightDelta)}\n" +
@@ -218,9 +250,69 @@ class MainActivity : AppCompatActivity() {
             ))
         })
 
-        // Multi-game selector
+        // REAL ANDROID GAMES CLOSED-LOOP CONTROL (MediaProjection -> SceneAnalyzer -> AmgaiNetwork -> Accessibility)
+        contentContainer.addView(makeCard("#131D31", "#10B981").apply {
+            addView(sectionTitle("1. التحكم الفعلي بألعاب Android (MediaProjection + Accessibility)"))
+            val rStatus = bodyText(buildRealLoopSummary(AmgaiRuntime.status))
+            realLoopStatusTv = rStatus
+            addView(rStatus)
+
+            val profRow = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+            val realProfiles = listOf(
+                "genshin_impact" to "Genshin (قراءة/تحكم فقط)",
+                AmgaiRuntime.currentControlGameId.takeIf { it.startsWith("auto_") }?.let { it to "اللعبة المكتشفة" } ?: ("sandbox_open_world" to "ملف افتراضي")
+            )
+            realProfiles.forEach { (pid, label) ->
+                profRow.addView(makeActionBtn(label, if (pid == selectedRealProfileId) "#059669" else "#1B2842") {
+                    selectedRealProfileId = pid
+                    AmgaiRuntime.pluginRegistry.getById(pid)?.let { AmgaiRuntime.onForegroundGameChanged(it) }
+                    renderCurrentTab()
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+            }
+            addView(profRow)
+
+            val r1 = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+            r1.addView(makeActionBtn("أيقونة الروبوت العائمة", "#0284C7") { launchRobotOverlay() },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+            r1.addView(makeActionBtn("إعدادات الوصول", "#4F46E5") {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(r1)
+
+            addView(makeActionBtn("تفعيل التقاط الشاشة (MediaProjection)", "#7C3AED") {
+                requestScreenCaptureWithNotifPerm()
+            })
+
+            val chkRealTrain = CheckBox(this@MainActivity).apply {
+                text = "تفعيل التدريب الفعلي للأوزان أثناء التحكم الحقيقي (Backprop + Adam)"
+                isChecked = AmgaiRuntime.realGameTrainEnabled
+                setTextColor(Color.parseColor("#E2E8F0"))
+                textSize = 11.5f
+                setOnCheckedChangeListener { _, checked -> AmgaiRuntime.realGameTrainEnabled = checked }
+            }
+            addView(chkRealTrain)
+
+            val ctrlRow = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+            ctrlRow.addView(makeActionBtn("بدء التحكم الحقيقي", "#059669") {
+                stopAutonomousPlay() // Avoid competing with sandbox loop
+                val (_, msg) = AmgaiRuntime.startRealGameLoop(selectedRealProfileId)
+                rStatus.text = buildRealLoopSummary(AmgaiRuntime.status) + "\n$msg"
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+            ctrlRow.addView(makeActionBtn("إيقاف التحكم الحقيقي", "#E11D48") {
+                AmgaiRuntime.stopRealGameLoop()
+                rStatus.text = buildRealLoopSummary(AmgaiRuntime.status)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(ctrlRow)
+
+            addView(makeActionBtn("إعادة ضبط معايرة الأزرار للعبة الحالية", "#475569") {
+                AmgaiRuntime.resetControlBindingsForActiveGame()
+                rStatus.text = buildRealLoopSummary(AmgaiRuntime.status) + "\nتمت إعادة ضبط الإحداثيات الافتراضية وحفظها."
+            })
+        })
+
+        // Multi-game SANDBOX selector
         contentContainer.addView(makeCard("#131D31", "#24324D").apply {
-            addView(sectionTitle("اختيار اللعبة / البيئة التجريبية"))
+            addView(sectionTitle("2. بيئات المحاكاة الداخلية للتدريب الآمن (Sandbox)"))
             val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
             val games = listOf(
                 "sandbox_open_world" to "عالم مفتوح",
@@ -244,53 +336,36 @@ class MainActivity : AppCompatActivity() {
             addView(row)
         })
 
-        // Live Arena View
+        // Live Sandbox Arena View
         val arenaCard = makeCard("#131D31", "#38BDF8")
-        arenaCard.addView(sectionTitle("ساحة اللعب المستقل المباشرة"))
+        arenaCard.addView(sectionTitle("ساحة المحاكاة المباشرة (للتدريب والتقييم الآمن)"))
         val arena = ArenaView(this)
         liveArenaView = arena
-        arenaCard.addView(arena, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(220)).apply {
+        arenaCard.addView(arena, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(200)).apply {
             topMargin = dp(6)
         })
         AmgaiRuntime.lastFramePixels?.let { arena.renderFrame(it, AmgaiRuntime.lastFrameWidth, AmgaiRuntime.lastFrameHeight) }
 
-        val statsTv = bodyText("اضغط (بدء اللعب المستقل) ليشاهد النموذج المشهد ويستكشف ويتعلم ذاتياً.")
+        val statsTv = bodyText("ملاحظة: هذه الساحة للتدريب التجريبي الآمن وليست تحكماً بلعبة خارجية.")
         arenaStatsTv = statsTv
         arenaCard.addView(statsTv)
 
         val chkTrain = CheckBox(this).apply {
-            text = "تفعيل التدريب الفعلي للأوزان أثناء اللعب (Backprop + Adam)"
+            text = "تفعيل التدريب الفعلي للأوزان أثناء المحاكاة (Backprop + Adam)"
             isChecked = trainWhilePlaying
             setTextColor(Color.parseColor("#E2E8F0"))
-            textSize = 12f
+            textSize = 11.5f
             setOnCheckedChangeListener { _, checked -> trainWhilePlaying = checked }
         }
         arenaCard.addView(chkTrain)
 
         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        btnRow.addView(makeActionBtn("بدء اللعب المستقل", "#059669") { startAutonomousPlay() },
+        btnRow.addView(makeActionBtn("بدء المحاكاة", "#0284C7") { startAutonomousPlay() },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-        btnRow.addView(makeActionBtn("إيقاف", "#E11D48") { stopAutonomousPlay() },
+        btnRow.addView(makeActionBtn("إيقاف المحاكاة", "#E11D48") { stopAutonomousPlay() },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         arenaCard.addView(btnRow)
         contentContainer.addView(arenaCard)
-
-        // Overlay & Device Integration controls
-        contentContainer.addView(makeCard("#131D31", "#24324D").apply {
-            addView(sectionTitle("التكامل مع ألعاب Android الحقيقية"))
-            addView(bodyText("يتطلب إذن الظهور فوق التطبيقات لأيقونة الروبوت العائمة، وإمكانية الوصول للتحكم، والتقاط الشاشة للتحليل."))
-            val r1 = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
-            r1.addView(makeActionBtn("أيقونة الروبوت العائمة", "#0284C7") { launchRobotOverlay() },
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-            r1.addView(makeActionBtn("إعدادات الوصول", "#4F46E5") {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(r1)
-            addView(makeActionBtn("تفعيل التقاط الشاشة (MediaProjection)", "#7C3AED") {
-                val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                captureLauncher.launch(mgr.createScreenCaptureIntent())
-            })
-        })
     }
 
     private fun startAutonomousPlay() {
@@ -460,6 +535,26 @@ class MainActivity : AppCompatActivity() {
                 }
             })
             addView(resultTv)
+            val ckpts = AmgaiRuntime.evolutionSystem.listCheckpoints()
+            addView(bodyText("آخر جيل محفوظ: ${AmgaiRuntime.evolutionSystem.currentGeneration()} | نقاط التفتيش المتوفرة: ${ckpts.size}"))
+            addView(makeActionBtn("تراجع يدوي لآخر نقطة تفتيش سابقة", "#475569") {
+                val target = ckpts.firstOrNull { it.name != AmgaiRuntime.activeModelFile.name } ?: ckpts.firstOrNull()
+                if (target == null) {
+                    resultTv.text = "لا توجد نقاط تفتيش محفوظة إضافية للتراجع إليها."
+                } else {
+                    val net = AmgaiRuntime.ensureCoreNetworkLoaded()
+                    val ok = AmgaiRuntime.evolutionSystem.rollbackToCheckpoint(net, target)
+                    if (ok) {
+                        AmgaiRuntime.saveActiveCheckpoint()
+                        AmgaiRuntime.updateStatus {
+                            it.copy(totalTrainSteps = net.totalTrainSteps, weightGeneration = net.generationTag)
+                        }
+                        resultTv.text = "تم التراجع بنجاح إلى نقطة التفتيش: ${target.name} (الإصدار: ${net.generationTag})"
+                    } else {
+                        resultTv.text = "تعذر قراءة نقطة التفتيش ${target.name}."
+                    }
+                }
+            })
         })
 
         contentContainer.addView(makeCard("#131D31", "#24324D").apply {
@@ -502,28 +597,51 @@ class MainActivity : AppCompatActivity() {
         contentContainer.addView(makeCard("#131D31", "#FBBF24").apply {
             addView(sectionTitle("إنشاء تطبيق Android وبناء APK محلياً"))
             val tc = AmgaiRuntime.apkBuilder.probeToolchain()
-            addView(bodyText(
+            addView(bodyText(buildString {
+                appendLine("المعمارية: ${tc.deviceArch} | تنفيذ W^X: ${if (tc.wxExecutable) "مسموح ✓" else "مقيّد/غير متاح"}")
+                appendLine("مسار المكتبات الأصلية: ${tc.nativeLibraryDir ?: "—"}")
+                appendLine("مسار الحزمة المحلية: ${AmgaiRuntime.toolchainDir.absolutePath}")
+                appendLine("ToolProvider javac: ${if (tc.inProcessJavacAvailable) "✓" else "✗"} | d8.jar: ${if (tc.d8Jar != null) "✓" else "✗"} | ecj.jar: ${if (tc.ecjJar != null) "✓" else "✗"} | apksigner.jar: ${if (tc.apksignerJar != null) "✓" else "✗"}")
                 if (tc.canBuildStandalone || tc.canBuildViaGradle) {
-                    "حالة أدوات البناء المحلية: جاهزة (standalone=${tc.canBuildStandalone}, gradle=${tc.canBuildViaGradle})"
+                    append("حالة أدوات البناء: جاهزة (standalone=${tc.canBuildStandalone}, gradle=${tc.canBuildViaGradle})")
                 } else {
-                    "حالة أدوات البناء على هذا الهاتف: غير مكتملة (${tc.missingItems.joinToString("، ")}).\n" +
-                        "مسار وضع حزمة ARM64 المحلية: ${AmgaiRuntime.toolchainDir.absolutePath}"
+                    append("حالة أدوات البناء على هذا الهاتف: غير مكتملة (${tc.missingItems.joinToString("، ")})")
                 }
-            ))
+            }))
+
+            val etProjName = EditText(this@MainActivity).apply {
+                setText("AmgaiUserNotes")
+                hint = "اسم المشروع"
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#94A3B8"))
+            }
+            val etPkgName = EditText(this@MainActivity).apply {
+                setText("com.amgai.usernotes")
+                hint = "اسم الحزمة (Package)"
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#94A3B8"))
+            }
+            addView(etProjName)
+            addView(etPkgName)
+
             addView(makeActionBtn("إنشاء مشروع Android + محاولة بناء APK والتحقق", "#D97706") {
+                val projName = etProjName.text.toString().trim().ifBlank { "AmgaiUserNotes" }
+                val pkgName = etPkgName.text.toString().trim().ifBlank { "com.amgai.usernotes" }
                 AmgaiRuntime.updateStatus { it.copy(isBuildingApk = true) }
                 outputTv.text = "جارٍ توليد المشروع وفحص أدوات البناء..."
                 uiScope.launch(Dispatchers.IO) {
                     val proj = AmgaiRuntime.devEngine.scaffoldAndroidApp(
-                        projectName = "AmgaiUserNotes",
-                        packageName = "com.amgai.usernotes",
-                        appTitleAr = "مفكرة AMGAI",
+                        projectName = projName,
+                        packageName = pkgName,
+                        appTitleAr = projName,
                         includeDatabase = true,
                         includeTests = true
                     )
-                    val apkOut = File(AmgaiRuntime.generatedApksDir, "amgai_user_notes.apk")
+                    val apkOut = File(AmgaiRuntime.generatedApksDir, "${projName.lowercase(Locale.ROOT)}.apk")
                     val build = AmgaiRuntime.apkBuilder.buildProject(proj.rootDir, apkOut)
-                    if (build.success) AmgaiRuntime.lastGeneratedApk = build.apkFile
+                    if (build.success && build.verification?.isSigned == true) {
+                        AmgaiRuntime.lastGeneratedApk = build.apkFile
+                    }
                     AmgaiRuntime.memoryStore.recordCreatedProject(
                         proj.projectName, "Java/XML", proj.rootDir.absolutePath,
                         if (build.success) "VERIFIED_APK" else build.mode
@@ -531,18 +649,25 @@ class MainActivity : AppCompatActivity() {
                     AmgaiRuntime.updateStatus { it.copy(isBuildingApk = false) }
                     withContext(Dispatchers.Main) {
                         outputTv.text = buildString {
-                            appendLine("المشروع: ${proj.projectName} (${proj.filesCreated.size} ملف)")
+                            appendLine("المشروع: ${proj.projectName} (${proj.filesCreated.size} ملف) | المسار: ${proj.rootDir.absolutePath}")
                             appendLine("النتيجة: ${if (build.success) "تم بناء APK والتحقق منه ✓" else "لم يكتمل البناء (${build.mode})"}")
-                            build.verification?.let { appendLine("التحقق: ${it.reason} | الحجم: ${it.sizeBytes} بايت") }
+                            build.verification?.let {
+                                appendLine("التوقيع: signed=${it.isSigned} | verified=${it.signatureVerified} | الحجم: ${it.sizeBytes} بايت")
+                                appendLine("التحقق: ${it.reason}")
+                            }
                             build.missingToolchainMessage?.let { appendLine(it) }
+                            if (build.buildLog.isNotBlank()) {
+                                appendLine("\n--- سجل البناء ---")
+                                append(build.buildLog.takeLast(1200))
+                            }
                         }
                     }
                 }
             })
-            addView(makeActionBtn("تثبيت آخر APK موثّق (مثبّت Android الرسمي)", "#059669") {
+            addView(makeActionBtn("تثبيت آخر APK موثّق وموقّع (مثبّت Android الرسمي)", "#059669") {
                 val apk = AmgaiRuntime.lastGeneratedApk
                 if (apk == null) {
-                    outputTv.text = "لا يوجد ملف APK موثّق جاهز للتثبيت بعد."
+                    outputTv.text = "لا يوجد ملف APK موثّق وموقّع جاهز للتثبيت بعد."
                 } else {
                     val (_, msg) = ApkInstallerHelper.openOfficialInstaller(this@MainActivity, apk)
                     outputTv.text = msg
@@ -640,13 +765,19 @@ class MainActivity : AppCompatActivity() {
         val cmd = raw.trim().lowercase(Locale.ROOT)
         chatHistory.add("أنت: $raw")
         val reply = when {
+            cmd.contains("حقيقي") || cmd.contains("real game") || cmd.contains("genshin") -> {
+                stopAutonomousPlay()
+                val (_, msg) = AmgaiRuntime.startRealGameLoop(selectedRealProfileId)
+                msg
+            }
             cmd.contains("ابدأ") || cmd.contains("شغل") || cmd.contains("start") -> {
                 startAutonomousPlay()
-                "تم بدء اللعب والاستكشاف المستقل."
+                "تم بدء اللعب والاستكشاف داخل بيئة المحاكاة الآمنة."
             }
             cmd.contains("توقف") || cmd.contains("ايقاف") || cmd.contains("إيقاف") || cmd.contains("stop") -> {
                 stopAutonomousPlay()
-                "تم إيقاف التشغيل وحفظ الأوزان الحالية."
+                AmgaiRuntime.stopRealGameLoop()
+                "تم إيقاف التشغيل وحفظ الأوزان ومعايرة الأزرار."
             }
             cmd.contains("تشخيص") || cmd.contains("فحص") -> {
                 val issues = DiagnosticsEngine.runFullScan(this).filter { it.severity != "OK" }
@@ -665,9 +796,9 @@ class MainActivity : AppCompatActivity() {
             }
             else -> {
                 val st = AmgaiRuntime.status
-                "الحالة الحالية: المحرك ${if (st.engineReady) "جاهز" else "غير جاهز"}، " +
-                    "اللعب ${if (st.isRunning) "نشط" else "متوقف"}، " +
-                    "خطوات التدريب ${st.totalTrainSteps}، آخر فعل ${st.lastActionAr}."
+                "الحالة: ${if (st.isRealGameMode) "تحكم حقيقي" else if (st.isRunning) "محاكاة" else "متوقف"}، " +
+                    "المحرك ${if (st.engineReady) "جاهز" else "غير جاهز"}، " +
+                    "إيماءات ${st.realGesturesDispatched}، تدريب ${st.totalTrainSteps}، آخر فعل ${st.lastActionAr}."
             }
         }
         chatHistory.add("AMGAI: $reply")

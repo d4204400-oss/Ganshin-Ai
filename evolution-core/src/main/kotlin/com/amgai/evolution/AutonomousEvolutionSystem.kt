@@ -52,7 +52,51 @@ class AutonomousEvolutionSystem(
 ) {
     private val evoLog = File(checkpointsDir.apply { mkdirs() }, "evolution_log.tsv")
     private val history = mutableListOf<EvolutionGenerationResult>()
-    private var generationCounter = 0
+    private var generationCounter = restoreGenerationCounter()
+
+    private fun restoreGenerationCounter(): Int {
+        var maxGen = 0
+        if (evoLog.exists()) {
+            evoLog.readLines().drop(1).forEach { line ->
+                val g = line.split('\t').firstOrNull()?.toIntOrNull() ?: 0
+                if (g > maxGen) maxGen = g
+            }
+        }
+        checkpointsDir.listFiles()?.forEach { f ->
+            val match = Regex("""amgai_gen_(\d+)\.bin""").matchEntire(f.name)
+            val g = match?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            if (g > maxGen) maxGen = g
+        }
+        return maxGen
+    }
+
+    fun currentGeneration(): Int = generationCounter
+
+    fun listCheckpoints(): List<File> =
+        checkpointsDir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".bin") }
+            ?.sortedByDescending { it.lastModified() }
+            ?: emptyList()
+
+    fun rollbackToCheckpoint(activeNetwork: AmgaiNetwork, checkpointFile: File): Boolean {
+        return runCatching {
+            val loaded = CheckpointIO.load(checkpointFile)
+            activeNetwork.restoreFrom(loaded)
+            memoryStore.recordAudit(
+                LearningAuditRecord(
+                    timestampMs = System.currentTimeMillis(),
+                    type = LearningEventType.EXPERIENCE_STORAGE,
+                    gameId = "evolution_suite",
+                    step = generationCounter.toLong(),
+                    weightL2Delta = 0.0,
+                    loss = activeNetwork.lastLoss,
+                    reward = 0.0,
+                    note = "manual_rollback:${checkpointFile.name}"
+                )
+            )
+            true
+        }.getOrDefault(false)
+    }
 
     fun history(): List<EvolutionGenerationResult> = history.toList()
 
@@ -282,8 +326,10 @@ class AutonomousEvolutionSystem(
         val candEvals = evaluateSuite(candidate, envFactories, evalSeeds)
         val candFitness = candEvals.map { it.fitness }.average()
 
+        val baselineWeights = backupSnap.snapshotWeights()
         val promoted = candFitness > baseFitness + 1e-4
         val rolledBack = !promoted
+        val totalWeightDelta = if (promoted) candidate.totalDistanceTo(baselineWeights) else 0.0
         var savedPath: String? = null
 
         val note: String
@@ -326,7 +372,7 @@ class AutonomousEvolutionSystem(
                 type = if (promoted) LearningEventType.WEIGHT_TRAINING else LearningEventType.EXPERIENCE_STORAGE,
                 gameId = "evolution_suite",
                 step = generationCounter.toLong(),
-                weightL2Delta = if (promoted) mutationDelta else 0.0,
+                weightL2Delta = totalWeightDelta,
                 loss = activeNetwork.lastLoss,
                 reward = if (promoted) candFitness else baseFitness,
                 note = note
@@ -340,7 +386,7 @@ class AutonomousEvolutionSystem(
             promoted = promoted,
             rolledBack = rolledBack,
             mutationStd = mutationStd,
-            mutationL2Delta = mutationDelta,
+            mutationL2Delta = if (promoted) totalWeightDelta else mutationDelta,
             weaknessDetected = weakness,
             proposedBlueprint = blueprint,
             checkpointPath = savedPath,

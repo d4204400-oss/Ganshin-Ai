@@ -19,12 +19,8 @@ import android.widget.TextView
 
 /**
  * Floating draggable robot badge shown over supported apps.
- * Displays live state indicators for:
- *  - Engine ready / Problem detected
- *  - Running / Paused
- *  - Learning / Training active
- *  - Scene analysis active
- *  - APK build active
+ * Displays live state indicators and lets the user START / STOP real-game autonomous control
+ * and toggle online weight training directly while inside a game (e.g., Genshin Impact).
  */
 class RobotOverlayService : Service() {
     private var windowManager: WindowManager? = null
@@ -32,6 +28,8 @@ class RobotOverlayService : Service() {
     private var badgeIcon: ImageView? = null
     private var statusPanel: LinearLayout? = null
     private var statusText: TextView? = null
+    private var togglePlayBtn: TextView? = null
+    private var toggleTrainBtn: TextView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var expanded = false
 
@@ -78,12 +76,50 @@ class RobotOverlayService : Service() {
 
         val tv = TextView(this).apply {
             setTextColor(Color.WHITE)
-            textSize = 11f
+            textSize = 10.5f
             text = "AMGAI جاهز"
         }
+
+        val btnTogglePlay = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor("#059669"))
+            }
+            text = "تشغيل التحكم الحقيقي"
+            setOnClickListener {
+                if (AmgaiRuntime.isRealGameLoopRunning()) {
+                    AmgaiRuntime.stopRealGameLoop()
+                } else {
+                    val (_, msg) = AmgaiRuntime.startRealGameLoop()
+                    statusText?.text = msg
+                }
+            }
+        }
+
+        val btnToggleTrain = TextView(this).apply {
+            setTextColor(Color.parseColor("#E2E8F0"))
+            textSize = 10.5f
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor("#4F46E5"))
+            }
+            text = "التعلم أثناء اللعب: مفعل"
+            setOnClickListener {
+                AmgaiRuntime.realGameTrainEnabled = !AmgaiRuntime.realGameTrainEnabled
+                AmgaiRuntime.updateStatus { it.copy(isLearning = AmgaiRuntime.realGameTrainEnabled && it.isRunning) }
+            }
+        }
+
         val btnOpen = TextView(this).apply {
             setTextColor(Color.parseColor("#38BDF8"))
             textSize = 11f
+            gravity = Gravity.CENTER
             setPadding(0, dp(6), 0, 0)
             text = "فتح لوحة التحكم"
             setOnClickListener {
@@ -92,11 +128,20 @@ class RobotOverlayService : Service() {
                 })
             }
         }
+
         panel.addView(tv)
+        panel.addView(btnTogglePlay, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) })
+        panel.addView(btnToggleTrain, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(4) })
         panel.addView(btnOpen)
 
         container.addView(badge, LinearLayout.LayoutParams(dp(54), dp(54)))
-        container.addView(panel, LinearLayout.LayoutParams(dp(170), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        container.addView(panel, LinearLayout.LayoutParams(dp(196), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(4)
         })
 
@@ -157,6 +202,8 @@ class RobotOverlayService : Service() {
         badgeIcon = badge
         statusPanel = panel
         statusText = tv
+        togglePlayBtn = btnTogglePlay
+        toggleTrainBtn = btnToggleTrain
         runCatching { windowManager?.addView(container, params) }
     }
 
@@ -170,13 +217,21 @@ class RobotOverlayService : Service() {
             else -> "#64748B"
         }
         (badgeIcon?.background as? GradientDrawable)?.setStroke(dp(3), Color.parseColor(strokeHex))
+
+        val realRunning = AmgaiRuntime.isRealGameLoopRunning()
+        togglePlayBtn?.text = if (realRunning) "إيقاف التحكم الحقيقي" else "تشغيل التحكم الحقيقي"
+        (togglePlayBtn?.background as? GradientDrawable)?.setColor(
+            Color.parseColor(if (realRunning) "#E11D48" else "#059669")
+        )
+        toggleTrainBtn?.text = if (AmgaiRuntime.realGameTrainEnabled) "التعلم أثناء اللعب: مفعل" else "التعلم أثناء اللعب: متوقف"
+
         statusText?.text = buildString {
-            appendLine(if (st.engineReady) "المحرك: جاهز" else "المحرك: غير محمّل")
-            appendLine("التشغيل: ${if (st.isRunning) "يعمل" else "متوقف"} | التعلم: ${if (st.isLearning) "نشط" else "خامل"}")
-            appendLine("تحليل المشهد: ${if (st.isAnalyzingScene) "نشط" else "متوقف"}")
-            appendLine("بناء APK: ${if (st.isBuildingApk) "قيد التنفيذ" else "لا يوجد"}")
+            appendLine("اللعبة: ${st.activeGameName}")
+            appendLine("شاشة: ${if (AmgaiRuntime.screenCaptureActive) "✓" else "✗"} | تحكم: ${if (AmgaiRuntime.accessibilityConnected) "✓" else "✗"}")
+            appendLine("إيماءات: ${st.realGesturesDispatched} | دفعات تدريب: ${st.realOnlineTrainBatches}")
+            appendLine("آخر فعل: ${st.lastActionAr} | Δ: ${"%.3f".format(st.lastVisualDelta)}")
             if (st.hasProblem) append("تنبيه: ${st.problemMessage}")
-            else append("آخر فعل: ${st.lastActionAr}")
+            else append(st.realLoopHint)
         }
     }
 

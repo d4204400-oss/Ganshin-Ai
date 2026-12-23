@@ -74,4 +74,15 @@ class DevEngineTest {
             tmp.deleteRecursively()
         }
     }
+
+    @Test
+    fun `probeToolchain reports architecture wx status and signing verification`() {
+        val builder = LocalApkBuilder()
+        val tc = builder.probeToolchain()
+        assertTrue(tc.deviceArch.isNotBlank())
+        assertTrue("Host Linux SDK should allow standalone build", tc.canBuildStandalone)
+        assertTrue("Host Linux SDK should report W^X executable", tc.wxExecutable)
+        assertTrue(tc.wxDiagnostic.isNotBlank())
+        assertTrue(tc.keytoolBin != null)
+    }
 }

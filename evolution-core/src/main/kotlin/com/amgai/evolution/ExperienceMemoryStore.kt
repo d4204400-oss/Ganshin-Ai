@@ -250,8 +250,59 @@ class ExperienceMemoryStore(val rootDir: File) {
         }
     }
 
+    @Synchronized
     fun recordCreatedProject(name: String, language: String, path: String, apkStatus: String) {
         projectsLog.appendText("${System.currentTimeMillis()}\t$name\t$language\t$path\t$apkStatus\n")
+    }
+
+    /**
+     * Persists learned per-game virtual control bindings inside the game's isolated folder (`controls.tsv`).
+     */
+    @Synchronized
+    fun saveControlBindings(gameId: String, bindings: Map<ActionType, com.amgai.gamecore.ControlBinding>) {
+        val file = File(gameDir(gameId), "controls.tsv")
+        val content = buildString {
+            appendLine("action\tnormX\tnormY\tswipeDx\tswipeDy\tholdMs\teffectScore\ttrials")
+            bindings.values.sortedBy { it.action.index }.forEach { b ->
+                appendLine(
+                    String.format(
+                        Locale.US,
+                        "%s\t%.5f\t%.5f\t%.5f\t%.5f\t%d\t%.6f\t%d",
+                        b.action.name, b.normX, b.normY, b.swipeDx, b.swipeDy, b.holdMs, b.observedEffectScore, b.trials
+                    )
+                )
+            }
+        }
+        file.writeText(content)
+    }
+
+    /**
+     * Loads previously calibrated per-game control bindings if present.
+     */
+    @Synchronized
+    fun loadControlBindings(gameId: String): Map<ActionType, com.amgai.gamecore.ControlBinding> {
+        val file = File(gameDir(gameId), "controls.tsv")
+        if (!file.exists()) return emptyMap()
+        val out = linkedMapOf<ActionType, com.amgai.gamecore.ControlBinding>()
+        file.readLines().drop(1).forEach { line ->
+            val p = line.split('\t')
+            if (p.size < 8) return@forEach
+            val action = runCatching { ActionType.valueOf(p[0]) }.getOrNull() ?: return@forEach
+            val b = runCatching {
+                com.amgai.gamecore.ControlBinding(
+                    action = action,
+                    normX = p[1].toFloat().coerceIn(0.02f, 0.98f),
+                    normY = p[2].toFloat().coerceIn(0.02f, 0.98f),
+                    swipeDx = p[3].toFloat().coerceIn(-0.4f, 0.4f),
+                    swipeDy = p[4].toFloat().coerceIn(-0.4f, 0.4f),
+                    holdMs = p[5].toLong().coerceIn(40L, 1200L),
+                    observedEffectScore = p[6].toFloat().coerceAtLeast(0f),
+                    trials = p[7].toInt().coerceAtLeast(0)
+                )
+            }.getOrNull() ?: return@forEach
+            out[action] = b
+        }
+        return out
     }
 
     fun listKnownGames(): List<String> =

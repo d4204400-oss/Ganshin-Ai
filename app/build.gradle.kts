@@ -16,9 +16,22 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        val ksPath = System.getenv("AMGAI_KEYSTORE_PATH") ?: project.findProperty("AMGAI_KEYSTORE_PATH")?.toString()
+        if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
+            create("release") {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("AMGAI_KEYSTORE_PASS") ?: project.findProperty("AMGAI_KEYSTORE_PASS")?.toString() ?: ""
+                keyAlias = System.getenv("AMGAI_KEY_ALIAS") ?: project.findProperty("AMGAI_KEY_ALIAS")?.toString() ?: "amgai"
+                keyPassword = System.getenv("AMGAI_KEY_PASS") ?: project.findProperty("AMGAI_KEY_PASS")?.toString() ?: storePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

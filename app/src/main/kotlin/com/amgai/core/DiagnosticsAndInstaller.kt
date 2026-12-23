@@ -21,9 +21,9 @@ data class DiagnosticItem(
  *  - RAM / heap pressure
  *  - Core model load state & double-load guard (including optional Qwen3-VL)
  *  - Storage space
- *  - Overlay / Accessibility / ScreenCapture services
- *  - Control responsiveness
- *  - Local APK build toolchain availability
+ *  - Overlay / Accessibility / ScreenCapture / Real-game closed-loop status
+ *  - Control responsiveness & learned bindings
+ *  - Local APK build toolchain availability (ARM64, W^X, nativeLibraryDir, JAR fallbacks)
  */
 object DiagnosticsEngine {
     fun runFullScan(context: Context): List<DiagnosticItem> {
@@ -75,22 +75,38 @@ object DiagnosticsEngine {
             )
         )
 
-        // 4) Android services
+        // 4) Android services & Real-game loop
         val overlayOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true
         items.add(
             DiagnosticItem(
                 title = "أيقونة الروبوت العائمة (Overlay)",
                 severity = if (overlayOk) "OK" else "WARN",
                 details = if (overlayOk) "الإذن ممنوح" else "بانتظار إذن الظهور فوق التطبيقات",
-                repairHint = if (overlayOk) "جاهزة للعرض." else "فعّل إذن الظهور فوق التطبيقات من الإعدادات."
+                repairHint = if (overlayOk) "جاهزة للعرض والتحكم السريع فوق الألعاب." else "فعّل إذن الظهور فوق التطبيقات من الإعدادات."
+            )
+        )
+        items.add(
+            DiagnosticItem(
+                title = "التقاط الشاشة (MediaProjection)",
+                severity = if (AmgaiRuntime.screenCaptureActive) "OK" else "WARN",
+                details = if (AmgaiRuntime.screenCaptureActive) {
+                    "نشط (آخر إطار: ${ScreenCaptureService.latestFrame?.width ?: 0}x${ScreenCaptureService.latestFrame?.height ?: 0})"
+                } else {
+                    ScreenCaptureService.lastError ?: "غير مفعّل حالياً (لا يصل إطار لعبة حقيقية للنموذج)"
+                },
+                repairHint = "فعّل التقاط الشاشة من تبويب الرئيسية لإدخال إطارات اللعبة الحقيقية إلى النموذج."
             )
         )
         items.add(
             DiagnosticItem(
                 title = "خدمة التحكم بالألعاب (Accessibility)",
                 severity = if (AmgaiRuntime.accessibilityConnected) "OK" else "WARN",
-                details = if (AmgaiRuntime.accessibilityConnected) "متصلة ونشطة" else "غير مفعّلة حالياً (يعمل وضع المحاكاة الداخلي)",
-                repairHint = "فعّل الخدمة في إعدادات إمكانية الوصول للتحكم الفعلي في الألعاب الخارجية."
+                details = if (AmgaiRuntime.accessibilityConnected) {
+                    "متصلة | الحزمة المكتشفة: ${GameAccessibilityService.lastForegroundPackage ?: "—"} | إيماءات: ${AmgaiRuntime.realGameController.totalDispatchedGestures}"
+                } else {
+                    "غير مفعّلة حالياً (يعمل وضع المحاكاة الداخلي فقط)"
+                },
+                repairHint = "فعّل الخدمة في إعدادات إمكانية الوصول لإرسال الإيماءات الفعلية للعبة."
             )
         )
 
@@ -98,28 +114,35 @@ object DiagnosticsEngine {
         val resp = AmgaiRuntime.controlTracker.overallResponsiveness()
         items.add(
             DiagnosticItem(
-                title = "استجابة أزرار التحكم",
+                title = "استجابة ومعايرة أزرار التحكم",
                 severity = if (resp < 0.2f) "WARN" else "OK",
-                details = "متوسط تغيّر المشهد بعد الفعل: ${(resp * 100).toInt()}%",
-                repairHint = if (resp < 0.2f) "عدّل إحداثيات الأزرار أو أعد المعايرة." else "الاستجابة طبيعية."
+                details = "متوسط تغيّر المشهد بعد الفعل: ${(resp * 100).toInt()}% | اللعبة النشطة: ${AmgaiRuntime.currentControlGameId} | تكيفات: ${AmgaiRuntime.realGameController.totalAdaptations}",
+                repairHint = if (resp < 0.2f) "عدّل إحداثيات الأزرار أو أعد المعايرة التلقائية." else "الاستجابة طبيعية."
             )
         )
 
-        // 6) Local APK Toolchain
+        // 6) Local APK Toolchain (ARM64 + W^X + JARs)
         val tc = AmgaiRuntime.apkBuilder.probeToolchain()
         items.add(
             DiagnosticItem(
-                title = "أدوات بناء APK المحلية",
+                title = "أدوات بناء APK المحلية (${tc.deviceArch})",
                 severity = if (tc.canBuildStandalone || tc.canBuildViaGradle) "OK" else "WARN",
-                details = if (tc.canBuildStandalone || tc.canBuildViaGradle) {
-                    "جاهزة محلياً (standalone=${tc.canBuildStandalone}, gradle=${tc.canBuildViaGradle})"
-                } else {
-                    "مكونات ناقصة على الهاتف: ${tc.missingItems.joinToString("، ")}"
+                details = buildString {
+                    if (tc.canBuildStandalone || tc.canBuildViaGradle) {
+                        append("جاهزة محلياً (standalone=${tc.canBuildStandalone}, gradle=${tc.canBuildViaGradle})")
+                    } else {
+                        append("مكونات ناقصة على الهاتف: ${tc.missingItems.joinToString("، ")}")
+                    }
+                    append(" | W^X: ${if (tc.wxExecutable) "مسموح" else "مقيّد/غير متاح"}")
+                    if (tc.inProcessJavacAvailable) append(" | ToolProvider: ✓")
+                    if (tc.d8Jar != null) append(" | d8.jar: ✓")
+                    if (tc.ecjJar != null) append(" | ecj.jar: ✓")
+                    if (tc.apksignerJar != null) append(" | apksigner.jar: ✓")
                 },
                 repairHint = if (tc.canBuildStandalone || tc.canBuildViaGradle) {
-                    "يمكن البناء والتحقق من ملف APK مباشرة."
+                    "يمكن البناء والتحقق من ملف APK والتوقيع مباشرة."
                 } else {
-                    "ضع حزمة ARM64 (javac/aapt2/d8/android.jar) داخل ${AmgaiRuntime.toolchainDir.absolutePath} أو ابنِ المشروع المولّد عبر Gradle."
+                    "ضع حزمة ARM64 داخل ${tc.nativeLibraryDir ?: AmgaiRuntime.toolchainDir.absolutePath} أو ${AmgaiRuntime.toolchainDir.absolutePath} (راجع docs/ON_DEVICE_TOOLCHAIN.md)."
                 }
             )
         )
@@ -128,7 +151,7 @@ object DiagnosticsEngine {
     }
 
     /**
-     * Performs safe automated repairs: unloads optional engines, trims memory, ensures core network is loaded.
+     * Performs safe automated repairs: unloads optional engines, trims memory, saves checkpoint & bindings.
      */
     fun autoRepair(): String {
         val actions = mutableListOf<String>()
@@ -140,7 +163,11 @@ object DiagnosticsEngine {
             .onSuccess { actions.add("تم التأكد من جاهزية النموذج الأساسي مرة واحدة") }
             .onFailure { actions.add("تعذر إعادة تحميل النموذج: ${it.message}") }
         AmgaiRuntime.saveActiveCheckpoint()
-        actions.add("تم حفظ نقطة تفتيش الأوزان الحالية")
+        AmgaiRuntime.memoryStore.saveControlBindings(
+            AmgaiRuntime.currentControlGameId,
+            AmgaiRuntime.controlTracker.allBindings()
+        )
+        actions.add("تم حفظ نقطة تفتيش الأوزان ومعايرة الأزرار الحالية")
         AmgaiRuntime.updateStatus { it.copy(hasProblem = false, problemMessage = "") }
         return actions.joinToString(" • ")
     }
@@ -156,6 +183,9 @@ object ApkInstallerHelper {
         if (!check.valid) {
             return false to "تعذر التثبيت: ${check.reason}"
         }
+        if (!check.isSigned) {
+            return false to "تعذر التثبيت: ملف APK غير موقّع (${check.reason}). وقّع الملف بـ apksigner/keytool أولاً."
+        }
         return runCatching {
             val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
             val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -163,7 +193,7 @@ object ApkInstallerHelper {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-            true to "تم فتح مثبت Android الرسمي بعد التحقق من سلامة APK."
+            true to "تم فتح مثبت Android الرسمي بعد التحقق من سلامة وتوقيع APK."
         }.getOrElse { err ->
             false to "تعذر فتح مثبت Android: ${err.message}"
         }

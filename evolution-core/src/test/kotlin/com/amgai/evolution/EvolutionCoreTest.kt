@@ -80,4 +80,40 @@ class EvolutionCoreTest {
             tmp.deleteRecursively()
         }
     }
+
+    @Test
+    fun `persists per-game control bindings and restores evolution generation counter`() {
+        val tmp = Files.createTempDirectory("amgai_persist_").toFile()
+        try {
+            val memDir = tmp.resolve("mem")
+            val ckptDir = tmp.resolve("ckpts")
+            val mem = ExperienceMemoryStore(memDir)
+            mem.saveControlBindings(
+                "genshin_impact",
+                mapOf(
+                    ActionType.JUMP to com.amgai.gamecore.ControlBinding(
+                        ActionType.JUMP, 0.89f, 0.61f, 0f, 0f, 95L, 0.123f, 7
+                    )
+                )
+            )
+            val reloadedMem = ExperienceMemoryStore(memDir)
+            val loaded = reloadedMem.loadControlBindings("genshin_impact")
+            assertEquals(0.89f, loaded[ActionType.JUMP]!!.normX, 1e-4f)
+            assertEquals(7, loaded[ActionType.JUMP]!!.trials)
+
+            val evo1 = AutonomousEvolutionSystem(mem, ckptDir)
+            val net = AmgaiNetwork(seed = 21L)
+            val envs = listOf({ OpenWorldArenaSim(maxSteps = 30) })
+            val g1 = evo1.evolveOneGeneration(net, envs, evalSeeds = listOf(1L), rng = Random(3L))
+            assertEquals(1, g1.generation)
+
+            // Simulate app restart with fresh instance pointing to the same directories
+            val evo2 = AutonomousEvolutionSystem(reloadedMem, ckptDir)
+            assertEquals(1, evo2.currentGeneration())
+            val g2 = evo2.evolveOneGeneration(net, envs, evalSeeds = listOf(1L), rng = Random(4L))
+            assertEquals(2, g2.generation)
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
 }

@@ -4,7 +4,9 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -19,91 +21,200 @@ import androidx.core.app.NotificationCompat
 import com.amgai.gamecore.FrameBuffer
 
 /**
- * Foreground MediaProjection service capturing downsampled frames for real-time SceneAnalyzer vision input.
+ * Foreground MediaProjection service capturing downsampled frames for real-time SceneAnalyzer
+ * and RealGameController vision input.
+ *
+ * Compliant with Android 14+ (API 34):
+ *  - Promotes to foreground with FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION inside onStartCommand
+ *    before calling getMediaProjection().
+ *  - Registers MediaProjection.Callback before createVirtualDisplay().
  */
 class ScreenCaptureService : Service() {
     companion object {
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_DATA_INTENT = "data_intent"
+        const val ACTION_STOP = "com.amgai.core.ACTION_STOP_CAPTURE"
         private const val CHANNEL_ID = "amgai_capture"
         private const val NOTIF_ID = 1042
-        @Volatile var latestFrame: FrameBuffer? = null
+
+        @Volatile
+        var latestFrame: FrameBuffer? = null
             private set
+
+        @Volatile
+        var latestFrameTimestampMs: Long = 0L
+            private set
+
+        @Volatile
+        var lastError: String? = null
+            private set
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, ScreenCaptureService::class.java))
+        }
     }
 
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
     private var handlerThread: HandlerThread? = null
+    private var projectionCallback: MediaProjection.Callback? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        startForeground(NOTIF_ID, buildNotification())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopCaptureResources()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         val code = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
-        @Suppress("DEPRECATION")
-        val data: Intent? = intent?.getParcelableExtra(EXTRA_DATA_INTENT)
-        if (code != 0 && data != null && projection == null) {
+        val data: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent?.getParcelableExtra(EXTRA_DATA_INTENT, Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent?.getParcelableExtra(EXTRA_DATA_INTENT)
+        }
+
+        if (code == 0 || data == null) {
+            lastError = "لم تصل صلاحية MediaProjection صالحة."
+            AmgaiRuntime.updateStatus {
+                it.copy(hasProblem = true, problemMessage = lastError ?: "", isAnalyzingScene = false)
+            }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIF_ID,
+                    buildNotification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                )
+            } else {
+                startForeground(NOTIF_ID, buildNotification())
+            }
+        } catch (t: Throwable) {
+            lastError = "فشل بدء خدمة التقاط الشاشة: ${t.message}"
+            AmgaiRuntime.updateStatus {
+                it.copy(hasProblem = true, problemMessage = lastError ?: "", isAnalyzingScene = false)
+            }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        if (projection == null) {
             startCapture(code, data)
         }
         return START_NOT_STICKY
     }
 
     private fun startCapture(resultCode: Int, data: Intent) {
-        val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val proj = mgr.getMediaProjection(resultCode, data) ?: return
-        projection = proj
+        try {
+            val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val proj = mgr.getMediaProjection(resultCode, data) ?: run {
+                lastError = "تعذر الحصول على جلسة MediaProjection."
+                stopSelf()
+                return
+            }
+            projection = proj
+            lastError = null
 
-        val capW = 192
-        val capH = 128
-        val thread = HandlerThread("AmgaiScreenCap").apply { start() }
-        handlerThread = thread
-        val handler = Handler(thread.looper)
+            val capW = 192
+            val capH = 128
+            val thread = HandlerThread("AmgaiScreenCap").apply { start() }
+            handlerThread = thread
+            val handler = Handler(thread.looper)
 
-        val reader = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2)
-        imageReader = reader
-        reader.setOnImageAvailableListener({ ir ->
-            val img = ir.acquireLatestImage() ?: return@setOnImageAvailableListener
-            try {
-                val plane = img.planes[0]
-                val buf = plane.buffer
-                val pixelStride = plane.pixelStride
-                val rowStride = plane.rowStride
-                val out = IntArray(capW * capH)
-                val rowBytes = ByteArray(rowStride)
-                for (y in 0 until capH) {
-                    buf.position(y * rowStride)
-                    val toRead = minOf(rowStride, buf.remaining())
-                    buf.get(rowBytes, 0, toRead)
-                    for (x in 0 until capW) {
-                        val i = x * pixelStride
-                        if (i + 3 < toRead) {
-                            val r = rowBytes[i].toInt() and 0xFF
-                            val g = rowBytes[i + 1].toInt() and 0xFF
-                            val b = rowBytes[i + 2].toInt() and 0xFF
-                            out[y * capW + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            val callback = object : MediaProjection.Callback() {
+                override fun onStop() {
+                    stopCaptureResources()
+                    stopSelf()
+                }
+            }
+            projectionCallback = callback
+            proj.registerCallback(callback, handler)
+
+            val reader = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2)
+            imageReader = reader
+            reader.setOnImageAvailableListener({ ir ->
+                val img = ir.acquireLatestImage() ?: return@setOnImageAvailableListener
+                try {
+                    val plane = img.planes[0]
+                    val buf = plane.buffer
+                    val pixelStride = plane.pixelStride
+                    val rowStride = plane.rowStride
+                    val out = IntArray(capW * capH)
+                    val rowBytes = ByteArray(rowStride)
+                    for (y in 0 until capH) {
+                        buf.position(y * rowStride)
+                        val toRead = minOf(rowStride, buf.remaining())
+                        buf.get(rowBytes, 0, toRead)
+                        for (x in 0 until capW) {
+                            val i = x * pixelStride
+                            if (i + 3 < toRead) {
+                                val r = rowBytes[i].toInt() and 0xFF
+                                val g = rowBytes[i + 1].toInt() and 0xFF
+                                val b = rowBytes[i + 2].toInt() and 0xFF
+                                out[y * capW + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                            }
                         }
                     }
+                    latestFrame = FrameBuffer(capW, capH, out)
+                    latestFrameTimestampMs = System.currentTimeMillis()
+                    AmgaiRuntime.screenCaptureActive = true
+                    AmgaiRuntime.lastFramePixels = out
+                    AmgaiRuntime.lastFrameWidth = capW
+                    AmgaiRuntime.lastFrameHeight = capH
+                    if (!AmgaiRuntime.status.isAnalyzingScene) {
+                        AmgaiRuntime.updateStatus { it.copy(isAnalyzingScene = true) }
+                    }
+                } finally {
+                    img.close()
                 }
-                latestFrame = FrameBuffer(capW, capH, out)
-                AmgaiRuntime.screenCaptureActive = true
-                AmgaiRuntime.updateStatus { it.copy(isAnalyzingScene = true) }
-            } finally {
-                img.close()
-            }
-        }, handler)
+            }, handler)
 
-        virtualDisplay = proj.createVirtualDisplay(
-            "AmgaiVisionCapture",
-            capW, capH, resources.displayMetrics.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader.surface, null, handler
-        )
+            virtualDisplay = proj.createVirtualDisplay(
+                "AmgaiVisionCapture",
+                capW, capH, resources.displayMetrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.surface, null, handler
+            )
+            AmgaiRuntime.screenCaptureActive = true
+            AmgaiRuntime.updateStatus { it.copy(isAnalyzingScene = true, hasProblem = false, problemMessage = "") }
+        } catch (t: Throwable) {
+            lastError = "خطأ أثناء إعداد التقاط الشاشة: ${t.message}"
+            AmgaiRuntime.screenCaptureActive = false
+            AmgaiRuntime.updateStatus {
+                it.copy(hasProblem = true, problemMessage = lastError ?: "", isAnalyzingScene = false)
+            }
+            stopCaptureResources()
+            stopSelf()
+        }
+    }
+
+    private fun stopCaptureResources() {
+        AmgaiRuntime.screenCaptureActive = false
+        latestFrame = null
+        latestFrameTimestampMs = 0L
+        runCatching { virtualDisplay?.release() }
+        virtualDisplay = null
+        runCatching { imageReader?.close() }
+        imageReader = null
+        projectionCallback?.let { cb -> runCatching { projection?.unregisterCallback(cb) } }
+        projectionCallback = null
+        runCatching { projection?.stop() }
+        projection = null
+        runCatching { handlerThread?.quitSafely() }
+        handlerThread = null
+        AmgaiRuntime.updateStatus { it.copy(isAnalyzingScene = false) }
     }
 
     private fun createChannel() {
@@ -117,17 +228,12 @@ class ScreenCaptureService : Service() {
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_robot_badge)
             .setContentTitle("AMGAI يحلل المشهد")
-            .setContentText("التقاط شاشة منخفض الدقة لتغذية نموذج الرؤية المحلي")
+            .setContentText("التقاط شاشة منخفض الدقة لتغذية نموذج الرؤية المحلي والتحكم المستقل")
             .setOngoing(true)
             .build()
 
     override fun onDestroy() {
-        AmgaiRuntime.screenCaptureActive = false
-        AmgaiRuntime.updateStatus { it.copy(isAnalyzingScene = false) }
-        virtualDisplay?.release()
-        imageReader?.close()
-        projection?.stop()
-        handlerThread?.quitSafely()
+        stopCaptureResources()
         super.onDestroy()
     }
 }
