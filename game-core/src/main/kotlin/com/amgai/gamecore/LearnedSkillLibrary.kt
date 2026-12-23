@@ -108,10 +108,8 @@ class LearnedSkillLibrary {
             LearnedSkillStep(action, continuousAction.take(4).map { if (it.isFinite()) it else 0f }),
             measuredOutcome
         )
-        if (history.size > 6) history.removeAt(0)
-
-        if (history.size >= 3 && (history.takeLast(3).sumOf { it.outcome } > 0.02 || stateChanged)) {
-            val sequence = history.takeLast(3)
+        if (stateChanged && history.isNotEmpty()) {
+            val sequence = history.toList()
             val signature = sequence.first().stateSignature
             val steps = sequence.map { it.step }
             val id = buildString {
@@ -132,6 +130,7 @@ class LearnedSkillLibrary {
                     updatedAtMs = System.currentTimeMillis()
                 )
             }
+            history.clear()
         }
     }
 }
