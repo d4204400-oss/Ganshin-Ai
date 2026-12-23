@@ -16,10 +16,12 @@ import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.util.Locale
 
 /**
  * Floating draggable robot badge shown over supported apps.
- * Displays live state indicators and lets the user START / STOP real-game autonomous control
+ * Displays live state indicators (control, learning, frame freshness, diagnostics)
+ * and lets the user START / STOP real-game autonomous control
  * and toggle online weight training directly while inside a game (e.g., Genshin Impact).
  */
 class RobotOverlayService : Service() {
@@ -32,6 +34,8 @@ class RobotOverlayService : Service() {
     private var toggleTrainBtn: TextView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var expanded = false
+    private var transientHint: String? = null
+    private var transientHintUntilMs: Long = 0L
 
     private val statusListener: (RobotStatus) -> Unit = { st ->
         mainHandler.post { renderStatus(st) }
@@ -95,7 +99,9 @@ class RobotOverlayService : Service() {
                     AmgaiRuntime.stopRealGameLoop()
                 } else {
                     val (_, msg) = AmgaiRuntime.startRealGameLoop()
-                    statusText?.text = msg
+                    transientHint = msg
+                    transientHintUntilMs = System.currentTimeMillis() + 3500L
+                    renderStatus(AmgaiRuntime.status)
                 }
             }
         }
@@ -141,7 +147,7 @@ class RobotOverlayService : Service() {
         panel.addView(btnOpen)
 
         container.addView(badge, LinearLayout.LayoutParams(dp(54), dp(54)))
-        container.addView(panel, LinearLayout.LayoutParams(dp(196), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        container.addView(panel, LinearLayout.LayoutParams(dp(210), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(4)
         })
 
@@ -205,6 +211,11 @@ class RobotOverlayService : Service() {
         togglePlayBtn = btnTogglePlay
         toggleTrainBtn = btnToggleTrain
         runCatching { windowManager?.addView(container, params) }
+            .onFailure { err ->
+                AmgaiRuntime.updateStatus {
+                    it.copy(hasProblem = true, problemMessage = "تعذر إظهار الأيقونة العائمة: ${err.message}")
+                }
+            }
     }
 
     private fun renderStatus(st: RobotStatus) {
@@ -225,13 +236,19 @@ class RobotOverlayService : Service() {
         )
         toggleTrainBtn?.text = if (AmgaiRuntime.realGameTrainEnabled) "التعلم أثناء اللعب: مفعل" else "التعلم أثناء اللعب: متوقف"
 
+        val activeTransient = transientHint?.takeIf { System.currentTimeMillis() < transientHintUntilMs }
         statusText?.text = buildString {
             appendLine("اللعبة: ${st.activeGameName}")
-            appendLine("شاشة: ${if (AmgaiRuntime.screenCaptureActive) "✓" else "✗"} | تحكم: ${if (AmgaiRuntime.accessibilityConnected) "✓" else "✗"}")
-            appendLine("إيماءات: ${st.realGesturesDispatched} | دفعات تدريب: ${st.realOnlineTrainBatches}")
-            appendLine("آخر فعل: ${st.lastActionAr} | Δ: ${"%.3f".format(st.lastVisualDelta)}")
-            if (st.hasProblem) append("تنبيه: ${st.problemMessage}")
-            else append(st.realLoopHint)
+            appendLine("شاشة: ${if (AmgaiRuntime.screenCaptureActive) "✓" else "✗"} | تحكم: ${if (AmgaiRuntime.accessibilityConnected) "✓" else "✗"} | إطار: ${st.lastFrameAgeMs}ms")
+            appendLine("إيماءات: ${st.realGesturesDispatched} | دفعات: ${st.realOnlineTrainBatches} | تسلق: ${st.climbAssistsCount}")
+            appendLine("آخر فعل: ${st.lastActionAr} | Δ: ${"%.3f".format(Locale.US, st.lastVisualDelta)}")
+            when {
+                activeTransient != null -> append(activeTransient)
+                st.hasProblem -> append("تنبيه: ${st.problemMessage}")
+                !realRunning && !AmgaiRuntime.lastControlStopReason.isNullOrBlank() ->
+                    append("سبب التوقف: ${AmgaiRuntime.lastControlStopReason}")
+                else -> append(st.realLoopHint)
+            }
         }
     }
 

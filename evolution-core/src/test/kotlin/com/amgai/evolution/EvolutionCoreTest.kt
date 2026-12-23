@@ -110,8 +110,69 @@ class EvolutionCoreTest {
             // Simulate app restart with fresh instance pointing to the same directories
             val evo2 = AutonomousEvolutionSystem(reloadedMem, ckptDir)
             assertEquals(1, evo2.currentGeneration())
+            assertEquals(1, evo2.history().size)
             val g2 = evo2.evolveOneGeneration(net, envs, evalSeeds = listOf(1L), rng = Random(4L))
             assertEquals(2, g2.generation)
+            assertEquals(2, evo2.history().size)
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `rejects incomplete or non finite episodes preserves negative best reward and persists discovered states`() {
+        val tmp = Files.createTempDirectory("amgai_integrity_").toFile()
+        try {
+            val mem = ExperienceMemoryStore(tmp.resolve("mem"))
+            // Zero-step & NaN episodes must be rejected
+            val badZero = EpisodeRecord(1L, "neg_game", 1, 1.0, 1.0, 0.0, 0.1f, 0, 0, 0, 0, 0, 0.0, 0.0, LearningEventType.EXPERIENCE_STORAGE)
+            val badNan = EpisodeRecord(2L, "neg_game", 1, Double.NaN, 1.0, 0.0, 0.1f, 0, 0, 0, 0, 10, 0.0, 0.0, LearningEventType.WEIGHT_TRAINING)
+            assertTrue(!mem.recordEpisode(badZero))
+            assertTrue(!mem.recordEpisode(badNan))
+            assertEquals(0, mem.loadOrCreateProfile("neg_game").episodesPlayed)
+
+            // Negative real reward must remain bestReward after reload (not masked by 0.0)
+            val negEp = EpisodeRecord(3L, "neg_game", 1, -2.5, -2.5, 0.0, 0.2f, 0, 0, 0, 1, 20, 0.1, 0.02, LearningEventType.WEIGHT_TRAINING)
+            assertTrue(mem.recordEpisode(negEp))
+            val sigs = listOf(11L, 22L, 33L)
+            mem.saveDiscoveredStates("neg_game", sigs)
+
+            // Corrupted NaN control line should be ignored safely on reload
+            val controlsFile = tmp.resolve("mem/games/neg_game/controls.tsv")
+            controlsFile.parentFile?.mkdirs()
+            controlsFile.writeText("action\tnormX\tnormY\tswipeDx\tswipeDy\tholdMs\teffectScore\ttrials\nJUMP\tNaN\t0.5\t0.0\t0.0\t90\t0.1\t2\n")
+
+            val reloaded = ExperienceMemoryStore(tmp.resolve("mem"))
+            val prof = reloaded.loadOrCreateProfile("neg_game")
+            assertEquals(1, prof.episodesPlayed)
+            assertEquals(-2.5, prof.bestReward, 1e-6)
+            assertEquals(sigs, reloaded.loadDiscoveredStates("neg_game"))
+            assertTrue(reloaded.loadControlBindings("neg_game").isEmpty())
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `evolution rollback does not pollute active game episode count`() {
+        val tmp = Files.createTempDirectory("amgai_rollback_").toFile()
+        try {
+            val mem = ExperienceMemoryStore(tmp.resolve("mem"))
+            val evo = AutonomousEvolutionSystem(mem, tmp.resolve("ckpts"))
+            val net = AmgaiNetwork(seed = 88L)
+            val envs = listOf({ OpenWorldArenaSim(maxSteps = 25) })
+            // Huge mutation guarantees candidate degrades and rolls back
+            val res = evo.evolveOneGeneration(
+                activeNetwork = net,
+                envFactories = envs,
+                mutationStd = 2.0f,
+                evalSeeds = listOf(11L, 22L),
+                rng = Random(7L),
+                allowCandidateTraining = true
+            )
+            assertTrue("Huge mutation should roll back", res.rolledBack)
+            assertEquals(0, mem.loadOrCreateProfile("sandbox_open_world").episodesPlayed)
+            assertTrue(tmp.resolve("ckpts/amgai_baseline_best.bin").exists())
         } finally {
             tmp.deleteRecursively()
         }

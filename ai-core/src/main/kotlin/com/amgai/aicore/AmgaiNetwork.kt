@@ -308,7 +308,9 @@ class AmgaiNetwork(
         val bootstrapValue = if (trajectory.last().done) {
             0f
         } else {
-            forwardWithCache(trajectory.last().nextObs, newHiddenState()).value
+            val lastTr = trajectory.last()
+            val lastHidden = forwardWithCache(lastTr.obs, lastTr.hiddenIn).hiddenOut
+            forwardWithCache(lastTr.nextObs, lastHidden).value
         }
         for (t in n - 1 downTo 0) {
             val tr = trajectory[t]
@@ -340,22 +342,17 @@ class AmgaiNetwork(
         var returnAcc = 0.0
 
         val invN = 1f / n
-        // Forward-cache each step using the trajectory's hidden states so BPTT gradients are exact per step
-        val caches = ArrayList<ForwardCache>(n)
+        // Precompute stop-gradient next-state latent targets for the forward-dynamics curiosity model
         val nextLatents = ArrayList<FloatArray>(n)
         for (t in 0 until n) {
-            val tr = trajectory[t]
-            // Encode next latent (stop-gradient target for world model)
-            nextLatents.add(encodeLatent(tr.nextObs))
-            // Forward current step (restores conv.lastInput/lastPreAct per step during backward below)
-            caches.add(forwardWithCache(tr.obs, tr.hiddenIn))
+            nextLatents.add(encodeLatent(trajectory[t].nextObs))
         }
 
         // Accumulate gradients backward through time (truncated BPTT across trajectory)
         var gradHCarry = FloatArray(config.hiddenDim)
         for (t in n - 1 downTo 0) {
             val tr = trajectory[t]
-            // Re-run conv forward so conv's cached activations match step t before backward
+            // Re-run forward so conv's cached activations match step t before backward
             val cache = forwardWithCache(tr.obs, tr.hiddenIn)
             if (tr.done) gradHCarry.fill(0f)
 
@@ -389,11 +386,15 @@ class AmgaiNetwork(
             valueLossAcc += 0.5 * vErr * vErr
             val dValue = floatArrayOf(valueCoef * vErr * invN)
 
-            // Continuous control gentle regularization target aligned with discrete movement when helpful
+            // Continuous control advantage-weighted gradient (reinforces useful smooth move/camera vectors instead of collapsing to 0)
             val dContPre = FloatArray(config.continuousActionDim)
+            val contAdvScale = (normAdv[t] * 0.10f).coerceIn(-0.25f, 0.25f)
             for (c in 0 until config.continuousActionDim) {
-                val reg = 0.005f * cache.contOut[c]
-                dContPre[c] = reg * (1f - cache.contOut[c] * cache.contOut[c]) * invN
+                val target = tr.continuousAction.getOrElse(c) { 0f }.coerceIn(-1f, 1f)
+                val diff = cache.contOut[c] - target
+                val reg = 0.002f * cache.contOut[c]
+                val grad = if (contAdvScale > 0f) contAdvScale * diff + reg else reg
+                dContPre[c] = grad * (1f - cache.contOut[c] * cache.contOut[c]) * invN
             }
 
             val dHFromDiscrete = actorDiscrete.backward(cache.hiddenOut, dLogits)
@@ -501,6 +502,8 @@ class AmgaiNetwork(
             dstParams[i].copyFrom(srcParams[i])
         }
         optimizer.learningRate = source.optimizer.learningRate
+        optimizer.weightDecay = source.optimizer.weightDecay
+        optimizer.maxGradNorm = source.optimizer.maxGradNorm
         optimizer.stepCount = source.optimizer.stepCount
         totalTrainSteps = source.totalTrainSteps
         totalEnvironmentSteps = source.totalEnvironmentSteps

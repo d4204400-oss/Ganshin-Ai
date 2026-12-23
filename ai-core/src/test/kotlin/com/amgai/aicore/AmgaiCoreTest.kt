@@ -259,4 +259,48 @@ class AmgaiCoreTest {
         assertNotSame(src.conv.weights, dst.conv.weights)
         assertSame(dst, dst)
     }
+
+    @Test
+    fun `checkpoint load rejects non finite weights even with valid crc32`() {
+        val net = AmgaiNetwork(seed = 7L)
+        net.actorDiscrete.weights.data[0] = Float.NaN
+        val tmp = File.createTempFile("amgai_nan_", ".bin")
+        try {
+            CheckpointIO.save(net, tmp)
+            var rejected = false
+            try {
+                CheckpointIO.load(tmp)
+            } catch (_: IllegalArgumentException) {
+                rejected = true
+            }
+            assertTrue("CheckpointIO.load must reject NaN weights even when CRC32 matches", rejected)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    @Test
+    fun `non terminal trajectory updates continuous actor and restores optimizer params`() {
+        val net = AmgaiNetwork(seed = 31L)
+        net.optimizer.weightDecay = 5e-4f
+        net.optimizer.maxGradNorm = 2.0f
+        val obs1 = NetworkObservation(FloatArray(net.config.visualInputSize) { 0.1f }, FloatArray(net.config.telemetryDim) { 0.2f })
+        val obs2 = NetworkObservation(FloatArray(net.config.visualInputSize) { 0.3f }, FloatArray(net.config.telemetryDim) { 0.4f })
+        val contBefore = net.actorContinuous.weights.cloneWeights()
+
+        val traj = (0 until 4).map { idx ->
+            val h = net.newHiddenState()
+            val out = net.act(obs1, h, Random(idx + 1))
+            Transition(obs1, out.actionIndex, out.logProb, floatArrayOf(0.8f, -0.6f, 0.2f, 0.0f), out.value, if (idx == 3) 2.5f else 0.1f, 0.1f, false, obs2, h)
+        }
+        val res = net.trainOnTrajectory(traj)
+        assertTrue(res.weightL2Delta > 0.0)
+        assertTrue(res.totalLoss.isFinite())
+        assertTrue("Continuous actor weights must update", net.actorContinuous.weights.distanceTo(contBefore) > 0.0)
+
+        val other = AmgaiNetwork(seed = 99L)
+        other.restoreFrom(net)
+        assertEquals(5e-4f, other.optimizer.weightDecay, 1e-7f)
+        assertEquals(2.0f, other.optimizer.maxGradNorm, 1e-6f)
+    }
 }

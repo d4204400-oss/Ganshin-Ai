@@ -106,8 +106,9 @@ class MainActivity : AppCompatActivity() {
     private fun buildRealLoopSummary(st: RobotStatus): String = buildString {
         appendLine("التقاط الشاشة: ${if (AmgaiRuntime.screenCaptureActive) "متصل ✓" else "غير مفعّل ✗"} | الوصول: ${if (AmgaiRuntime.accessibilityConnected) "متصل ✓" else "غير مفعّل ✗"}")
         appendLine("الحزمة المكتشفة: ${st.detectedPackage.ifBlank { "—" }} | ملف التحكم: ${AmgaiRuntime.currentControlGameId}")
-        appendLine("الإيماءات المُرسلة: ${st.realGesturesDispatched} | دفعات التدريب الحي: ${st.realOnlineTrainBatches} | تغيّر المشهد: ${"%.3f".format(Locale.US, st.lastVisualDelta)}")
-        appendLine("تكيفات الأزرار: ${AmgaiRuntime.realGameController.totalAdaptations} | حالات جديدة مكتشفة: ${AmgaiRuntime.realGameController.discoveredStatesCount()}")
+        appendLine("الإيماءات المُرسلة: ${st.realGesturesDispatched} | دفعات التدريب الحي: ${st.realOnlineTrainBatches} | Δ: ${"%.3f".format(Locale.US, st.lastVisualDelta)} | إطار: ${st.lastFrameAgeMs}ms")
+        appendLine("تكيفات الأزرار: ${AmgaiRuntime.realGameController.totalAdaptations} | تسلق تلقائي: ${st.climbAssistsCount} | إطارات مهملة: ${AmgaiRuntime.realGameController.totalStaleOutcomesSkipped}")
+        appendLine("حالات جديدة مكتشفة: ${AmgaiRuntime.realGameController.discoveredStatesCount()}")
         append(st.realLoopHint)
     }
 
@@ -370,6 +371,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun startAutonomousPlay() {
         if (playJob?.isActive == true) return
+        if (AmgaiRuntime.isRealGameLoopRunning()) {
+            AmgaiRuntime.stopRealGameLoop()
+        }
         val env = AmgaiRuntime.activeEnvironments[selectedGameId] ?: return
         val net = AmgaiRuntime.ensureCoreNetworkLoaded()
         AmgaiRuntime.updateStatus {
@@ -389,10 +393,14 @@ class MainActivity : AppCompatActivity() {
 
                 while (isActive && !stepOut.done && ticks < 140) {
                     val analysis = analyzer.analyze(stepOut.frame, stepOut.telemetry)
-                    val act = net.act(analysis.observation, hidden, Random, deterministic = false, actionBias = profile.actionBias)
+                    val act = synchronized(AmgaiRuntime.networkLock) {
+                        net.act(analysis.observation, hidden, Random, deterministic = false, actionBias = profile.actionBias)
+                    }
                     val next = env.step(act.action, act.continuousAction)
                     val nextAnalysis = analyzer.analyze(next.frame, next.telemetry)
-                    val intrinsic = net.computeIntrinsicReward(act.latent, act.actionIndex, nextAnalysis.observation, 0.28f)
+                    val intrinsic = synchronized(AmgaiRuntime.networkLock) {
+                        net.computeIntrinsicReward(act.latent, act.actionIndex, nextAnalysis.observation, 0.28f)
+                    }
                     val visualDelta = analyzer.measureActionEffect(analysis.observation, nextAnalysis.observation)
                     AmgaiRuntime.controlTracker.recordOutcome(act.action, visualDelta, visualDelta > 0.01f)
 
@@ -441,7 +449,9 @@ class MainActivity : AppCompatActivity() {
                 var wDelta = 0.0
                 var loss = 0.0
                 val lType = if (trainWhilePlaying && traj.isNotEmpty()) {
-                    val res = traj.chunked(32).map { net.trainOnTrajectory(it) }
+                    val res = synchronized(AmgaiRuntime.networkLock) {
+                        traj.chunked(32).map { net.trainOnTrajectory(it) }
+                    }
                     loss = res.map { it.totalLoss }.average()
                     wDelta = res.sumOf { it.weightL2Delta }
                     LearningEventType.WEIGHT_TRAINING
@@ -514,12 +524,14 @@ class MainActivity : AppCompatActivity() {
                         { com.amgai.gamecore.PlatformPuzzleSim(maxSteps = 90) },
                         { com.amgai.gamecore.TacticalArenaSim(maxSteps = 90) }
                     )
-                    val g = AmgaiRuntime.evolutionSystem.evolveOneGeneration(
-                        activeNetwork = net,
-                        envFactories = envs,
-                        mutationStd = 0.025f,
-                        evalSeeds = listOf(21L, 42L)
-                    )
+                    val g = synchronized(AmgaiRuntime.networkLock) {
+                        AmgaiRuntime.evolutionSystem.evolveOneGeneration(
+                            activeNetwork = net,
+                            envFactories = envs,
+                            mutationStd = 0.025f,
+                            evalSeeds = listOf(21L, 42L)
+                        )
+                    }
                     AmgaiRuntime.saveActiveCheckpoint()
                     AmgaiRuntime.updateStatus {
                         it.copy(
@@ -536,14 +548,17 @@ class MainActivity : AppCompatActivity() {
             })
             addView(resultTv)
             val ckpts = AmgaiRuntime.evolutionSystem.listCheckpoints()
-            addView(bodyText("آخر جيل محفوظ: ${AmgaiRuntime.evolutionSystem.currentGeneration()} | نقاط التفتيش المتوفرة: ${ckpts.size}"))
+            val evoHist = AmgaiRuntime.evolutionSystem.history()
+            addView(bodyText("آخر جيل محفوظ: ${AmgaiRuntime.evolutionSystem.currentGeneration()} | سجل الأجيال: ${evoHist.size} | نقاط التفتيش: ${ckpts.size}"))
             addView(makeActionBtn("تراجع يدوي لآخر نقطة تفتيش سابقة", "#475569") {
                 val target = ckpts.firstOrNull { it.name != AmgaiRuntime.activeModelFile.name } ?: ckpts.firstOrNull()
                 if (target == null) {
                     resultTv.text = "لا توجد نقاط تفتيش محفوظة إضافية للتراجع إليها."
                 } else {
                     val net = AmgaiRuntime.ensureCoreNetworkLoaded()
-                    val ok = AmgaiRuntime.evolutionSystem.rollbackToCheckpoint(net, target)
+                    val ok = synchronized(AmgaiRuntime.networkLock) {
+                        AmgaiRuntime.evolutionSystem.rollbackToCheckpoint(net, target)
+                    }
                     if (ok) {
                         AmgaiRuntime.saveActiveCheckpoint()
                         AmgaiRuntime.updateStatus {

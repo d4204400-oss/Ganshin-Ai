@@ -46,8 +46,18 @@ class ScreenCaptureService : Service() {
             private set
 
         @Volatile
+        var framesCapturedCount: Long = 0L
+            private set
+
+        @Volatile
         var lastError: String? = null
             private set
+
+        fun latestFrameAgeMs(): Long {
+            val ts = latestFrameTimestampMs
+            if (ts <= 0L) return Long.MAX_VALUE
+            return (System.currentTimeMillis() - ts).coerceAtLeast(0L)
+        }
 
         fun stop(context: Context) {
             context.stopService(Intent(context, ScreenCaptureService::class.java))
@@ -116,25 +126,42 @@ class ScreenCaptureService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun computeCaptureSize(): Pair<Int, Int> {
+        val dm = resources.displayMetrics
+        val dw = dm.widthPixels.coerceAtLeast(1)
+        val dh = dm.heightPixels.coerceAtLeast(1)
+        val maxDim = 192f
+        val scale = maxDim / maxOf(dw, dh).toFloat()
+        // Keep even dimensions >= 64 preserving screen aspect ratio for accurate normalized coordinates
+        val w = (((dw * scale).toInt() / 2) * 2).coerceIn(64, 192)
+        val h = (((dh * scale).toInt() / 2) * 2).coerceIn(64, 192)
+        return w to h
+    }
+
     private fun startCapture(resultCode: Int, data: Intent) {
         try {
             val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val proj = mgr.getMediaProjection(resultCode, data) ?: run {
                 lastError = "تعذر الحصول على جلسة MediaProjection."
+                AmgaiRuntime.screenCaptureActive = false
+                AmgaiRuntime.updateStatus {
+                    it.copy(hasProblem = true, problemMessage = lastError ?: "", isAnalyzingScene = false)
+                }
                 stopSelf()
                 return
             }
             projection = proj
             lastError = null
+            framesCapturedCount = 0L
 
-            val capW = 192
-            val capH = 128
+            val (capW, capH) = computeCaptureSize()
             val thread = HandlerThread("AmgaiScreenCap").apply { start() }
             handlerThread = thread
             val handler = Handler(thread.looper)
 
             val callback = object : MediaProjection.Callback() {
                 override fun onStop() {
+                    lastError = "توقفت جلسة التقاط الشاشة من النظام."
                     stopCaptureResources()
                     stopSelf()
                 }
@@ -142,6 +169,7 @@ class ScreenCaptureService : Service() {
             projectionCallback = callback
             proj.registerCallback(callback, handler)
 
+            var rowBytes = ByteArray(0)
             val reader = ImageReader.newInstance(capW, capH, PixelFormat.RGBA_8888, 2)
             imageReader = reader
             reader.setOnImageAvailableListener({ ir ->
@@ -151,8 +179,8 @@ class ScreenCaptureService : Service() {
                     val buf = plane.buffer
                     val pixelStride = plane.pixelStride
                     val rowStride = plane.rowStride
+                    if (rowBytes.size < rowStride) rowBytes = ByteArray(rowStride)
                     val out = IntArray(capW * capH)
-                    val rowBytes = ByteArray(rowStride)
                     for (y in 0 until capH) {
                         buf.position(y * rowStride)
                         val toRead = minOf(rowStride, buf.remaining())
@@ -169,6 +197,7 @@ class ScreenCaptureService : Service() {
                     }
                     latestFrame = FrameBuffer(capW, capH, out)
                     latestFrameTimestampMs = System.currentTimeMillis()
+                    framesCapturedCount++
                     AmgaiRuntime.screenCaptureActive = true
                     AmgaiRuntime.lastFramePixels = out
                     AmgaiRuntime.lastFrameWidth = capW
@@ -188,7 +217,14 @@ class ScreenCaptureService : Service() {
                 reader.surface, null, handler
             )
             AmgaiRuntime.screenCaptureActive = true
-            AmgaiRuntime.updateStatus { it.copy(isAnalyzingScene = true, hasProblem = false, problemMessage = "") }
+            AmgaiRuntime.updateStatus { st ->
+                val clearProblem = AmgaiRuntime.lastModelLoadError == null
+                st.copy(
+                    isAnalyzingScene = true,
+                    hasProblem = if (clearProblem) false else st.hasProblem,
+                    problemMessage = if (clearProblem) "" else st.problemMessage
+                )
+            }
         } catch (t: Throwable) {
             lastError = "خطأ أثناء إعداد التقاط الشاشة: ${t.message}"
             AmgaiRuntime.screenCaptureActive = false

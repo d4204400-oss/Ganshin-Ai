@@ -46,7 +46,8 @@ data class SceneAnalysis(
     val detectedEntities: List<NormalizedBox>,
     val estimatedHealthBarRatio: Float,
     val uiOverlayRatio: Float,
-    val frameChanged: Boolean
+    val frameChanged: Boolean,
+    val frontObstacleDensity: Float = 0f
 )
 
 /**
@@ -200,20 +201,44 @@ class SceneAnalyzer(
             }
         }
 
-        // Estimate health bar ratio from top-left / top-center green/red bar scanline
-        val barY = (frame.height * 0.06f).toInt().coerceIn(0, frame.height - 1)
+        // Estimate health bar ratio across a small 3-row band (reduces single-row flicker noise)
+        val barCenterY = (frame.height * 0.06f).toInt().coerceIn(0, frame.height - 1)
         val barXStart = (frame.width * 0.05f).toInt()
         val barXEnd = (frame.width * 0.35f).toInt().coerceAtLeast(barXStart + 1)
-        var filled = 0
-        val barRow = barY * frame.width
-        for (x in barXStart until barXEnd) {
-            val c = frame.pixelsArgb[barRow + x]
-            val r = (c ushr 16) and 0xFF
-            val g = (c ushr 8) and 0xFF
-            val b = c and 0xFF
-            if ((g > 150 && g > r * 1.2) || (r > 180 && g < 80 && b < 80)) filled++
+        val barSpan = (barXEnd - barXStart).coerceAtLeast(1)
+        val rowRatios = mutableListOf<Float>()
+        for (dy in -1..1) {
+            val y = (barCenterY + dy).coerceIn(0, frame.height - 1)
+            val barRow = y * frame.width
+            var greenFilled = 0
+            var redFilled = 0
+            for (x in barXStart until barXEnd) {
+                val c = frame.pixelsArgb[barRow + x]
+                val r = (c ushr 16) and 0xFF
+                val g = (c ushr 8) and 0xFF
+                val b = c and 0xFF
+                if (g > 150 && g > r * 1.2) greenFilled++
+                else if (r > 180 && g < 80 && b < 80) redFilled++
+            }
+            val filled = if (greenFilled > 0) greenFilled else redFilled
+            rowRatios.add((filled.toFloat() / barSpan).coerceIn(0f, 1f))
         }
-        val hpRatio = (filled.toFloat() / (barXEnd - barXStart)).coerceIn(0f, 1f)
+        val hpRatio = rowRatios.sorted()[rowRatios.size / 2]
+
+        // Estimate central forward obstacle/wall edge density for climb-assist
+        var frontEdgeSum = 0.0
+        var frontCells = 0
+        val yMin = (gh * 0.25f).toInt()
+        val yMax = (gh * 0.75f).toInt().coerceAtLeast(yMin + 1)
+        val xMin = (gw * 0.33f).toInt()
+        val xMax = (gw * 0.67f).toInt().coerceAtLeast(xMin + 1)
+        for (gy in yMin until yMax) {
+            for (gx in xMin until xMax) {
+                frontEdgeSum += grid[3 * plane + gy * gw + gx]
+                frontCells++
+            }
+        }
+        val frontObstacleDensity = if (frontCells > 0) (frontEdgeSum / frontCells).toFloat().coerceIn(0f, 1f) else 0f
 
         prevLumaGrid = lumaGrid
         val avgMotion = (motionSum / plane).toFloat()
@@ -235,7 +260,8 @@ class SceneAnalyzer(
             detectedEntities = detectedEntities,
             estimatedHealthBarRatio = hpRatio,
             uiOverlayRatio = uiRatio,
-            frameChanged = avgMotion > 0.015f
+            frameChanged = avgMotion > 0.015f,
+            frontObstacleDensity = frontObstacleDensity
         )
     }
 
@@ -259,29 +285,40 @@ class SceneAnalyzer(
 class ControlEffectTracker(initialBindings: Map<ActionType, ControlBinding> = emptyMap()) {
     private val bindings = initialBindings.toMutableMap()
 
+    @Synchronized
     fun getBinding(action: ActionType): ControlBinding? = bindings[action]
 
+    @Synchronized
     fun allBindings(): Map<ActionType, ControlBinding> = bindings.toMap()
 
+    @Synchronized
     fun recordOutcome(action: ActionType, effectMagnitude: Float, stateChanged: Boolean) {
+        if (!effectMagnitude.isFinite()) return
+        val safeMag = effectMagnitude.coerceAtLeast(0f)
         val current = bindings[action] ?: ControlBinding(action, 0.5f, 0.5f)
-        val signal = if (stateChanged) effectMagnitude.coerceAtLeast(0.05f) else effectMagnitude
+        val signal = if (stateChanged) safeMag.coerceAtLeast(0.05f) else safeMag
         val n = current.trials + 1
         val newScore = (current.observedEffectScore * current.trials + signal) / n
         bindings[action] = current.copy(observedEffectScore = newScore, trials = n)
     }
 
+    @Synchronized
     fun overallResponsiveness(): Float {
         val tested = bindings.values.filter { it.trials > 0 }
         if (tested.isEmpty()) return 1f
         return (tested.map { it.observedEffectScore }.average() * 4.0).toFloat().coerceIn(0f, 1f)
     }
 
+    @Synchronized
     fun adaptUnresponsiveControl(action: ActionType, candidateX: Float, candidateY: Float) {
+        if (!candidateX.isFinite() || !candidateY.isFinite()) return
         val prev = bindings[action] ?: ControlBinding(action, candidateX, candidateY)
+        // Reset trials & score so the newly remapped coordinate gets a fair evaluation window
         bindings[action] = prev.copy(
             normX = candidateX.coerceIn(0.05f, 0.95f),
-            normY = candidateY.coerceIn(0.05f, 0.95f)
+            normY = candidateY.coerceIn(0.05f, 0.95f),
+            observedEffectScore = 0f,
+            trials = 0
         )
     }
 }

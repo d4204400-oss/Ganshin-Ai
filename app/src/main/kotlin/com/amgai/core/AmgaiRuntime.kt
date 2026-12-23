@@ -36,6 +36,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.random.Random
 
@@ -55,8 +56,10 @@ data class RobotStatus(
     val lastReward: Double = 0.0,
     val explorationPct: Int = 0,
     val lastVisualDelta: Float = 0f,
+    val lastFrameAgeMs: Long = 0L,
     val realGesturesDispatched: Long = 0L,
     val realOnlineTrainBatches: Long = 0L,
+    val climbAssistsCount: Int = 0,
     val lastLoss: Double = 0.0,
     val totalTrainSteps: Long = 0L,
     val weightGeneration: String = "unloaded",
@@ -70,8 +73,10 @@ data class RobotStatus(
  */
 object AmgaiRuntime {
     private lateinit var appContext: Context
-    private val runtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val runtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var realGameJob: Job? = null
+    private val statusLock = Any()
+    val networkLock = Any()
 
     lateinit var memoryStore: ExperienceMemoryStore
         private set
@@ -114,9 +119,20 @@ object AmgaiRuntime {
     @Volatile
     var lastModelLoadError: String? = null
     @Volatile
+    var lastControlStopReason: String? = null
+    @Volatile
     var lastGeneratedApk: File? = null
     @Volatile
     var currentControlGameId: String = "sandbox_open_world"
+
+    @Volatile
+    private var pendingSessionExt: Double = 0.0
+    @Volatile
+    private var pendingSessionInt: Double = 0.0
+    @Volatile
+    private var pendingSessionSteps: Int = 0
+    @Volatile
+    private var pendingSessionStuck: Int = 0
 
     val checkpointsDir: File by lazy { File(appContext.filesDir, "checkpoints").apply { mkdirs() } }
     val activeModelFile: File by lazy { File(checkpointsDir, "amgai_active.bin") }
@@ -143,10 +159,9 @@ object AmgaiRuntime {
         controlTracker = ControlEffectTracker(
             loadOrDefaultBindings("sandbox_open_world")
         )
-        realGameController = RealGameController(
-            sceneAnalyzer = sceneAnalyzer,
-            controlTracker = controlTracker,
-            batchTrainSize = 16
+        realGameController = createRealGameController(controlTracker)
+        realGameController.restoreDiscoveredSignatures(
+            memoryStore.loadDiscoveredStates("sandbox_open_world")
         )
 
         activeEnvironments["sandbox_open_world"] = OpenWorldArenaSim()
@@ -157,6 +172,16 @@ object AmgaiRuntime {
         ensureCoreNetworkLoaded()
     }
 
+    private fun createRealGameController(tracker: ControlEffectTracker): RealGameController =
+        RealGameController(
+            sceneAnalyzer = sceneAnalyzer,
+            controlTracker = tracker,
+            batchTrainSize = 16,
+            maxFrameAgeMs = 1800L,
+            clockMs = { System.currentTimeMillis() },
+            enableClimbAssist = true
+        )
+
     private fun loadOrDefaultBindings(gameId: String): Map<ActionType, ControlBinding> {
         val persisted = memoryStore.loadControlBindings(gameId)
         val defaults = pluginRegistry.getById(gameId)?.defaultControls ?: emptyMap()
@@ -165,22 +190,22 @@ object AmgaiRuntime {
     }
 
     /**
-     * Switches active game profile & loads its isolated calibrated ControlBindings from disk.
+     * Switches active game profile & loads its isolated calibrated ControlBindings & discovered states from disk.
      */
     @Synchronized
     fun onForegroundGameChanged(plugin: GameProfilePlugin, packageName: String = "") {
         if (currentControlGameId != plugin.gameId) {
-            // Persist current game's calibrated control bindings before switching
+            // Persist current game's calibrated control bindings and discovered exploration states before switching
             memoryStore.saveControlBindings(currentControlGameId, controlTracker.allBindings())
+            memoryStore.saveDiscoveredStates(currentControlGameId, realGameController.exportDiscoveredSignatures())
             currentControlGameId = plugin.gameId
             val loaded = loadOrDefaultBindings(plugin.gameId)
             controlTracker = ControlEffectTracker(loaded)
-            realGameController = RealGameController(
-                sceneAnalyzer = sceneAnalyzer,
-                controlTracker = controlTracker,
-                batchTrainSize = 16
-            )
-            ensureCoreNetworkLoaded().let { realGameController.resetSession(it) }
+            realGameController = createRealGameController(controlTracker)
+            realGameController.restoreDiscoveredSignatures(memoryStore.loadDiscoveredStates(plugin.gameId))
+            ensureCoreNetworkLoaded().let { net ->
+                synchronized(networkLock) { realGameController.resetSession(net, preserveDiscoveredStates = true) }
+            }
         }
         updateStatus {
             it.copy(
@@ -196,11 +221,9 @@ object AmgaiRuntime {
         val defaults = pluginRegistry.getById(gid)?.defaultControls ?: emptyMap()
         controlTracker = ControlEffectTracker(defaults)
         memoryStore.saveControlBindings(gid, controlTracker.allBindings())
-        realGameController = RealGameController(
-            sceneAnalyzer = sceneAnalyzer,
-            controlTracker = controlTracker,
-            batchTrainSize = 16
-        )
+        val prevDiscovered = realGameController.exportDiscoveredSignatures()
+        realGameController = createRealGameController(controlTracker)
+        realGameController.restoreDiscoveredSignatures(prevDiscovered)
     }
 
     fun isRealGameLoopRunning(): Boolean = realGameJob?.isActive == true
@@ -208,17 +231,20 @@ object AmgaiRuntime {
     /**
      * Starts the real-game closed loop connecting MediaProjection (ScreenCaptureService) ->
      * SceneAnalyzer -> AmgaiNetwork -> AccessibilityService (GameAccessibilityService).
-     * Runs in AmgaiRuntime's application scope so it continues functioning when the user switches to a game.
+     * Runs in AmgaiRuntime's application IO scope so it continues functioning when the user switches to a game.
      */
     fun startRealGameLoop(targetGameId: String? = null): Pair<Boolean, String> {
         if (isRealGameLoopRunning()) return true to "حلقة اللعب الحقيقي تعمل بالفعل."
         if (!screenCaptureActive || ScreenCaptureService.latestFrame == null) {
-            val hint = "يلزم تفعيل التقاط الشاشة (MediaProjection) أولاً لقراءة إطارات اللعبة."
+            val hint = ScreenCaptureService.lastError
+                ?: "يلزم تفعيل التقاط الشاشة (MediaProjection) أولاً لقراءة إطارات اللعبة."
+            lastControlStopReason = hint
             updateStatus { it.copy(realLoopHint = hint) }
             return false to hint
         }
         if (!accessibilityConnected || GameAccessibilityService.instance == null) {
             val hint = "يلزم تفعيل خدمة إمكانية الوصول (Accessibility) لإرسال الإيماءات للعبة."
+            lastControlStopReason = hint
             updateStatus { it.copy(realLoopHint = hint) }
             return false to hint
         }
@@ -228,7 +254,14 @@ object AmgaiRuntime {
         }
 
         val net = ensureCoreNetworkLoaded()
-        realGameController.resetSession(net)
+        synchronized(networkLock) {
+            realGameController.resetSession(net, preserveDiscoveredStates = true)
+        }
+        pendingSessionExt = 0.0
+        pendingSessionInt = 0.0
+        pendingSessionSteps = 0
+        pendingSessionStuck = 0
+        lastControlStopReason = null
 
         val frameSource = object : RealGameFrameSource {
             override fun isActive(): Boolean = screenCaptureActive
@@ -238,9 +271,9 @@ object AmgaiRuntime {
         val dispatcher = object : RealGameActionDispatcher {
             override fun isReady(): Boolean = accessibilityConnected && GameAccessibilityService.instance != null
             override fun activePackageName(): String? = GameAccessibilityService.lastForegroundPackage
-            override fun isBusy(): Boolean = GameAccessibilityService.isGestureInFlight
+            override fun isBusy(): Boolean = GameAccessibilityService.isBusyWithWatchdog()
             override fun dispatch(action: ActionType, binding: ControlBinding, continuousAction: FloatArray): Boolean {
-                return GameAccessibilityService.instance?.dispatchAction(action, binding) ?: false
+                return GameAccessibilityService.instance?.dispatchAction(action, binding, continuousAction) ?: false
             }
         }
 
@@ -255,9 +288,6 @@ object AmgaiRuntime {
         }
 
         realGameJob = runtimeScope.launch {
-            var sessionExt = 0.0
-            var sessionInt = 0.0
-            var sessionSteps = 0
             var lastSaveMs = System.currentTimeMillis()
             val sessionStartProfile = memoryStore.loadOrCreateProfile(currentControlGameId)
             var episodeIdx = sessionStartProfile.episodesPlayed + 1
@@ -265,32 +295,50 @@ object AmgaiRuntime {
             while (isActive) {
                 val activeGid = currentControlGameId
                 val profile = memoryStore.loadOrCreateProfile(activeGid)
-                val step = realGameController.stepOnce(
-                    gameId = activeGid,
-                    selfPackageName = appContext.packageName,
-                    network = net,
-                    frameSource = frameSource,
-                    dispatcher = dispatcher,
-                    actionBias = profile.actionBias,
-                    trainWhilePlaying = realGameTrainEnabled,
-                    waitAfterAction = { Thread.sleep(240L) },
-                    rng = Random
-                )
+                val tsAtStart = frameSource.latestFrameTimestampMs()
+                val step = synchronized(networkLock) {
+                    realGameController.stepOnce(
+                        gameId = activeGid,
+                        selfPackageName = appContext.packageName,
+                        network = net,
+                        frameSource = frameSource,
+                        dispatcher = dispatcher,
+                        actionBias = profile.actionBias,
+                        trainWhilePlaying = realGameTrainEnabled,
+                        waitAfterAction = {
+                            // Poll up to ~400ms until a genuinely new post-action frame arrives
+                            val deadline = System.currentTimeMillis() + 400L
+                            while (System.currentTimeMillis() < deadline) {
+                                if (frameSource.latestFrameTimestampMs() > tsAtStart) break
+                                Thread.sleep(25L)
+                            }
+                            if (frameSource.latestFrameTimestampMs() == tsAtStart) {
+                                Thread.sleep(40L)
+                            }
+                        },
+                        rng = Random
+                    )
+                }
 
                 if (step.skippedReason != null) {
+                    if (!frameSource.isActive() || !dispatcher.isReady()) {
+                        lastControlStopReason = step.skippedReason
+                    }
                     updateStatus {
                         it.copy(
-                            lastActionAr = "انتظار",
+                            lastActionAr = if (step.dispatched) step.action.labelAr else "انتظار",
+                            lastFrameAgeMs = step.frameAgeMs,
                             realLoopHint = step.skippedReason ?: ""
                         )
                     }
-                    delay(350L)
+                    delay(280L)
                     continue
                 }
 
-                sessionExt += step.extrinsicReward
-                sessionInt += step.intrinsicReward
-                sessionSteps++
+                pendingSessionExt += step.extrinsicReward
+                pendingSessionInt += step.intrinsicReward
+                pendingSessionSteps++
+                if (!step.stateChanged && step.dispatched) pendingSessionStuck++
 
                 if (step.adaptedBinding != null) {
                     memoryStore.saveControlBindings(activeGid, controlTracker.allBindings())
@@ -302,15 +350,15 @@ object AmgaiRuntime {
                             timestampMs = System.currentTimeMillis(),
                             gameId = activeGid,
                             episodeIndex = episodeIdx++,
-                            totalReward = sessionExt + sessionInt,
-                            extrinsicReward = sessionExt,
-                            intrinsicReward = sessionInt,
+                            totalReward = pendingSessionExt + pendingSessionInt,
+                            extrinsicReward = pendingSessionExt,
+                            intrinsicReward = pendingSessionInt,
                             explorationCoverage = (realGameController.discoveredStatesCount() / 64f).coerceIn(0f, 1f),
                             enemiesDefeated = 0,
                             itemsCollected = 0,
                             puzzlesSolved = 0,
-                            stuckEvents = if (step.stateChanged) 0 else 1,
-                            steps = sessionSteps,
+                            stuckEvents = pendingSessionStuck,
+                            steps = pendingSessionSteps,
                             loss = step.trainLoss,
                             weightDelta = step.weightL2Delta,
                             learningType = LearningEventType.WEIGHT_TRAINING
@@ -318,56 +366,63 @@ object AmgaiRuntime {
                     )
                     saveActiveCheckpoint()
                     memoryStore.saveControlBindings(activeGid, controlTracker.allBindings())
-                    sessionExt = 0.0
-                    sessionInt = 0.0
-                    sessionSteps = 0
+                    memoryStore.saveDiscoveredStates(activeGid, realGameController.exportDiscoveredSignatures())
+                    pendingSessionExt = 0.0
+                    pendingSessionInt = 0.0
+                    pendingSessionSteps = 0
+                    pendingSessionStuck = 0
                     lastSaveMs = System.currentTimeMillis()
-                } else if (System.currentTimeMillis() - lastSaveMs > 20_000L && sessionSteps > 0) {
+                } else if (System.currentTimeMillis() - lastSaveMs > 20_000L && pendingSessionSteps > 0) {
                     memoryStore.saveControlBindings(activeGid, controlTracker.allBindings())
+                    memoryStore.saveDiscoveredStates(activeGid, realGameController.exportDiscoveredSignatures())
                     memoryStore.recordEpisode(
                         EpisodeRecord(
                             timestampMs = System.currentTimeMillis(),
                             gameId = activeGid,
                             episodeIndex = episodeIdx++,
-                            totalReward = sessionExt + sessionInt,
-                            extrinsicReward = sessionExt,
-                            intrinsicReward = sessionInt,
+                            totalReward = pendingSessionExt + pendingSessionInt,
+                            extrinsicReward = pendingSessionExt,
+                            intrinsicReward = pendingSessionInt,
                             explorationCoverage = (realGameController.discoveredStatesCount() / 64f).coerceIn(0f, 1f),
                             enemiesDefeated = 0,
                             itemsCollected = 0,
                             puzzlesSolved = 0,
-                            stuckEvents = 0,
-                            steps = sessionSteps,
+                            stuckEvents = pendingSessionStuck,
+                            steps = pendingSessionSteps,
                             loss = 0.0,
                             weightDelta = 0.0,
                             learningType = LearningEventType.EXPERIENCE_STORAGE
                         )
                     )
-                    sessionExt = 0.0
-                    sessionInt = 0.0
-                    sessionSteps = 0
+                    pendingSessionExt = 0.0
+                    pendingSessionInt = 0.0
+                    pendingSessionSteps = 0
+                    pendingSessionStuck = 0
                     lastSaveMs = System.currentTimeMillis()
                 }
 
+                val climbTag = if (step.climbAssistTriggered) " | تسلق/تجاوز تلقائي" else ""
                 updateStatus {
                     it.copy(
                         isRunning = true,
                         isRealGameMode = true,
                         isLearning = realGameTrainEnabled,
                         lastActionAr = step.action.labelAr,
-                        lastReward = sessionExt + sessionInt,
+                        lastReward = pendingSessionExt + pendingSessionInt,
                         lastVisualDelta = step.visualDelta,
+                        lastFrameAgeMs = step.frameAgeMs,
                         realGesturesDispatched = realGameController.totalDispatchedGestures,
                         realOnlineTrainBatches = realGameController.totalOnlineTrainBatches,
+                        climbAssistsCount = realGameController.totalClimbAssists,
                         explorationPct = ((realGameController.discoveredStatesCount() / 64f).coerceIn(0f, 1f) * 100).toInt(),
                         totalTrainSteps = net.totalTrainSteps,
                         lastLoss = net.lastLoss,
                         weightGeneration = net.generationTag,
-                        realLoopHint = "تحكم نشط | تغيّر المشهد: ${"%.3f".format(step.visualDelta)} | تكيفات: ${realGameController.totalAdaptations}"
+                        realLoopHint = "تحكم نشط | Δ: ${"%.3f".format(Locale.US, step.visualDelta)} | تكيفات: ${realGameController.totalAdaptations}$climbTag"
                     )
                 }
 
-                delay(180L)
+                delay(140L)
             }
         }
         return true to "تم تشغيل حلقة اللعب الحقيقي بنجاح."
@@ -379,23 +434,25 @@ object AmgaiRuntime {
         realGameJob = null
         if (wasRunning && ::realGameController.isInitialized) {
             val net = ModelEngineRegistry.getCoreNetworkIfLoaded()
-            if (net != null) {
-                val (trained, loss, delta) = realGameController.flushTrainingBatch(net, realGameTrainEnabled)
+            if (net != null && pendingSessionSteps > 0) {
+                val (trained, loss, delta) = synchronized(networkLock) {
+                    realGameController.flushTrainingBatch(net, realGameTrainEnabled)
+                }
                 if (trained) {
                     memoryStore.recordEpisode(
                         EpisodeRecord(
                             timestampMs = System.currentTimeMillis(),
                             gameId = currentControlGameId,
                             episodeIndex = memoryStore.loadOrCreateProfile(currentControlGameId).episodesPlayed + 1,
-                            totalReward = status.lastReward,
-                            extrinsicReward = status.lastReward,
-                            intrinsicReward = 0.0,
+                            totalReward = pendingSessionExt + pendingSessionInt,
+                            extrinsicReward = pendingSessionExt,
+                            intrinsicReward = pendingSessionInt,
                             explorationCoverage = (realGameController.discoveredStatesCount() / 64f).coerceIn(0f, 1f),
                             enemiesDefeated = 0,
                             itemsCollected = 0,
                             puzzlesSolved = 0,
-                            stuckEvents = 0,
-                            steps = 1,
+                            stuckEvents = pendingSessionStuck,
+                            steps = pendingSessionSteps,
                             loss = loss,
                             weightDelta = delta,
                             learningType = LearningEventType.WEIGHT_TRAINING
@@ -403,15 +460,21 @@ object AmgaiRuntime {
                     )
                 }
             }
+            pendingSessionExt = 0.0
+            pendingSessionInt = 0.0
+            pendingSessionSteps = 0
+            pendingSessionStuck = 0
             memoryStore.saveControlBindings(currentControlGameId, controlTracker.allBindings())
+            memoryStore.saveDiscoveredStates(currentControlGameId, realGameController.exportDiscoveredSignatures())
             saveActiveCheckpoint()
         }
+        lastControlStopReason = "أوقفه المستخدم يدوياً"
         updateStatus {
             it.copy(
                 isRunning = false,
                 isRealGameMode = false,
                 isLearning = false,
-                realLoopHint = "تم إيقاف التحكم الحقيقي وحفظ الأوزان ومعايرة الأزرار."
+                realLoopHint = "تم إيقاف التحكم الحقيقي وحفظ الأوزان ومعايرة الأزرار والاستكشاف."
             )
         }
     }
@@ -453,7 +516,9 @@ object AmgaiRuntime {
 
     fun saveActiveCheckpoint() {
         val net = ModelEngineRegistry.getCoreNetworkIfLoaded() ?: return
-        runCatching { CheckpointIO.save(net, activeModelFile) }
+        synchronized(networkLock) {
+            runCatching { CheckpointIO.save(net, activeModelFile) }
+        }
     }
 
     fun addStatusListener(listener: (RobotStatus) -> Unit) {
@@ -466,8 +531,11 @@ object AmgaiRuntime {
     }
 
     fun updateStatus(block: (RobotStatus) -> RobotStatus) {
-        val next = block(status)
-        status = next
+        val next = synchronized(statusLock) {
+            val updated = block(status)
+            status = updated
+            updated
+        }
         listeners.forEach { it(next) }
     }
 
@@ -475,6 +543,9 @@ object AmgaiRuntime {
         saveActiveCheckpoint()
         if (::memoryStore.isInitialized && ::controlTracker.isInitialized) {
             memoryStore.saveControlBindings(currentControlGameId, controlTracker.allBindings())
+            if (::realGameController.isInitialized) {
+                memoryStore.saveDiscoveredStates(currentControlGameId, realGameController.exportDiscoveredSignatures())
+            }
         }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
             // Unload optional heavy adapters first to keep the core AI alive within RAM budget

@@ -22,11 +22,14 @@ interface GameProfilePlugin {
     val recommendedCuriosityScale: Float
     val notes: String
 
-    fun matchesPackage(packageName: String): Boolean =
-        packagePatterns.any { pat ->
-            packageName.equals(pat, ignoreCase = true) ||
-                packageName.contains(pat, ignoreCase = true)
+    fun matchesPackage(packageName: String): Boolean {
+        val clean = packageName.trim()
+        if (clean.isEmpty()) return false
+        return packagePatterns.any { pat ->
+            clean.equals(pat, ignoreCase = true) ||
+                clean.startsWith("$pat.", ignoreCase = true)
         }
+    }
 }
 
 class GenshinImpactPlugin : GameProfilePlugin {

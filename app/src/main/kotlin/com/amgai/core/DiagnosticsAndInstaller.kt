@@ -85,28 +85,42 @@ object DiagnosticsEngine {
                 repairHint = if (overlayOk) "جاهزة للعرض والتحكم السريع فوق الألعاب." else "فعّل إذن الظهور فوق التطبيقات من الإعدادات."
             )
         )
+        val frameAge = ScreenCaptureService.latestFrameAgeMs()
+        val staleFrame = AmgaiRuntime.screenCaptureActive && frameAge > 2000L
         items.add(
             DiagnosticItem(
                 title = "التقاط الشاشة (MediaProjection)",
-                severity = if (AmgaiRuntime.screenCaptureActive) "OK" else "WARN",
+                severity = if (AmgaiRuntime.screenCaptureActive && !staleFrame) "OK" else "WARN",
                 details = if (AmgaiRuntime.screenCaptureActive) {
-                    "نشط (آخر إطار: ${ScreenCaptureService.latestFrame?.width ?: 0}x${ScreenCaptureService.latestFrame?.height ?: 0})"
+                    val ageText = if (frameAge == Long.MAX_VALUE) "غير معروف" else "${frameAge}ms"
+                    "نشط (آخر إطار: ${ScreenCaptureService.latestFrame?.width ?: 0}x${ScreenCaptureService.latestFrame?.height ?: 0} | عمر الإطار: $ageText | إطارات: ${ScreenCaptureService.framesCapturedCount})"
                 } else {
                     ScreenCaptureService.lastError ?: "غير مفعّل حالياً (لا يصل إطار لعبة حقيقية للنموذج)"
                 },
-                repairHint = "فعّل التقاط الشاشة من تبويب الرئيسية لإدخال إطارات اللعبة الحقيقية إلى النموذج."
+                repairHint = if (staleFrame) {
+                    "الإطار متوقف منذ ${frameAge}ms — تأكد أن الشاشة ليست مقفلة أو أن جلسة MediaProjection ما زالت فعالة."
+                } else {
+                    "فعّل التقاط الشاشة من تبويب الرئيسية لإدخال إطارات اللعبة الحقيقية إلى النموذج."
+                }
             )
         )
+        val gErr = GameAccessibilityService.lastGestureError
+        val stopReason = AmgaiRuntime.lastControlStopReason
         items.add(
             DiagnosticItem(
                 title = "خدمة التحكم بالألعاب (Accessibility)",
-                severity = if (AmgaiRuntime.accessibilityConnected) "OK" else "WARN",
+                severity = if (AmgaiRuntime.accessibilityConnected && gErr == null) "OK" else "WARN",
                 details = if (AmgaiRuntime.accessibilityConnected) {
-                    "متصلة | الحزمة المكتشفة: ${GameAccessibilityService.lastForegroundPackage ?: "—"} | إيماءات: ${AmgaiRuntime.realGameController.totalDispatchedGestures}"
+                    buildString {
+                        append("متصلة | الحزمة: ${GameAccessibilityService.lastForegroundPackage ?: "—"} | إيماءات: ${AmgaiRuntime.realGameController.totalDispatchedGestures}")
+                        append(" | تسلق/تجاوز: ${AmgaiRuntime.realGameController.totalClimbAssists}")
+                        if (gErr != null) append(" | خطأ إيماءة: $gErr")
+                        if (stopReason != null) append(" | آخر سبب توقف: $stopReason")
+                    }
                 } else {
                     "غير مفعّلة حالياً (يعمل وضع المحاكاة الداخلي فقط)"
                 },
-                repairHint = "فعّل الخدمة في إعدادات إمكانية الوصول لإرسال الإيماءات الفعلية للعبة."
+                repairHint = gErr ?: "فعّل الخدمة في إعدادات إمكانية الوصول لإرسال الإيماءات الفعلية للعبة."
             )
         )
 
@@ -116,7 +130,7 @@ object DiagnosticsEngine {
             DiagnosticItem(
                 title = "استجابة ومعايرة أزرار التحكم",
                 severity = if (resp < 0.2f) "WARN" else "OK",
-                details = "متوسط تغيّر المشهد بعد الفعل: ${(resp * 100).toInt()}% | اللعبة النشطة: ${AmgaiRuntime.currentControlGameId} | تكيفات: ${AmgaiRuntime.realGameController.totalAdaptations}",
+                details = "متوسط تغيّر المشهد بعد الفعل: ${(resp * 100).toInt()}% | اللعبة: ${AmgaiRuntime.currentControlGameId} | تكيفات: ${AmgaiRuntime.realGameController.totalAdaptations} | إطارات مهملة (قديمة): ${AmgaiRuntime.realGameController.totalStaleOutcomesSkipped}",
                 repairHint = if (resp < 0.2f) "عدّل إحداثيات الأزرار أو أعد المعايرة التلقائية." else "الاستجابة طبيعية."
             )
         )
@@ -168,7 +182,9 @@ object DiagnosticsEngine {
             AmgaiRuntime.controlTracker.allBindings()
         )
         actions.add("تم حفظ نقطة تفتيش الأوزان ومعايرة الأزرار الحالية")
-        AmgaiRuntime.updateStatus { it.copy(hasProblem = false, problemMessage = "") }
+        if (AmgaiRuntime.lastModelLoadError == null) {
+            AmgaiRuntime.updateStatus { it.copy(hasProblem = false, problemMessage = "") }
+        }
         return actions.joinToString(" • ")
     }
 }

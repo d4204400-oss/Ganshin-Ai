@@ -77,19 +77,26 @@ object CheckpointIO {
         val crc = CRC32().apply { update(payload) }.value
 
         // Atomic write via temporary file to protect checkpoints against interruption
-        val tmp = File(file.parentFile, "${file.name}.tmp")
-        DataOutputStream(BufferedOutputStream(FileOutputStream(tmp))).use { out ->
-            out.write(MAGIC)
-            out.writeInt(FORMAT_VERSION)
-            out.writeInt(payload.size)
-            out.writeLong(crc)
-            out.write(payload)
-            out.flush()
+        val parentDir = file.absoluteFile.parentFile
+        parentDir?.mkdirs()
+        val tmp = File(parentDir, "${file.name}.tmp")
+        FileOutputStream(tmp).use { fos ->
+            DataOutputStream(BufferedOutputStream(fos)).use { out ->
+                out.write(MAGIC)
+                out.writeInt(FORMAT_VERSION)
+                out.writeInt(payload.size)
+                out.writeLong(crc)
+                out.write(payload)
+                out.flush()
+            }
+            runCatching { fos.fd.sync() }
         }
-        if (file.exists()) file.delete()
         if (!tmp.renameTo(file)) {
-            tmp.copyTo(file, overwrite = true)
-            tmp.delete()
+            if (file.exists()) file.delete()
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
         }
 
         return CheckpointSummary(
@@ -145,11 +152,19 @@ object CheckpointIO {
             net.generationTag = inp.readUTF()
             net.totalTrainSteps = inp.readLong()
             net.totalEnvironmentSteps = inp.readLong()
-            net.cumulativeWeightDelta = inp.readDouble()
-            net.lastLoss = inp.readDouble()
-            net.optimizer.learningRate = inp.readFloat()
-            net.optimizer.weightDecay = inp.readFloat()
-            net.optimizer.stepCount = inp.readLong()
+            val cumDelta = inp.readDouble()
+            val lastLoss = inp.readDouble()
+            val lr = inp.readFloat()
+            val wd = inp.readFloat()
+            val optSteps = inp.readLong()
+            require(cumDelta.isFinite() && lastLoss.isFinite() && lr.isFinite() && wd.isFinite()) {
+                "Checkpoint metadata contains non-finite numeric values"
+            }
+            net.cumulativeWeightDelta = cumDelta
+            net.lastLoss = lastLoss
+            net.optimizer.learningRate = lr
+            net.optimizer.weightDecay = wd
+            net.optimizer.stepCount = optSteps.coerceAtLeast(0L)
 
             val paramCount = inp.readInt()
             val byName = net.allParameters().associateBy { it.name }
@@ -160,9 +175,21 @@ object CheckpointIO {
                 val size = inp.readInt()
                 val p = byName[name] ?: throw IllegalArgumentException("Unknown parameter in checkpoint: $name")
                 require(p.size == size) { "Parameter size mismatch for $name: $size != ${p.size}" }
-                for (i in 0 until size) p.data[i] = inp.readFloat()
-                for (i in 0 until size) p.m[i] = inp.readFloat()
-                for (i in 0 until size) p.v[i] = inp.readFloat()
+                for (i in 0 until size) {
+                    val w = inp.readFloat()
+                    require(w.isFinite()) { "Checkpoint contains non-finite weight in $name[$i]" }
+                    p.data[i] = w
+                }
+                for (i in 0 until size) {
+                    val m = inp.readFloat()
+                    require(m.isFinite()) { "Checkpoint contains non-finite Adam m in $name[$i]" }
+                    p.m[i] = m
+                }
+                for (i in 0 until size) {
+                    val v = inp.readFloat()
+                    require(v.isFinite() && v >= 0f) { "Checkpoint contains invalid Adam v in $name[$i]" }
+                    p.v[i] = v
+                }
             }
             return net
         }
@@ -172,7 +199,8 @@ object CheckpointIO {
         val net = load(file)
         val crc = file.inputStream().use { ins ->
             val din = DataInputStream(ins)
-            din.skipBytes(12) // magic + version + length
+            val header = ByteArray(12) // magic + version + length
+            din.readFully(header)
             din.readLong().toString(16).padStart(8, '0')
         }
         return CheckpointSummary(

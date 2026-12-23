@@ -62,9 +62,27 @@ class ExperienceMemoryStore(val rootDir: File) {
 
     private val profileCache = linkedMapOf<String, GameProfileMemory>()
 
+    private fun atomicWriteText(file: File, content: String) {
+        val parent = file.absoluteFile.parentFile
+        parent?.mkdirs()
+        val tmp = File(parent, "${file.name}.tmp")
+        tmp.writeText(content)
+        if (!tmp.renameTo(file)) {
+            if (file.exists()) file.delete()
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
+        }
+    }
+
+    private fun sanitizeField(s: String): String =
+        s.replace('|', '/').replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
+
     fun gameDir(gameId: String): File =
         File(gamesDir, gameId.replace(Regex("[^a-zA-Z0-9_-]"), "_")).apply { mkdirs() }
 
+    @Synchronized
     fun loadOrCreateProfile(gameId: String): GameProfileMemory {
         profileCache[gameId]?.let { return it }
         val file = File(gameDir(gameId), "profile.properties")
@@ -73,15 +91,23 @@ class ExperienceMemoryStore(val rootDir: File) {
             val props = file.readLines()
                 .filter { it.contains('=') }
                 .associate { it.substringBefore('=') to it.substringAfter('=') }
-            mem.episodesPlayed = props["episodesPlayed"]?.toIntOrNull() ?: 0
-            mem.bestReward = props["bestReward"]?.toDoubleOrNull() ?: Double.NEGATIVE_INFINITY
-            mem.avgReward = props["avgReward"]?.toDoubleOrNull() ?: 0.0
-            mem.bestExploration = props["bestExploration"]?.toFloatOrNull() ?: 0f
-            mem.totalEnemiesDefeated = props["totalEnemiesDefeated"]?.toIntOrNull() ?: 0
-            mem.totalPuzzlesSolved = props["totalPuzzlesSolved"]?.toIntOrNull() ?: 0
-            mem.totalItemsCollected = props["totalItemsCollected"]?.toIntOrNull() ?: 0
+            mem.episodesPlayed = props["episodesPlayed"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val rawBest = props["bestReward"]
+            mem.bestReward = if (rawBest.isNullOrBlank() || rawBest == "NONE") {
+                Double.NEGATIVE_INFINITY
+            } else {
+                rawBest.toDoubleOrNull()?.takeIf { it.isFinite() } ?: Double.NEGATIVE_INFINITY
+            }
+            mem.avgReward = props["avgReward"]?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
+            mem.bestExploration = props["bestExploration"]?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+            mem.totalEnemiesDefeated = props["totalEnemiesDefeated"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+            mem.totalPuzzlesSolved = props["totalPuzzlesSolved"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+            mem.totalItemsCollected = props["totalItemsCollected"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
             props["actionBias"]?.split(',')?.forEachIndexed { idx, s ->
-                if (idx < mem.actionBias.size) mem.actionBias[idx] = s.toFloatOrNull() ?: 0f
+                if (idx < mem.actionBias.size) {
+                    val v = s.toFloatOrNull()
+                    mem.actionBias[idx] = if (v != null && v.isFinite()) v.coerceIn(-1.2f, 1.2f) else 0f
+                }
             }
             props["strategies"]?.split('|')?.filter { it.isNotBlank() }?.let { mem.learnedStrategies.addAll(it) }
             props["mistakes"]?.split('|')?.filter { it.isNotBlank() }?.let { mem.recordedMistakes.addAll(it) }
@@ -91,50 +117,68 @@ class ExperienceMemoryStore(val rootDir: File) {
         return mem
     }
 
+    @Synchronized
     fun saveProfile(mem: GameProfileMemory) {
         val dir = gameDir(mem.gameId)
         val file = File(dir, "profile.properties")
         val text = buildString {
-            appendLine("gameId=${mem.gameId}")
+            appendLine("gameId=${sanitizeField(mem.gameId)}")
             appendLine("episodesPlayed=${mem.episodesPlayed}")
-            appendLine("bestReward=${if (mem.bestReward.isFinite()) mem.bestReward else 0.0}")
-            appendLine("avgReward=${mem.avgReward}")
-            appendLine("bestExploration=${mem.bestExploration}")
+            appendLine("bestReward=${if (mem.bestReward.isFinite()) mem.bestReward else "NONE"}")
+            appendLine("avgReward=${if (mem.avgReward.isFinite()) mem.avgReward else 0.0}")
+            appendLine("bestExploration=${if (mem.bestExploration.isFinite()) mem.bestExploration else 0f}")
             appendLine("totalEnemiesDefeated=${mem.totalEnemiesDefeated}")
             appendLine("totalPuzzlesSolved=${mem.totalPuzzlesSolved}")
             appendLine("totalItemsCollected=${mem.totalItemsCollected}")
-            appendLine("actionBias=${mem.actionBias.joinToString(",")}")
-            appendLine("strategies=${mem.learnedStrategies.takeLast(30).joinToString("|")}")
-            appendLine("mistakes=${mem.recordedMistakes.takeLast(30).joinToString("|")}")
-            appendLine("routes=${mem.discoveredRoutes.takeLast(40).joinToString("|")}")
+            appendLine("actionBias=${mem.actionBias.joinToString(",") { if (it.isFinite()) it.toString() else "0.0" }}")
+            appendLine("strategies=${mem.learnedStrategies.takeLast(30).joinToString("|") { sanitizeField(it) }}")
+            appendLine("mistakes=${mem.recordedMistakes.takeLast(30).joinToString("|") { sanitizeField(it) }}")
+            appendLine("routes=${mem.discoveredRoutes.takeLast(40).joinToString("|") { sanitizeField(it) }}")
         }
-        file.writeText(text)
+        atomicWriteText(file, text)
     }
 
     /**
-     * Records an episode into the game's isolated history and logs the exact learning event type.
+     * Records a completed valid episode into the game's isolated history and logs the exact learning event type.
+     * Rejects empty (0-step) or non-finite records so incomplete experiences cannot corrupt long-term statistics.
      */
-    fun recordEpisode(record: EpisodeRecord, discoveredCells: List<Pair<Int, Int>> = emptyList()) {
+    @Synchronized
+    fun recordEpisode(record: EpisodeRecord, discoveredCells: List<Pair<Int, Int>> = emptyList()): Boolean {
+        if (record.steps <= 0 ||
+            !record.totalReward.isFinite() ||
+            !record.extrinsicReward.isFinite() ||
+            !record.intrinsicReward.isFinite() ||
+            !record.explorationCoverage.isFinite() ||
+            !record.loss.isFinite() ||
+            !record.weightDelta.isFinite()
+        ) {
+            return false
+        }
+
         val mem = loadOrCreateProfile(record.gameId)
         val n = mem.episodesPlayed
         mem.avgReward = (mem.avgReward * n + record.totalReward) / (n + 1)
         mem.episodesPlayed = n + 1
         if (record.totalReward > mem.bestReward) mem.bestReward = record.totalReward
-        if (record.explorationCoverage > mem.bestExploration) mem.bestExploration = record.explorationCoverage
-        mem.totalEnemiesDefeated += record.enemiesDefeated
-        mem.totalPuzzlesSolved += record.puzzlesSolved
-        mem.totalItemsCollected += record.itemsCollected
+        val safeExplore = record.explorationCoverage.coerceIn(0f, 1f)
+        if (safeExplore > mem.bestExploration) mem.bestExploration = safeExplore
+        mem.totalEnemiesDefeated += record.enemiesDefeated.coerceAtLeast(0)
+        mem.totalPuzzlesSolved += record.puzzlesSolved.coerceAtLeast(0)
+        mem.totalItemsCollected += record.itemsCollected.coerceAtLeast(0)
 
         if (record.stuckEvents > 12) {
             val note = "علق في عائق (${record.stuckEvents} مرة) في الحلقة #${record.episodeIndex}"
             if (mem.recordedMistakes.lastOrNull() != note) mem.recordedMistakes.add(note)
         }
         if (record.puzzlesSolved > 0) {
-            val strat = "حل لغز بنجاح (${record.puzzlesSolved}) بتغطية ${(record.explorationCoverage * 100).toInt()}%"
+            val strat = "حل لغز بنجاح (${record.puzzlesSolved}) بتغطية ${(safeExplore * 100).toInt()}%"
             mem.learnedStrategies.add(strat)
         }
         if (discoveredCells.isNotEmpty()) {
-            val sample = discoveredCells.take(12).joinToString(";") { "${it.first},${it.second}" }
+            val maxSamples = 24
+            val stride = (discoveredCells.size / maxSamples).coerceAtLeast(1)
+            val sampled = discoveredCells.filterIndexed { i, _ -> i % stride == 0 }.take(maxSamples)
+            val sample = sampled.joinToString(";") { "${it.first},${it.second}" }
             mem.discoveredRoutes.add("ep${record.episodeIndex}:$sample")
         }
         saveProfile(mem)
@@ -148,7 +192,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                 Locale.US,
                 "%d\t%d\t%.4f\t%.4f\t%.4f\t%.4f\t%d\t%d\t%d\t%d\t%d\t%.5f\t%.6f\t%s\n",
                 record.timestampMs, record.episodeIndex, record.totalReward,
-                record.extrinsicReward, record.intrinsicReward, record.explorationCoverage,
+                record.extrinsicReward, record.intrinsicReward, safeExplore,
                 record.enemiesDefeated, record.itemsCollected, record.puzzlesSolved,
                 record.stuckEvents, record.steps, record.loss, record.weightDelta,
                 record.learningType.name
@@ -167,15 +211,18 @@ class ExperienceMemoryStore(val rootDir: File) {
                 note = "episode_${record.episodeIndex}"
             )
         )
+        return true
     }
 
     /**
      * Adjusts game-specific behavioral action biases (POLICY_ADAPTATION — explicitly logged separately from WEIGHT_TRAINING).
      */
+    @Synchronized
     fun adaptPolicyBias(gameId: String, action: ActionType, delta: Float, reason: String) {
+        if (!delta.isFinite()) return
         val mem = loadOrCreateProfile(gameId)
         mem.actionBias[action.index] = (mem.actionBias[action.index] + delta).coerceIn(-1.2f, 1.2f)
-        mem.learnedStrategies.add("bias(${action.name}${if (delta >= 0) "+" else ""}${"%.2f".format(Locale.US, delta)}): $reason")
+        mem.learnedStrategies.add("bias(${action.name}${if (delta >= 0) "+" else ""}${"%.2f".format(Locale.US, delta)}): ${sanitizeField(reason)}")
         saveProfile(mem)
         recordAudit(
             LearningAuditRecord(
@@ -191,21 +238,26 @@ class ExperienceMemoryStore(val rootDir: File) {
         )
     }
 
+    @Synchronized
     fun recordAudit(event: LearningAuditRecord) {
         if (!auditLog.exists()) {
             auditLog.writeText("ts\ttype\tgameId\tstep\twDelta\tloss\treward\tnote\n")
         }
+        val safeDelta = if (event.weightL2Delta.isFinite()) event.weightL2Delta else 0.0
+        val safeLoss = if (event.loss.isFinite()) event.loss else 0.0
+        val safeReward = if (event.reward.isFinite()) event.reward else 0.0
         auditLog.appendText(
             String.format(
                 Locale.US,
                 "%d\t%s\t%s\t%d\t%.6f\t%.5f\t%.4f\t%s\n",
-                event.timestampMs, event.type.name, event.gameId, event.step,
-                event.weightL2Delta, event.loss, event.reward,
-                event.note.replace('\t', ' ').replace('\n', ' ')
+                event.timestampMs, event.type.name, sanitizeField(event.gameId), event.step,
+                safeDelta, safeLoss, safeReward,
+                sanitizeField(event.note)
             )
         )
     }
 
+    @Synchronized
     fun readRecentAudit(limit: Int = 40): List<LearningAuditRecord> {
         if (!auditLog.exists()) return emptyList()
         return auditLog.readLines()
@@ -229,16 +281,18 @@ class ExperienceMemoryStore(val rootDir: File) {
             }
     }
 
+    @Synchronized
     fun saveSharedSkill(skill: SharedSkillDescriptor) {
         val current = loadSharedSkills().associateBy { it.skillId }.toMutableMap()
         current[skill.skillId] = skill
-        skillsFile.writeText(
-            current.values.joinToString("\n") { s ->
-                "${s.skillId}\t${s.nameAr}\t${s.sourceGameId}\t${"%.4f".format(Locale.US, s.successScore)}\t${s.updatedAtMs}"
-            } + "\n"
-        )
+        val content = current.values.joinToString("\n") { s ->
+            val safeScore = if (s.successScore.isFinite()) s.successScore else 0.0
+            "${sanitizeField(s.skillId)}\t${sanitizeField(s.nameAr)}\t${sanitizeField(s.sourceGameId)}\t${"%.4f".format(Locale.US, safeScore)}\t${s.updatedAtMs}"
+        } + "\n"
+        atomicWriteText(skillsFile, content)
     }
 
+    @Synchronized
     fun loadSharedSkills(): List<SharedSkillDescriptor> {
         if (!skillsFile.exists()) return emptyList()
         return skillsFile.readLines().mapNotNull { line ->
@@ -252,7 +306,7 @@ class ExperienceMemoryStore(val rootDir: File) {
 
     @Synchronized
     fun recordCreatedProject(name: String, language: String, path: String, apkStatus: String) {
-        projectsLog.appendText("${System.currentTimeMillis()}\t$name\t$language\t$path\t$apkStatus\n")
+        projectsLog.appendText("${System.currentTimeMillis()}\t${sanitizeField(name)}\t${sanitizeField(language)}\t${sanitizeField(path)}\t${sanitizeField(apkStatus)}\n")
     }
 
     /**
@@ -264,16 +318,21 @@ class ExperienceMemoryStore(val rootDir: File) {
         val content = buildString {
             appendLine("action\tnormX\tnormY\tswipeDx\tswipeDy\tholdMs\teffectScore\ttrials")
             bindings.values.sortedBy { it.action.index }.forEach { b ->
+                val nx = if (b.normX.isFinite()) b.normX.coerceIn(0.02f, 0.98f) else 0.5f
+                val ny = if (b.normY.isFinite()) b.normY.coerceIn(0.02f, 0.98f) else 0.5f
+                val dx = if (b.swipeDx.isFinite()) b.swipeDx.coerceIn(-0.4f, 0.4f) else 0f
+                val dy = if (b.swipeDy.isFinite()) b.swipeDy.coerceIn(-0.4f, 0.4f) else 0f
+                val eff = if (b.observedEffectScore.isFinite()) b.observedEffectScore.coerceAtLeast(0f) else 0f
                 appendLine(
                     String.format(
                         Locale.US,
                         "%s\t%.5f\t%.5f\t%.5f\t%.5f\t%d\t%.6f\t%d",
-                        b.action.name, b.normX, b.normY, b.swipeDx, b.swipeDy, b.holdMs, b.observedEffectScore, b.trials
+                        b.action.name, nx, ny, dx, dy, b.holdMs.coerceIn(40L, 1200L), eff, b.trials.coerceAtLeast(0)
                     )
                 )
             }
         }
-        file.writeText(content)
+        atomicWriteText(file, content)
     }
 
     /**
@@ -289,14 +348,22 @@ class ExperienceMemoryStore(val rootDir: File) {
             if (p.size < 8) return@forEach
             val action = runCatching { ActionType.valueOf(p[0]) }.getOrNull() ?: return@forEach
             val b = runCatching {
+                val nx = p[1].toFloat()
+                val ny = p[2].toFloat()
+                val dx = p[3].toFloat()
+                val dy = p[4].toFloat()
+                val eff = p[6].toFloat()
+                if (!nx.isFinite() || !ny.isFinite() || !dx.isFinite() || !dy.isFinite() || !eff.isFinite()) {
+                    return@runCatching null
+                }
                 com.amgai.gamecore.ControlBinding(
                     action = action,
-                    normX = p[1].toFloat().coerceIn(0.02f, 0.98f),
-                    normY = p[2].toFloat().coerceIn(0.02f, 0.98f),
-                    swipeDx = p[3].toFloat().coerceIn(-0.4f, 0.4f),
-                    swipeDy = p[4].toFloat().coerceIn(-0.4f, 0.4f),
+                    normX = nx.coerceIn(0.02f, 0.98f),
+                    normY = ny.coerceIn(0.02f, 0.98f),
+                    swipeDx = dx.coerceIn(-0.4f, 0.4f),
+                    swipeDy = dy.coerceIn(-0.4f, 0.4f),
                     holdMs = p[5].toLong().coerceIn(40L, 1200L),
-                    observedEffectScore = p[6].toFloat().coerceAtLeast(0f),
+                    observedEffectScore = eff.coerceAtLeast(0f),
                     trials = p[7].toInt().coerceAtLeast(0)
                 )
             }.getOrNull() ?: return@forEach
@@ -305,9 +372,27 @@ class ExperienceMemoryStore(val rootDir: File) {
         return out
     }
 
+    /**
+     * Persists explored visual state signatures per game so exploration knowledge survives restarts.
+     */
+    @Synchronized
+    fun saveDiscoveredStates(gameId: String, signatures: Collection<Long>) {
+        val file = File(gameDir(gameId), "discovered_states.txt")
+        atomicWriteText(file, signatures.toList().takeLast(1024).joinToString("\n"))
+    }
+
+    @Synchronized
+    fun loadDiscoveredStates(gameId: String): List<Long> {
+        val file = File(gameDir(gameId), "discovered_states.txt")
+        if (!file.exists()) return emptyList()
+        return file.readLines().mapNotNull { it.trim().toLongOrNull() }
+    }
+
+    @Synchronized
     fun listKnownGames(): List<String> =
         gamesDir.listFiles()?.filter { it.isDirectory }?.map { it.name }?.sorted() ?: emptyList()
 
+    @Synchronized
     fun summaryCount(): Map<LearningEventType, Int> {
         if (!auditLog.exists()) return emptyMap()
         val counts = mutableMapOf<LearningEventType, Int>()

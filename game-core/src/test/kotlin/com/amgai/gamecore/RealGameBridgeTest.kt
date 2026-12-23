@@ -131,4 +131,138 @@ class RealGameBridgeTest {
         assertEquals(0.0, net.totalDistanceTo(snapBefore), 1e-12)
         assertEquals(0L, net.totalTrainSteps)
     }
+
+    @Test
+    fun `skips stale frames before acting and skips unmeasured rewards when frame does not advance`() {
+        val env = OpenWorldArenaSim(maxSteps = 30)
+        val frame = env.reset(5L).frame
+        var ts = 1000L
+        var nowMs = 5000L // frame age = 4000ms > 1500ms limit
+        var dispatchCount = 0
+
+        val frameSource = object : RealGameFrameSource {
+            override fun isActive(): Boolean = true
+            override fun latestFrame(): FrameBuffer? = frame
+            override fun latestFrameTimestampMs(): Long = ts
+        }
+        val dispatcher = object : RealGameActionDispatcher {
+            override fun isReady(): Boolean = true
+            override fun activePackageName(): String? = "com.miHoYo.GenshinImpact"
+            override fun dispatch(action: ActionType, binding: ControlBinding, continuousAction: FloatArray): Boolean {
+                dispatchCount++
+                // Deliberately do NOT advance ts so post-action outcome stays unmeasured/stale
+                return true
+            }
+        }
+
+        val tracker = ControlEffectTracker(GenshinImpactPlugin().defaultControls)
+        val controller = RealGameController(
+            controlTracker = tracker,
+            batchTrainSize = 2,
+            maxFrameAgeMs = 1500L,
+            clockMs = { nowMs }
+        )
+        val net = AmgaiNetwork(seed = 8L)
+        controller.resetSession(net)
+
+        // 1) Stale pre-action frame -> must NOT dispatch
+        val stalePre = controller.stepOnce("genshin_impact", "com.amgai.core", net, frameSource, dispatcher, rng = Random(1))
+        assertFalse(stalePre.dispatched)
+        assertFalse(stalePre.outcomeMeasured)
+        assertNotNull(stalePre.skippedReason)
+        assertEquals(0, dispatchCount)
+
+        // 2) Fresh pre-action frame, stale post-action frame -> must NOT record fake reward/outcome or train
+        nowMs = 1200L
+        val stalePost = controller.stepOnce("genshin_impact", "com.amgai.core", net, frameSource, dispatcher, rng = Random(2))
+        assertFalse(stalePost.outcomeMeasured)
+        assertEquals(0f, stalePost.extrinsicReward, 1e-6f)
+        assertEquals(0, controller.pendingTransitionsCount())
+        assertEquals(1L, controller.totalStaleOutcomesSkipped)
+        assertTrue(tracker.allBindings().values.all { it.trials == 0 })
+    }
+
+    @Test
+    fun `control adaptation resets trials and plugin registry rejects spoofed substring packages`() {
+        val reg = GamePluginRegistry()
+        assertEquals("genshin_impact", reg.detectOrCreate("com.miHoYo.GenshinImpact").gameId)
+        assertEquals("genshin_impact", reg.detectOrCreate("com.miHoYo.GenshinImpact.beta").gameId)
+        val spoofed = reg.detectOrCreate("com.fake.com.miHoYo.ys.clone")
+        assertEquals(GameGenre.UNKNOWN_ADAPTIVE, spoofed.genre)
+
+        val tracker = ControlEffectTracker(mapOf(ActionType.ATTACK_SKILL to ControlBinding(ActionType.ATTACK_SKILL, 0.85f, 0.75f)))
+        repeat(5) { tracker.recordOutcome(ActionType.ATTACK_SKILL, 0.001f, false) }
+        assertEquals(5, tracker.getBinding(ActionType.ATTACK_SKILL)!!.trials)
+        tracker.adaptUnresponsiveControl(ActionType.ATTACK_SKILL, 0.90f, 0.78f)
+        val adapted = tracker.getBinding(ActionType.ATTACK_SKILL)!!
+        assertEquals(0, adapted.trials)
+        assertEquals(0f, adapted.observedEffectScore, 1e-6f)
+        assertEquals(0.90f, adapted.normX, 1e-4f)
+
+        val net = AmgaiNetwork(seed = 3L)
+        val ctrl = RealGameController()
+        ctrl.resetSession(net)
+        ctrl.restoreDiscoveredSignatures(listOf(101L, 202L, 303L))
+        assertEquals(3, ctrl.discoveredStatesCount())
+        assertEquals(listOf(101L, 202L, 303L), ctrl.exportDiscoveredSignatures())
+    }
+
+    @Test
+    fun `climb assist triggers after repeated stuck moves against an obstacle`() {
+        val env = OpenWorldArenaSim(maxSteps = 40)
+        val frame = env.reset(21L).frame
+        val frame2 = FrameBuffer(frame.width, frame.height, frame.pixelsArgb.copyOf())
+        var ts = 100L
+        var useFrame2 = false
+        val dispatched = mutableListOf<ActionType>()
+
+        val frameSource = object : RealGameFrameSource {
+            override fun isActive(): Boolean = true
+            override fun latestFrame(): FrameBuffer? = if (useFrame2) frame2 else frame
+            override fun latestFrameTimestampMs(): Long = ts
+        }
+        val dispatcher = object : RealGameActionDispatcher {
+            override fun isReady(): Boolean = true
+            override fun activePackageName(): String? = "com.miHoYo.GenshinImpact"
+            override fun dispatch(action: ActionType, binding: ControlBinding, continuousAction: FloatArray): Boolean {
+                dispatched.add(action)
+                // Advance timestamp with identical pixels to simulate being blocked by a wall/cliff
+                ts += 200L
+                useFrame2 = !useFrame2
+                return true
+            }
+        }
+
+        val net = AmgaiNetwork(seed = 11L)
+        // Strongly bias network toward MOVE_NORTH to simulate holding forward against a wall
+        val moveBias = FloatArray(ActionType.COUNT)
+        moveBias[ActionType.MOVE_NORTH.index] = 8.0f
+
+        val ctrl = RealGameController(
+            controlTracker = ControlEffectTracker(GenshinImpactPlugin().defaultControls),
+            batchTrainSize = 16,
+            enableClimbAssist = true
+        )
+        ctrl.resetSession(net)
+
+        var sawClimbAssist = false
+        repeat(4) {
+            val r = ctrl.stepOnce(
+                gameId = "genshin_impact",
+                selfPackageName = "com.amgai.core",
+                network = net,
+                frameSource = frameSource,
+                dispatcher = dispatcher,
+                actionBias = moveBias,
+                trainWhilePlaying = false,
+                rng = Random(10L + it)
+            )
+            if (r.climbAssistTriggered && r.action == ActionType.CLIMB_VAULT) {
+                sawClimbAssist = true
+            }
+        }
+        assertTrue("Expected climb assist to trigger CLIMB_VAULT when blocked", sawClimbAssist)
+        assertTrue(ctrl.totalClimbAssists >= 1)
+        assertTrue(dispatched.contains(ActionType.CLIMB_VAULT))
+    }
 }

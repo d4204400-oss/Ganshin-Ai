@@ -52,14 +52,35 @@ class AutonomousEvolutionSystem(
 ) {
     private val evoLog = File(checkpointsDir.apply { mkdirs() }, "evolution_log.tsv")
     private val history = mutableListOf<EvolutionGenerationResult>()
-    private var generationCounter = restoreGenerationCounter()
+    private var generationCounter = restoreState()
 
-    private fun restoreGenerationCounter(): Int {
+    private fun restoreState(): Int {
         var maxGen = 0
         if (evoLog.exists()) {
             evoLog.readLines().drop(1).forEach { line ->
-                val g = line.split('\t').firstOrNull()?.toIntOrNull() ?: 0
+                val p = line.split('\t')
+                val g = p.firstOrNull()?.toIntOrNull() ?: 0
                 if (g > maxGen) maxGen = g
+                if (p.size >= 9) {
+                    runCatching {
+                        val ckptFile = File(checkpointsDir, "amgai_gen_${g}.bin")
+                        history.add(
+                            EvolutionGenerationResult(
+                                generation = g,
+                                baselineFitness = p[1].toDouble(),
+                                candidateFitness = p[2].toDouble(),
+                                promoted = p[3].toBoolean(),
+                                rolledBack = p[4].toBoolean(),
+                                mutationStd = p[5].toFloat(),
+                                mutationL2Delta = p[6].toDouble(),
+                                weaknessDetected = p[7],
+                                proposedBlueprint = "",
+                                checkpointPath = ckptFile.takeIf { it.exists() }?.absolutePath,
+                                note = p[8]
+                            )
+                        )
+                    }
+                }
             }
         }
         checkpointsDir.listFiles()?.forEach { f ->
@@ -211,7 +232,8 @@ class AutonomousEvolutionSystem(
     fun evaluateSuite(
         network: AmgaiNetwork,
         envFactories: List<() -> GameEnvironment>,
-        seeds: List<Long> = listOf(101L, 202L, 303L)
+        seeds: List<Long> = listOf(101L, 202L, 303L),
+        actionBiasOverrides: Map<String, FloatArray>? = null
     ): List<EvalMetrics> {
         val results = mutableListOf<EvalMetrics>()
         for (factory in envFactories) {
@@ -226,7 +248,7 @@ class AutonomousEvolutionSystem(
             for (s in seeds) {
                 val env = factory()
                 gameId = env.gameId
-                val profile = memoryStore.loadOrCreateProfile(gameId)
+                val bias = actionBiasOverrides?.get(gameId) ?: memoryStore.loadOrCreateProfile(gameId).actionBias
                 val (m, _, _) = runEpisode(
                     network = network,
                     env = env,
@@ -234,7 +256,7 @@ class AutonomousEvolutionSystem(
                     train = false,
                     deterministic = false,
                     actionRng = Random(s + 17L),
-                    actionBias = profile.actionBias
+                    actionBias = bias
                 )
                 rSum += m.meanReward
                 exSum += m.meanExploration
@@ -287,7 +309,8 @@ class AutonomousEvolutionSystem(
 
     /**
      * Runs one full safe evolution generation:
-     * backup baseline -> clone candidate -> mutate + short fine-tune -> compare -> promote or rollback.
+     * backup baseline -> clone candidate -> mutate + isolated fine-tune -> paired multi-game comparison
+     * -> promote only on real improvement with no catastrophic per-game regression, else strict rollback.
      */
     fun evolveOneGeneration(
         activeNetwork: AmgaiNetwork,
@@ -295,11 +318,24 @@ class AutonomousEvolutionSystem(
         mutationStd: Float = 0.03f,
         evalSeeds: List<Long> = listOf(101L, 202L, 303L),
         rng: Random = Random(System.currentTimeMillis()),
-        allowCandidateTraining: Boolean = true
+        allowCandidateTraining: Boolean = true,
+        maxPerGameRegression: Double = 15.0
     ): EvolutionGenerationResult {
         generationCounter++
         val backupSnap = activeNetwork.deepCopy("backup-pre-gen-$generationCounter")
-        val baseEvals = evaluateSuite(activeNetwork, envFactories, evalSeeds)
+        val baselineBestFile = File(checkpointsDir, "amgai_baseline_best.bin")
+        if (!baselineBestFile.exists()) {
+            runCatching { CheckpointIO.save(backupSnap, baselineBestFile) }
+        }
+
+        // Snapshot per-game actionBias so baseline & candidate are compared under identical policy priors
+        val biasSnapshot = mutableMapOf<String, FloatArray>()
+        for (factory in envFactories) {
+            val gid = factory().gameId
+            biasSnapshot[gid] = memoryStore.loadOrCreateProfile(gid).actionBias.copyOf()
+        }
+
+        val baseEvals = evaluateSuite(activeNetwork, envFactories, evalSeeds, biasSnapshot)
         val baseFitness = baseEvals.map { it.fitness }.average()
         val (weakness, blueprint) = diagnoseWeakness(baseEvals)
 
@@ -307,7 +343,8 @@ class AutonomousEvolutionSystem(
         val candidate = activeNetwork.deepCopy("gen-$generationCounter-cand")
         val mutationDelta = candidate.mutateWeights(mutationStd, rng)
 
-        // Optional brief RL fine-tuning inside the safe sandbox
+        // Buffer candidate training episodes locally so rejected candidates never pollute active memoryStore
+        val candidateEpisodes = mutableListOf<Pair<EpisodeRecord, List<Pair<Int, Int>>>>()
         if (allowCandidateTraining) {
             for (factory in envFactories) {
                 val env = factory()
@@ -317,17 +354,26 @@ class AutonomousEvolutionSystem(
                     seed = rng.nextLong(1, 10_000),
                     train = true,
                     curiosityScale = 0.30f,
-                    actionRng = Random(rng.nextLong())
+                    actionRng = Random(rng.nextLong()),
+                    actionBias = biasSnapshot[env.gameId]
                 )
-                memoryStore.recordEpisode(ep, env.discoveredCells())
+                candidateEpisodes.add(ep to env.discoveredCells())
             }
         }
 
-        val candEvals = evaluateSuite(candidate, envFactories, evalSeeds)
+        val candEvals = evaluateSuite(candidate, envFactories, evalSeeds, biasSnapshot)
         val candFitness = candEvals.map { it.fitness }.average()
 
+        // Guard against promoting a candidate that boosts mean score by sacrificing one game catastrophically
+        val baseByGame = baseEvals.associateBy { it.gameId }
+        val regressedGame = candEvals.firstOrNull { cand ->
+            val base = baseByGame[cand.gameId] ?: return@firstOrNull false
+            cand.fitness < base.fitness - maxPerGameRegression
+        }
+
         val baselineWeights = backupSnap.snapshotWeights()
-        val promoted = candFitness > baseFitness + 1e-4
+        val improvedMean = candFitness.isFinite() && baseFitness.isFinite() && candFitness > baseFitness + 1e-4
+        val promoted = improvedMean && regressedGame == null
         val rolledBack = !promoted
         val totalWeightDelta = if (promoted) candidate.totalDistanceTo(baselineWeights) else 0.0
         var savedPath: String? = null
@@ -338,7 +384,13 @@ class AutonomousEvolutionSystem(
             activeNetwork.restoreFrom(candidate)
             val ckpt = File(checkpointsDir, "amgai_gen_${generationCounter}.bin")
             CheckpointIO.save(activeNetwork, ckpt)
+            CheckpointIO.save(activeNetwork, baselineBestFile)
             savedPath = ckpt.absolutePath
+
+            // Commit candidate training episodes into long-term memory only after promotion is verified
+            candidateEpisodes.forEach { (ep, cells) ->
+                memoryStore.recordEpisode(ep, cells)
+            }
             memoryStore.saveSharedSkill(
                 SharedSkillDescriptor(
                     skillId = "evo_gen_$generationCounter",
@@ -361,9 +413,14 @@ class AutonomousEvolutionSystem(
             }
             note = "تم قبول النسخة المحسّنة وتحديث الأوزان (${"%.2f".format(Locale.US, baseFitness)} → ${"%.2f".format(Locale.US, candFitness)})"
         } else {
-            // Strict rollback to untouched backup baseline
+            // Strict rollback to untouched backup baseline (do not pollute memoryStore with discarded episodes)
             activeNetwork.restoreFrom(backupSnap)
-            note = "تراجع تلقائي: حافظنا على النسخة السابقة الأفضل (${"%.2f".format(Locale.US, baseFitness)} ≥ ${"%.2f".format(Locale.US, candFitness)})"
+            note = if (regressedGame != null && improvedMean) {
+                val baseScore = baseByGame[regressedGame.gameId]?.fitness ?: 0.0
+                "تراجع تلقائي لمنع تدهور لعبة ${regressedGame.gameId} (${"%.2f".format(Locale.US, baseScore)} → ${"%.2f".format(Locale.US, regressedGame.fitness)})"
+            } else {
+                "تراجع تلقائي: حافظنا على النسخة السابقة الأفضل (${"%.2f".format(Locale.US, baseFitness)} ≥ ${"%.2f".format(Locale.US, candFitness)})"
+            }
         }
 
         memoryStore.recordAudit(
@@ -401,13 +458,15 @@ class AutonomousEvolutionSystem(
         if (!evoLog.exists()) {
             evoLog.writeText("gen\tbaseFitness\tcandFitness\tpromoted\trolledBack\tmutStd\tmutDelta\tweakness\tnote\n")
         }
+        val cleanWeak = res.weaknessDetected.replace('\t', ' ').replace('\n', ' ')
+        val cleanNote = res.note.replace('\t', ' ').replace('\n', ' ')
         evoLog.appendText(
             String.format(
                 Locale.US,
                 "%d\t%.4f\t%.4f\t%s\t%s\t%.4f\t%.5f\t%s\t%s\n",
                 res.generation, res.baselineFitness, res.candidateFitness,
                 res.promoted, res.rolledBack, res.mutationStd, res.mutationL2Delta,
-                res.weaknessDetected, res.note
+                cleanWeak, cleanNote
             )
         )
     }
