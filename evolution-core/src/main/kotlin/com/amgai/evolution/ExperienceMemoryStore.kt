@@ -332,7 +332,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                     val parts = raw.split(':', limit = 2)
                     val action = ActionType.valueOf(parts[0])
                     val vector = parts.getOrNull(1).orEmpty().split(',')
-                        .mapNotNull { it.toFloatOrNull()?.takeIf(Float::isFinite) }
+                        .mapNotNull { value -> value.toFloatOrNull()?.takeIf { it.isFinite() } }
                     LearnedSkillStep(action, vector)
                 }
                 LearnedSkillProgram(
