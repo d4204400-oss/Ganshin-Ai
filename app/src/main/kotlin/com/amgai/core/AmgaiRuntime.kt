@@ -21,6 +21,7 @@ import com.amgai.gamecore.GameEnvironment
 import com.amgai.gamecore.GameModSandbox
 import com.amgai.gamecore.GamePluginRegistry
 import com.amgai.gamecore.GameProfilePlugin
+import com.amgai.gamecore.LearnedSkillLibrary
 import com.amgai.gamecore.OpenWorldArenaSim
 import com.amgai.gamecore.PlatformPuzzleSim
 import com.amgai.gamecore.RealGameActionDispatcher
@@ -81,6 +82,8 @@ object AmgaiRuntime {
     lateinit var memoryStore: ExperienceMemoryStore
         private set
     lateinit var evolutionSystem: AutonomousEvolutionSystem
+        private set
+    lateinit var learnedSkillLibrary: LearnedSkillLibrary
         private set
     lateinit var pluginRegistry: GamePluginRegistry
         private set
@@ -143,6 +146,9 @@ object AmgaiRuntime {
         if (::appContext.isInitialized) return
         appContext = context.applicationContext
         memoryStore = ExperienceMemoryStore(File(appContext.filesDir, "experience_memory"))
+        learnedSkillLibrary = LearnedSkillLibrary().apply {
+            restore(memoryStore.loadLearnedSkillPrograms())
+        }
         evolutionSystem = AutonomousEvolutionSystem(memoryStore, checkpointsDir)
         pluginRegistry = GamePluginRegistry()
         modSandbox = GameModSandbox(pluginRegistry)
@@ -179,7 +185,8 @@ object AmgaiRuntime {
             batchTrainSize = 16,
             maxFrameAgeMs = 1800L,
             clockMs = { System.currentTimeMillis() },
-            enableClimbAssist = true
+            enableClimbAssist = true,
+            learnedSkillLibrary = learnedSkillLibrary
         )
 
     private fun loadOrDefaultBindings(gameId: String): Map<ActionType, ControlBinding> {
@@ -198,6 +205,7 @@ object AmgaiRuntime {
             // Persist current game's calibrated control bindings and discovered exploration states before switching
             memoryStore.saveControlBindings(currentControlGameId, controlTracker.allBindings())
             memoryStore.saveDiscoveredStates(currentControlGameId, realGameController.exportDiscoveredSignatures())
+            memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
             currentControlGameId = plugin.gameId
             val loaded = loadOrDefaultBindings(plugin.gameId)
             controlTracker = ControlEffectTracker(loaded)
@@ -367,6 +375,7 @@ object AmgaiRuntime {
                     saveActiveCheckpoint()
                     memoryStore.saveControlBindings(activeGid, controlTracker.allBindings())
                     memoryStore.saveDiscoveredStates(activeGid, realGameController.exportDiscoveredSignatures())
+                    memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
                     pendingSessionExt = 0.0
                     pendingSessionInt = 0.0
                     pendingSessionSteps = 0
@@ -545,6 +554,7 @@ object AmgaiRuntime {
             memoryStore.saveControlBindings(currentControlGameId, controlTracker.allBindings())
             if (::realGameController.isInitialized) {
                 memoryStore.saveDiscoveredStates(currentControlGameId, realGameController.exportDiscoveredSignatures())
+                memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
             }
         }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
