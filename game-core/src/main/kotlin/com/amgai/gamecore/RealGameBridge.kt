@@ -322,6 +322,7 @@ class RealGameController(
             dispatcher.dispatch(effectiveAction, modulatedBinding, effectiveContinuousAction)
         }
         if (dispatched) totalDispatchedGestures++
+        if (learnedStep != null && !dispatched) learnedSkillLibrary.cancelPendingStep()
 
         waitAfterAction()
 
@@ -432,7 +433,7 @@ class RealGameController(
             )
         } else 0f
 
-        if (outcomeFrameFresh) {
+        if (outcomeFrameFresh && dispatched) {
             learnedSkillLibrary.observe(
                 gameId = gameId,
                 stateSignature = beforeSignature,
