@@ -73,7 +73,8 @@ class RealGameController(
     private val adaptMinEffectScore: Float = 0.015f,
     private val maxFrameAgeMs: Long = 0L,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
-    private val enableClimbAssist: Boolean = true
+    private val enableClimbAssist: Boolean = true,
+    private val learnedSkillLibrary: LearnedSkillLibrary = LearnedSkillLibrary()
 ) {
     private var hiddenState: FloatArray? = null
     private var prevHealthRatio: Float? = null
@@ -290,7 +291,10 @@ class RealGameController(
         )
 
         // Obstacle/wall climb-assist & stuck recovery during continuous open-world movement
-        var effectiveAction = policy.action
+        val beforeSignature = computeVisualSignature(obsBefore.visualGrid)
+        val learnedStep = learnedSkillLibrary.nextStep(gameId, beforeSignature)
+        var effectiveAction = learnedStep?.action ?: policy.action
+        val effectiveContinuousAction = learnedStep?.continuousAction?.toFloatArray() ?: policy.continuousAction
         var climbAssistTriggered = false
         if (enableClimbAssist) {
             val isForwardMove = effectiveAction == ActionType.MOVE_NORTH || effectiveAction == ActionType.EXPLORE_BURST
@@ -310,12 +314,12 @@ class RealGameController(
         }
 
         val baseBinding = controlTracker.getBinding(effectiveAction) ?: defaultBindingForAction(effectiveAction)
-        val modulatedBinding = modulateBinding(baseBinding, policy.continuousAction, climbAssistTriggered)
+        val modulatedBinding = modulateBinding(baseBinding, effectiveContinuousAction, climbAssistTriggered)
 
         val dispatched = if (effectiveAction == ActionType.IDLE) {
             false
         } else {
-            dispatcher.dispatch(effectiveAction, modulatedBinding, policy.continuousAction)
+            dispatcher.dispatch(effectiveAction, modulatedBinding, effectiveContinuousAction)
         }
         if (dispatched) totalDispatchedGestures++
 
@@ -429,6 +433,14 @@ class RealGameController(
         } else 0f
 
         if (outcomeFrameFresh) {
+            learnedSkillLibrary.observe(
+                gameId = gameId,
+                stateSignature = beforeSignature,
+                action = effectiveAction,
+                continuousAction = effectiveContinuousAction,
+                measuredOutcome = (extReward + intrinsic).toDouble(),
+                stateChanged = stateChanged
+            )
             trajectoryBuffer.add(
                 Transition(
                     obs = obsBefore,
