@@ -9,6 +9,9 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.zip.CRC32
 
 /**
@@ -76,27 +79,30 @@ object CheckpointIO {
         val payload = payloadBaos.toByteArray()
         val crc = CRC32().apply { update(payload) }.value
 
-        // Atomic write via temporary file to protect checkpoints against interruption
+        // Write and fsync a unique temporary file before replacing the last known-good checkpoint.
         val parentDir = file.absoluteFile.parentFile
-        parentDir?.mkdirs()
-        val tmp = File(parentDir, "${file.name}.tmp")
-        FileOutputStream(tmp).use { fos ->
-            DataOutputStream(BufferedOutputStream(fos)).use { out ->
+            ?: throw IllegalStateException("Checkpoint must have a parent directory")
+        check(parentDir.exists() || parentDir.mkdirs()) { "Cannot create checkpoint directory: $parentDir" }
+        val tmp = Files.createTempFile(parentDir.toPath(), "${file.name}.", ".tmp")
+        try {
+            FileOutputStream(tmp.toFile()).use { fos ->
+                val buffered = BufferedOutputStream(fos)
+                val out = DataOutputStream(buffered)
                 out.write(MAGIC)
                 out.writeInt(FORMAT_VERSION)
                 out.writeInt(payload.size)
                 out.writeLong(crc)
                 out.write(payload)
                 out.flush()
+                fos.fd.sync()
             }
-            runCatching { fos.fd.sync() }
-        }
-        if (!tmp.renameTo(file)) {
-            if (file.exists()) file.delete()
-            if (!tmp.renameTo(file)) {
-                tmp.copyTo(file, overwrite = true)
-                tmp.delete()
+            try {
+                Files.move(tmp, file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(tmp, file.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
+        } finally {
+            Files.deleteIfExists(tmp)
         }
 
         return CheckpointSummary(
