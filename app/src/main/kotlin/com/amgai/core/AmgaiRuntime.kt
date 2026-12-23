@@ -384,6 +384,7 @@ object AmgaiRuntime {
                 } else if (System.currentTimeMillis() - lastSaveMs > 20_000L && pendingSessionSteps > 0) {
                     memoryStore.saveControlBindings(activeGid, controlTracker.allBindings())
                     memoryStore.saveDiscoveredStates(activeGid, realGameController.exportDiscoveredSignatures())
+                    memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
                     memoryStore.recordEpisode(
                         EpisodeRecord(
                             timestampMs = System.currentTimeMillis(),
@@ -475,6 +476,7 @@ object AmgaiRuntime {
             pendingSessionStuck = 0
             memoryStore.saveControlBindings(currentControlGameId, controlTracker.allBindings())
             memoryStore.saveDiscoveredStates(currentControlGameId, realGameController.exportDiscoveredSignatures())
+            memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
             saveActiveCheckpoint()
         }
         lastControlStopReason = "أوقفه المستخدم يدوياً"
