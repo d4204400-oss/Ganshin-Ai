@@ -3,6 +3,8 @@ package com.amgai.evolution
 import com.amgai.aicore.ActionType
 import com.amgai.aicore.LearningAuditRecord
 import com.amgai.aicore.LearningEventType
+import com.amgai.gamecore.LearnedSkillProgram
+import com.amgai.gamecore.LearnedSkillStep
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.AtomicMoveNotSupportedException
@@ -63,6 +65,7 @@ class ExperienceMemoryStore(val rootDir: File) {
     private val projectsLog = File(sharedDir, "projects.tsv")
     private val auditLog = File(sharedDir, "learning_audit.tsv")
     private val skillsFile = File(sharedDir, "skills.tsv")
+    private val learnedProgramsFile = File(sharedDir, "learned_programs.tsv")
 
     private val profileCache = linkedMapOf<String, GameProfileMemory>()
 
@@ -290,6 +293,59 @@ class ExperienceMemoryStore(val rootDir: File) {
                     )
                 }.getOrNull()
             }
+    }
+
+    /**
+     * Persists executable learned behavior as data-backed action compositions.
+     * The programs are interpreted by the game controller; no generated source code is loaded.
+     */
+    @Synchronized
+    fun saveLearnedSkillPrograms(programs: Collection<LearnedSkillProgram>) {
+        val content = programs.joinToString("\n") { program ->
+            val encodedSteps = program.steps.joinToString("|") { step ->
+                val vector = step.continuousAction.joinToString(",") { value ->
+                    if (value.isFinite()) value.toString() else "0.0"
+                }
+                "${step.action.name}:$vector"
+            }
+            listOf(
+                sanitizeField(program.skillId),
+                sanitizeField(program.gameId),
+                program.triggerSignature.toString(),
+                encodedSteps,
+                (if (program.accumulatedOutcome.isFinite()) program.accumulatedOutcome else 0.0).toString(),
+                program.uses.toString(),
+                program.updatedAtMs.toString()
+            ).joinToString("\t")
+        } + if (programs.isEmpty()) "" else "\n"
+        atomicWriteText(learnedProgramsFile, content)
+    }
+
+    @Synchronized
+    fun loadLearnedSkillPrograms(): List<LearnedSkillProgram> {
+        if (!learnedProgramsFile.exists()) return emptyList()
+        return learnedProgramsFile.readLines().mapNotNull { line ->
+            val fields = line.split('\t')
+            if (fields.size < 7) return@mapNotNull null
+            runCatching {
+                val steps = fields[3].split('|').filter { it.isNotBlank() }.mapNotNull { raw ->
+                    val parts = raw.split(':', limit = 2)
+                    val action = ActionType.valueOf(parts[0])
+                    val vector = parts.getOrNull(1).orEmpty().split(',')
+                        .mapNotNull { it.toFloatOrNull()?.takeIf(Float::isFinite) }
+                    LearnedSkillStep(action, vector)
+                }
+                LearnedSkillProgram(
+                    skillId = fields[0],
+                    gameId = fields[1],
+                    triggerSignature = fields[2].toLong(),
+                    steps = steps,
+                    accumulatedOutcome = fields[4].toDouble(),
+                    uses = fields[5].toLong(),
+                    updatedAtMs = fields[6].toLong()
+                )
+            }.getOrNull()
+        }
     }
 
     @Synchronized
