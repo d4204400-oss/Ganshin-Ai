@@ -296,7 +296,7 @@ class RealGameController(
         var effectiveAction = learnedStep?.action ?: policy.action
         val effectiveContinuousAction = learnedStep?.continuousAction?.toFloatArray() ?: policy.continuousAction
         var climbAssistTriggered = false
-        if (enableClimbAssist) {
+        if (learnedStep == null && enableClimbAssist) {
             val isForwardMove = effectiveAction == ActionType.MOVE_NORTH || effectiveAction == ActionType.EXPLORE_BURST
             if (isForwardMove && (consecutiveStuckCount >= 2 || (preliminary.frontObstacleDensity > 0.34f && consecutiveStuckCount >= 1))) {
                 effectiveAction = ActionType.CLIMB_VAULT
