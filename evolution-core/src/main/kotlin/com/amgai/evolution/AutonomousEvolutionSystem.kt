@@ -1,0 +1,368 @@
+package com.amgai.evolution
+
+import com.amgai.aicore.ActionType
+import com.amgai.aicore.AmgaiNetwork
+import com.amgai.aicore.CheckpointIO
+import com.amgai.aicore.LearningAuditRecord
+import com.amgai.aicore.LearningEventType
+import com.amgai.aicore.Transition
+import com.amgai.gamecore.GameEnvironment
+import com.amgai.gamecore.SceneAnalyzer
+import java.io.File
+import java.util.Locale
+import kotlin.random.Random
+
+data class EvalMetrics(
+    val gameId: String,
+    val meanReward: Double,
+    val meanExploration: Float,
+    val totalEnemies: Int,
+    val totalItems: Int,
+    val totalPuzzles: Int,
+    val totalStuck: Int,
+    val fitness: Double
+)
+
+data class EvolutionGenerationResult(
+    val generation: Int,
+    val baselineFitness: Double,
+    val candidateFitness: Double,
+    val promoted: Boolean,
+    val rolledBack: Boolean,
+    val mutationStd: Float,
+    val mutationL2Delta: Double,
+    val weaknessDetected: String,
+    val proposedBlueprint: String,
+    val checkpointPath: String?,
+    val note: String
+)
+
+/**
+ * Autonomous Evolution System:
+ *  - Evaluates current baseline performance periodically across games in an isolated sandbox.
+ *  - Detects weak skills and recurring error patterns (low exploration, frequent stuck, weak combat).
+ *  - Clones the active network safely, mutates/fine-tunes candidate weights + curiosity parameters.
+ *  - Compares candidate vs baseline deterministically on multi-seed suites.
+ *  - Promotes winner and saves versioned checkpoint, OR automatically rolls back on regression.
+ *  - Proposes new modular skill blueprints without waiting for repeated user commands.
+ */
+class AutonomousEvolutionSystem(
+    private val memoryStore: ExperienceMemoryStore,
+    private val checkpointsDir: File
+) {
+    private val evoLog = File(checkpointsDir.apply { mkdirs() }, "evolution_log.tsv")
+    private val history = mutableListOf<EvolutionGenerationResult>()
+    private var generationCounter = 0
+
+    fun history(): List<EvolutionGenerationResult> = history.toList()
+
+    fun runEpisode(
+        network: AmgaiNetwork,
+        env: GameEnvironment,
+        seed: Long,
+        train: Boolean,
+        curiosityScale: Float = 0.25f,
+        deterministic: Boolean = false,
+        actionRng: Random = Random(seed),
+        actionBias: FloatArray? = null,
+        maxStepsOverride: Int? = null
+    ): Triple<EvalMetrics, EpisodeRecord, Double> {
+        val analyzer = SceneAnalyzer(network.config)
+        var stepOut = env.reset(seed)
+        var hidden = network.newHiddenState()
+        val trajectory = mutableListOf<Transition>()
+        var extSum = 0.0
+        var intSum = 0.0
+        var steps = 0
+        val cap = maxStepsOverride ?: 160
+
+        while (!stepOut.done && steps < cap) {
+            val analysis = analyzer.analyze(stepOut.frame, stepOut.telemetry)
+            val act = network.act(
+                obs = analysis.observation,
+                hiddenIn = hidden,
+                actionRng = actionRng,
+                deterministic = deterministic,
+                temperature = if (train) 1.0f else 0.7f,
+                actionBias = actionBias
+            )
+            val nextStep = env.step(act.action, act.continuousAction)
+            val nextAnalysis = analyzer.analyze(nextStep.frame, nextStep.telemetry)
+            val intrinsic = network.computeIntrinsicReward(
+                latent = act.latent,
+                actionIndex = act.actionIndex,
+                nextObs = nextAnalysis.observation,
+                curiosityScale = curiosityScale
+            )
+
+            trajectory.add(
+                Transition(
+                    obs = analysis.observation,
+                    actionIndex = act.actionIndex,
+                    logProb = act.logProb,
+                    continuousAction = act.continuousAction,
+                    value = act.value,
+                    extrinsicReward = nextStep.reward,
+                    intrinsicReward = intrinsic,
+                    done = nextStep.done,
+                    nextObs = nextAnalysis.observation,
+                    hiddenIn = hidden
+                )
+            )
+
+            extSum += nextStep.reward
+            intSum += intrinsic
+            hidden = act.hiddenOut
+            stepOut = nextStep
+            steps++
+        }
+
+        var loss = 0.0
+        var wDelta = 0.0
+        val learningType = if (train && trajectory.isNotEmpty()) {
+            // Train in mini-chunks for crisp temporal gradients
+            val chunkRes = trajectory.chunked(32).map { chunk ->
+                network.trainOnTrajectory(chunk)
+            }
+            loss = chunkRes.map { it.totalLoss }.average()
+            wDelta = chunkRes.sumOf { it.weightL2Delta }
+            LearningEventType.WEIGHT_TRAINING
+        } else {
+            LearningEventType.EXPERIENCE_STORAGE
+        }
+
+        val info = env.currentMetrics()
+        val fitness = extSum + info.explorationCoverage * 10.0 + info.enemiesDefeated * 3.0 +
+            info.itemsCollected * 2.5 + info.puzzlesSolved * 4.0 - info.stuckEvents * 0.2
+        val eval = EvalMetrics(
+            gameId = env.gameId,
+            meanReward = extSum,
+            meanExploration = info.explorationCoverage,
+            totalEnemies = info.enemiesDefeated,
+            totalItems = info.itemsCollected,
+            totalPuzzles = info.puzzlesSolved,
+            totalStuck = info.stuckEvents,
+            fitness = fitness
+        )
+        val epRec = EpisodeRecord(
+            timestampMs = System.currentTimeMillis(),
+            gameId = env.gameId,
+            episodeIndex = memoryStore.loadOrCreateProfile(env.gameId).episodesPlayed + 1,
+            totalReward = extSum + intSum,
+            extrinsicReward = extSum,
+            intrinsicReward = intSum,
+            explorationCoverage = info.explorationCoverage,
+            enemiesDefeated = info.enemiesDefeated,
+            itemsCollected = info.itemsCollected,
+            puzzlesSolved = info.puzzlesSolved,
+            stuckEvents = info.stuckEvents,
+            steps = steps,
+            loss = loss,
+            weightDelta = wDelta,
+            learningType = learningType
+        )
+        return Triple(eval, epRec, wDelta)
+    }
+
+    fun evaluateSuite(
+        network: AmgaiNetwork,
+        envFactories: List<() -> GameEnvironment>,
+        seeds: List<Long> = listOf(101L, 202L, 303L)
+    ): List<EvalMetrics> {
+        val results = mutableListOf<EvalMetrics>()
+        for (factory in envFactories) {
+            var rSum = 0.0
+            var exSum = 0f
+            var enSum = 0
+            var itSum = 0
+            var pzSum = 0
+            var stSum = 0
+            var fitSum = 0.0
+            var gameId = ""
+            for (s in seeds) {
+                val env = factory()
+                gameId = env.gameId
+                val profile = memoryStore.loadOrCreateProfile(gameId)
+                val (m, _, _) = runEpisode(
+                    network = network,
+                    env = env,
+                    seed = s,
+                    train = false,
+                    deterministic = false,
+                    actionRng = Random(s + 17L),
+                    actionBias = profile.actionBias
+                )
+                rSum += m.meanReward
+                exSum += m.meanExploration
+                enSum += m.totalEnemies
+                itSum += m.totalItems
+                pzSum += m.totalPuzzles
+                stSum += m.totalStuck
+                fitSum += m.fitness
+            }
+            val n = seeds.size.coerceAtLeast(1)
+            results.add(
+                EvalMetrics(
+                    gameId = gameId,
+                    meanReward = rSum / n,
+                    meanExploration = exSum / n,
+                    totalEnemies = enSum,
+                    totalItems = itSum,
+                    totalPuzzles = pzSum,
+                    totalStuck = stSum,
+                    fitness = fitSum / n
+                )
+            )
+        }
+        return results
+    }
+
+    fun diagnoseWeakness(evals: List<EvalMetrics>): Pair<String, String> {
+        val avgExplore = evals.map { it.meanExploration }.average()
+        val totalStuck = evals.sumOf { it.totalStuck }
+        val totalEnemies = evals.sumOf { it.totalEnemies }
+        val totalPuzzles = evals.sumOf { it.totalPuzzles }
+        return when {
+            totalStuck > 35 ->
+                "تكرر الاصطدام بالعوائق ($totalStuck حالة)" to
+                    "وحدة اقتراح مسارات بديلة (ObstacleEscapePlanner): تقوية أفعال القفز/التسلق والانعطاف عند ثبات المشهد"
+            avgExplore < 0.35 ->
+                "تغطية استكشاف منخفضة (${(avgExplore * 100).toInt()}%)" to
+                    "وحدة تعزيز الفضول المكاني (FrontierCuriosityModule): زيادة وزن الاستكشاف الحر نحو الخلايا غير المكتشفة"
+            totalPuzzles == 0 ->
+                "عدم حل ألغاز في دورة التقييم" to
+                    "وحدة تفاعل بيئي (PuzzleInteractionSkill): ربط الأشياء الزرقاء/الصفراء بزيادة أولوية INTERACT"
+            totalEnemies == 0 ->
+                "كفاءة قتالية ضعيفة" to
+                    "وحدة قتال وتفادي (CombatTimingModule): تحسين توقيت ATTACK_SKILL وDODGE_DASH عند اقتراب الأعداء"
+            else ->
+                "أداء متوازن — تحسين دقيق لسرعة الإنجاز" to
+                    "وحدة ضغط السياسة ونقل المهارات (CrossGameDistiller): توحيد مهارات الحركة بين الألعاب"
+        }
+    }
+
+    /**
+     * Runs one full safe evolution generation:
+     * backup baseline -> clone candidate -> mutate + short fine-tune -> compare -> promote or rollback.
+     */
+    fun evolveOneGeneration(
+        activeNetwork: AmgaiNetwork,
+        envFactories: List<() -> GameEnvironment>,
+        mutationStd: Float = 0.03f,
+        evalSeeds: List<Long> = listOf(101L, 202L, 303L),
+        rng: Random = Random(System.currentTimeMillis()),
+        allowCandidateTraining: Boolean = true
+    ): EvolutionGenerationResult {
+        generationCounter++
+        val backupSnap = activeNetwork.deepCopy("backup-pre-gen-$generationCounter")
+        val baseEvals = evaluateSuite(activeNetwork, envFactories, evalSeeds)
+        val baseFitness = baseEvals.map { it.fitness }.average()
+        val (weakness, blueprint) = diagnoseWeakness(baseEvals)
+
+        // Create isolated candidate clone
+        val candidate = activeNetwork.deepCopy("gen-$generationCounter-cand")
+        val mutationDelta = candidate.mutateWeights(mutationStd, rng)
+
+        // Optional brief RL fine-tuning inside the safe sandbox
+        if (allowCandidateTraining) {
+            for (factory in envFactories) {
+                val env = factory()
+                val (_, ep, _) = runEpisode(
+                    network = candidate,
+                    env = env,
+                    seed = rng.nextLong(1, 10_000),
+                    train = true,
+                    curiosityScale = 0.30f,
+                    actionRng = Random(rng.nextLong())
+                )
+                memoryStore.recordEpisode(ep, env.discoveredCells())
+            }
+        }
+
+        val candEvals = evaluateSuite(candidate, envFactories, evalSeeds)
+        val candFitness = candEvals.map { it.fitness }.average()
+
+        val promoted = candFitness > baseFitness + 1e-4
+        val rolledBack = !promoted
+        var savedPath: String? = null
+
+        val note: String
+        if (promoted) {
+            candidate.generationTag = "gen-$generationCounter-promoted"
+            activeNetwork.restoreFrom(candidate)
+            val ckpt = File(checkpointsDir, "amgai_gen_${generationCounter}.bin")
+            CheckpointIO.save(activeNetwork, ckpt)
+            savedPath = ckpt.absolutePath
+            memoryStore.saveSharedSkill(
+                SharedSkillDescriptor(
+                    skillId = "evo_gen_$generationCounter",
+                    nameAr = blueprint.substringBefore(':'),
+                    sourceGameId = "multi_game_suite",
+                    successScore = candFitness,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            )
+            // Also nudge weak-skill bias cleanly as audited POLICY_ADAPTATION
+            val biasAction = when {
+                weakness.contains("عوائق") -> ActionType.JUMP
+                weakness.contains("استكشاف") -> ActionType.EXPLORE_BURST
+                weakness.contains("ألغاز") -> ActionType.INTERACT
+                weakness.contains("قتال") -> ActionType.ATTACK_SKILL
+                else -> ActionType.EXPLORE_BURST
+            }
+            for (e in baseEvals) {
+                memoryStore.adaptPolicyBias(e.gameId, biasAction, 0.06f, weakness)
+            }
+            note = "تم قبول النسخة المحسّنة وتحديث الأوزان (${"%.2f".format(Locale.US, baseFitness)} → ${"%.2f".format(Locale.US, candFitness)})"
+        } else {
+            // Strict rollback to untouched backup baseline
+            activeNetwork.restoreFrom(backupSnap)
+            note = "تراجع تلقائي: حافظنا على النسخة السابقة الأفضل (${"%.2f".format(Locale.US, baseFitness)} ≥ ${"%.2f".format(Locale.US, candFitness)})"
+        }
+
+        memoryStore.recordAudit(
+            LearningAuditRecord(
+                timestampMs = System.currentTimeMillis(),
+                type = if (promoted) LearningEventType.WEIGHT_TRAINING else LearningEventType.EXPERIENCE_STORAGE,
+                gameId = "evolution_suite",
+                step = generationCounter.toLong(),
+                weightL2Delta = if (promoted) mutationDelta else 0.0,
+                loss = activeNetwork.lastLoss,
+                reward = if (promoted) candFitness else baseFitness,
+                note = note
+            )
+        )
+
+        val result = EvolutionGenerationResult(
+            generation = generationCounter,
+            baselineFitness = baseFitness,
+            candidateFitness = candFitness,
+            promoted = promoted,
+            rolledBack = rolledBack,
+            mutationStd = mutationStd,
+            mutationL2Delta = mutationDelta,
+            weaknessDetected = weakness,
+            proposedBlueprint = blueprint,
+            checkpointPath = savedPath,
+            note = note
+        )
+        history.add(result)
+        logGeneration(result)
+        return result
+    }
+
+    private fun logGeneration(res: EvolutionGenerationResult) {
+        if (!evoLog.exists()) {
+            evoLog.writeText("gen\tbaseFitness\tcandFitness\tpromoted\trolledBack\tmutStd\tmutDelta\tweakness\tnote\n")
+        }
+        evoLog.appendText(
+            String.format(
+                Locale.US,
+                "%d\t%.4f\t%.4f\t%s\t%s\t%.4f\t%.5f\t%s\t%s\n",
+                res.generation, res.baselineFitness, res.candidateFitness,
+                res.promoted, res.rolledBack, res.mutationStd, res.mutationL2Delta,
+                res.weaknessDetected, res.note
+            )
+        )
+    }
+}

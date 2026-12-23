@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="generated_apks" path="generated_apks/" />
+    <files-path name="dev_workspace" path="dev_workspace/" />
+    <cache-path name="cache_apks" path="." />
+</paths>

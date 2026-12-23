@@ -1,0 +1,287 @@
+package com.amgai.gamecore
+
+import com.amgai.aicore.ActionType
+import com.amgai.aicore.AmgaiConfig
+import com.amgai.aicore.NetworkObservation
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.sqrt
+
+/**
+ * Raw ARGB frame container decoupled from Android Bitmap so it runs everywhere (JVM + Android).
+ */
+class FrameBuffer(
+    val width: Int,
+    val height: Int,
+    val pixelsArgb: IntArray
+) {
+    init {
+        require(pixelsArgb.size == width * height) {
+            "Frame pixel count ${pixelsArgb.size} != ${width * height}"
+        }
+    }
+}
+
+data class NormalizedBox(
+    val x: Float,
+    val y: Float,
+    val w: Float,
+    val h: Float,
+    val label: String,
+    val confidence: Float
+) {
+    val centerX: Float get() = x + w * 0.5f
+    val centerY: Float get() = y + h * 0.5f
+}
+
+/**
+ * Structured understanding extracted from a single game frame.
+ */
+data class SceneAnalysis(
+    val observation: NetworkObservation,
+    val motionEnergy: Float,
+    val edgeDensity: Float,
+    val brightness: Float,
+    val detectedControls: List<NormalizedBox>,
+    val detectedEntities: List<NormalizedBox>,
+    val estimatedHealthBarRatio: Float,
+    val uiOverlayRatio: Float,
+    val frameChanged: Boolean
+)
+
+/**
+ * Learned virtual control mapping binding core actions to normalized screen coordinates.
+ */
+data class ControlBinding(
+    val action: ActionType,
+    val normX: Float,
+    val normY: Float,
+    val swipeDx: Float = 0f,
+    val swipeDy: Float = 0f,
+    val holdMs: Long = 120L,
+    val observedEffectScore: Float = 0f,
+    val trials: Int = 0
+)
+
+/**
+ * Visual Scene Analyzer transforming raw game frames into the 6-channel AMGAI tensor:
+ *  - Ch 0: Red normalized [0,1]
+ *  - Ch 1: Green normalized [0,1]
+ *  - Ch 2: Blue normalized [0,1]
+ *  - Ch 3: Spatial edge / obstacle contrast
+ *  - Ch 4: Temporal motion diff vs previous frame
+ *  - Ch 5: Salience (color saturation + UI button highlight)
+ */
+class SceneAnalyzer(
+    private val config: AmgaiConfig = AmgaiConfig()
+) {
+    private var prevLumaGrid: FloatArray? = null
+
+    fun reset() {
+        prevLumaGrid = null
+    }
+
+    fun analyze(
+        frame: FrameBuffer,
+        telemetry: FloatArray = FloatArray(config.telemetryDim)
+    ): SceneAnalysis {
+        val gh = config.gridH
+        val gw = config.gridW
+        val plane = gh * gw
+        val grid = FloatArray(config.gridChannels * plane)
+        val lumaGrid = FloatArray(plane)
+
+        var totalBright = 0.0
+        var totalSalience = 0.0
+        var uiEdgeCells = 0
+
+        for (gy in 0 until gh) {
+            val yStart = (gy * frame.height) / gh
+            val yEnd = (((gy + 1) * frame.height) / gh).coerceAtLeast(yStart + 1)
+            for (gx in 0 until gw) {
+                val xStart = (gx * frame.width) / gw
+                val xEnd = (((gx + 1) * frame.width) / gw).coerceAtLeast(xStart + 1)
+                var rSum = 0.0
+                var gSum = 0.0
+                var bSum = 0.0
+                var count = 0
+                for (y in yStart until yEnd) {
+                    val row = y * frame.width
+                    for (x in xStart until xEnd) {
+                        val c = frame.pixelsArgb[row + x]
+                        rSum += ((c ushr 16) and 0xFF) / 255.0
+                        gSum += ((c ushr 8) and 0xFF) / 255.0
+                        bSum += (c and 0xFF) / 255.0
+                        count++
+                    }
+                }
+                val r = (rSum / count).toFloat()
+                val g = (gSum / count).toFloat()
+                val b = (bSum / count).toFloat()
+                val luma = 0.299f * r + 0.587f * g + 0.114f * b
+                val maxC = maxOf(r, g, b)
+                val minC = minOf(r, g, b)
+                val sat = if (maxC > 1e-4f) (maxC - minC) / maxC else 0f
+
+                val idx = gy * gw + gx
+                grid[idx] = r
+                grid[plane + idx] = g
+                grid[2 * plane + idx] = b
+                lumaGrid[idx] = luma
+                grid[5 * plane + idx] = sat
+                totalBright += luma
+                totalSalience += sat
+            }
+        }
+
+        // Spatial edges + motion diff + HUD/entity detection
+        var edgeSum = 0.0
+        var motionSum = 0.0
+        val prev = prevLumaGrid
+        val detectedEntities = mutableListOf<NormalizedBox>()
+        val detectedControls = mutableListOf<NormalizedBox>()
+
+        for (gy in 0 until gh) {
+            for (gx in 0 until gw) {
+                val idx = gy * gw + gx
+                val left = lumaGrid[gy * gw + (gx - 1).coerceAtLeast(0)]
+                val right = lumaGrid[gy * gw + (gx + 1).coerceAtMost(gw - 1)]
+                val up = lumaGrid[(gy - 1).coerceAtLeast(0) * gw + gx]
+                val down = lumaGrid[(gy + 1).coerceAtMost(gh - 1) * gw + gx]
+                val edge = hypot((right - left).toDouble(), (down - up).toDouble()).toFloat().coerceIn(0f, 1f)
+                grid[3 * plane + idx] = edge
+                edgeSum += edge
+
+                val motion = if (prev != null) abs(lumaGrid[idx] - prev[idx]).coerceIn(0f, 1f) else 0f
+                grid[4 * plane + idx] = motion
+                motionSum += motion
+
+                val r = grid[idx]
+                val g = grid[plane + idx]
+                val b = grid[2 * plane + idx]
+                val sat = grid[5 * plane + idx]
+
+                // Detect bottom corner high-contrast circular/UI control regions
+                val inControlZone = (gy >= gh - 3) && (gx <= 2 || gx >= gw - 3)
+                if (inControlZone && edge > 0.18f) {
+                    uiEdgeCells++
+                    detectedControls.add(
+                        NormalizedBox(
+                            x = gx.toFloat() / gw,
+                            y = gy.toFloat() / gh,
+                            w = 1f / gw,
+                            h = 1f / gh,
+                            label = if (gx <= 2) "joystick_or_move" else "action_button",
+                            confidence = (edge * 0.7f + sat * 0.3f).coerceIn(0f, 1f)
+                        )
+                    )
+                }
+
+                // Detect salient red/crimson hostile actors vs bright gold/cyan interactive collectibles
+                if (!inControlZone && sat > 0.45f) {
+                    val label = when {
+                        r > 0.65f && g < 0.35f && b < 0.35f -> "enemy_or_hazard"
+                        r > 0.7f && g > 0.6f && b < 0.3f -> "chest_or_reward"
+                        g > 0.6f && r < 0.35f -> "player_or_safe"
+                        b > 0.6f && r < 0.35f -> "energy_or_portal"
+                        else -> "salient_object"
+                    }
+                    detectedEntities.add(
+                        NormalizedBox(
+                            x = gx.toFloat() / gw,
+                            y = gy.toFloat() / gh,
+                            w = 1f / gw,
+                            h = 1f / gh,
+                            label = label,
+                            confidence = sat
+                        )
+                    )
+                }
+            }
+        }
+
+        // Estimate health bar ratio from top-left / top-center green/red bar scanline
+        val barY = (frame.height * 0.06f).toInt().coerceIn(0, frame.height - 1)
+        val barXStart = (frame.width * 0.05f).toInt()
+        val barXEnd = (frame.width * 0.35f).toInt().coerceAtLeast(barXStart + 1)
+        var filled = 0
+        val barRow = barY * frame.width
+        for (x in barXStart until barXEnd) {
+            val c = frame.pixelsArgb[barRow + x]
+            val r = (c ushr 16) and 0xFF
+            val g = (c ushr 8) and 0xFF
+            val b = c and 0xFF
+            if ((g > 150 && g > r * 1.2) || (r > 180 && g < 80 && b < 80)) filled++
+        }
+        val hpRatio = (filled.toFloat() / (barXEnd - barXStart)).coerceIn(0f, 1f)
+
+        prevLumaGrid = lumaGrid
+        val avgMotion = (motionSum / plane).toFloat()
+        val avgEdge = (edgeSum / plane).toFloat()
+        val avgBright = (totalBright / plane).toFloat()
+        val uiRatio = (uiEdgeCells.toFloat() / (plane * 0.25f)).coerceIn(0f, 1f)
+
+        val paddedTelemetry = FloatArray(config.telemetryDim)
+        for (i in 0 until minOf(telemetry.size, config.telemetryDim)) {
+            paddedTelemetry[i] = telemetry[i]
+        }
+
+        return SceneAnalysis(
+            observation = NetworkObservation(grid, paddedTelemetry),
+            motionEnergy = avgMotion,
+            edgeDensity = avgEdge,
+            brightness = avgBright,
+            detectedControls = detectedControls,
+            detectedEntities = detectedEntities,
+            estimatedHealthBarRatio = hpRatio,
+            uiOverlayRatio = uiRatio,
+            frameChanged = avgMotion > 0.015f
+        )
+    }
+
+    /**
+     * Measures how much the visual scene changed between two observations after an action executed.
+     */
+    fun measureActionEffect(before: NetworkObservation, after: NetworkObservation): Float {
+        var sq = 0.0
+        val len = minOf(before.visualGrid.size, after.visualGrid.size)
+        for (i in 0 until len) {
+            val d = (after.visualGrid[i] - before.visualGrid[i]).toDouble()
+            sq += d * d
+        }
+        return sqrt(sq / len.coerceAtLeast(1)).toFloat()
+    }
+}
+
+/**
+ * Tracks which virtual controls actually produce measurable screen/state changes per game.
+ */
+class ControlEffectTracker(initialBindings: Map<ActionType, ControlBinding> = emptyMap()) {
+    private val bindings = initialBindings.toMutableMap()
+
+    fun getBinding(action: ActionType): ControlBinding? = bindings[action]
+
+    fun allBindings(): Map<ActionType, ControlBinding> = bindings.toMap()
+
+    fun recordOutcome(action: ActionType, effectMagnitude: Float, stateChanged: Boolean) {
+        val current = bindings[action] ?: ControlBinding(action, 0.5f, 0.5f)
+        val signal = if (stateChanged) effectMagnitude.coerceAtLeast(0.05f) else effectMagnitude
+        val n = current.trials + 1
+        val newScore = (current.observedEffectScore * current.trials + signal) / n
+        bindings[action] = current.copy(observedEffectScore = newScore, trials = n)
+    }
+
+    fun overallResponsiveness(): Float {
+        val tested = bindings.values.filter { it.trials > 0 }
+        if (tested.isEmpty()) return 1f
+        return (tested.map { it.observedEffectScore }.average() * 4.0).toFloat().coerceIn(0f, 1f)
+    }
+
+    fun adaptUnresponsiveControl(action: ActionType, candidateX: Float, candidateY: Float) {
+        val prev = bindings[action] ?: ControlBinding(action, candidateX, candidateY)
+        bindings[action] = prev.copy(
+            normX = candidateX.coerceIn(0.05f, 0.95f),
+            normY = candidateY.coerceIn(0.05f, 0.95f)
+        )
+    }
+}

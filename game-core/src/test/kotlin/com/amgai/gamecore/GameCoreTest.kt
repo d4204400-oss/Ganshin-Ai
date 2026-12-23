@@ -1,0 +1,97 @@
+package com.amgai.gamecore
+
+import com.amgai.aicore.ActionType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GameCoreTest {
+
+    @Test
+    fun `scene analyzer detects frame changes entities and health bar`() {
+        val env = OpenWorldArenaSim()
+        val analyzer = SceneAnalyzer()
+        val s0 = env.reset(10L)
+        val a0 = analyzer.analyze(s0.frame, s0.telemetry)
+        assertTrue("Initial health bar should be mostly full", a0.estimatedHealthBarRatio > 0.7f)
+        assertTrue("Should detect salient entities", a0.detectedEntities.isNotEmpty())
+
+        val s1 = env.step(ActionType.MOVE_EAST)
+        val a1 = analyzer.analyze(s1.frame, s1.telemetry)
+        val diff = analyzer.measureActionEffect(a0.observation, a1.observation)
+        assertTrue("Action must produce measurable visual diff (diff=$diff)", diff > 0f)
+    }
+
+    @Test
+    fun `plugin registry identifies genshin and creates adaptive profile for unknown games`() {
+        val reg = GamePluginRegistry()
+        val g = reg.detectOrCreate("com.miHoYo.GenshinImpact")
+        assertEquals("genshin_impact", g.gameId)
+        assertFalse("Genshin Impact mod must be disallowed", g.modAllowed)
+
+        val unknown = reg.detectOrCreate("com.studio.newadventure.rpg")
+        assertEquals(GameGenre.UNKNOWN_ADAPTIVE, unknown.genre)
+        assertTrue(unknown.defaultControls.isNotEmpty())
+        assertEquals(unknown.gameId, reg.detectOrCreate("com.studio.newadventure.rpg").gameId)
+    }
+
+    @Test
+    fun `all three simulated games run distinct mechanics and produce valid observations`() {
+        val envs = listOf(OpenWorldArenaSim(), PlatformPuzzleSim(), TacticalArenaSim())
+        val analyzer = SceneAnalyzer()
+        for (env in envs) {
+            analyzer.reset()
+            val start = env.reset(77L)
+            val a0 = analyzer.analyze(start.frame, start.telemetry)
+            assertEquals(env.width * env.height, start.frame.pixelsArgb.size)
+            assertEquals(16, start.telemetry.size)
+            assertTrue(a0.observation.visualGrid.all { it.isFinite() })
+            repeat(15) { i ->
+                val action = when (i % 5) {
+                    0 -> ActionType.MOVE_EAST
+                    1 -> ActionType.JUMP
+                    2 -> ActionType.ATTACK_SKILL
+                    3 -> ActionType.INTERACT
+                    else -> ActionType.EXPLORE_BURST
+                }
+                val res = env.step(action)
+                assertTrue(res.reward.isFinite())
+            }
+            assertEquals(15, env.currentMetrics().step)
+        }
+    }
+
+    @Test
+    fun `mod sandbox verifies edits on owned game and refuses protected games`() {
+        val reg = GamePluginRegistry()
+        val sandbox = GameModSandbox(reg)
+
+        val ownedEnv = OpenWorldArenaSim()
+        val res = sandbox.applyAndVerify(
+            ownedEnv,
+            GameModConfig(
+                gameId = ownedEnv.gameId,
+                startingGems = 500,
+                maxHealth = 250f,
+                attackDamage = 50f,
+                infiniteResources = true,
+                infiniteHealth = true
+            )
+        )
+        assertTrue(res.allowed)
+        assertTrue(res.verified)
+        assertTrue(res.afterGems >= 9999)
+        assertEquals(250f, res.afterHealth, 1e-3f)
+        assertTrue(sandbox.rollback(ownedEnv, res.backupId!!))
+        assertEquals(100f, ownedEnv.currentModConfig().maxHealth, 1e-3f)
+
+        // Protected game refusal test
+        val protectedEnv = object : GameEnvironment by OpenWorldArenaSim() {
+            override val gameId = "genshin_impact"
+        }
+        val denied = sandbox.applyAndVerify(protectedEnv, GameModConfig("genshin_impact", startingGems = 999999))
+        assertFalse("Modification of protected game must be blocked", denied.allowed)
+        assertFalse(denied.verified)
+    }
+}

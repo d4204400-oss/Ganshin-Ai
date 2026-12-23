@@ -1,0 +1,190 @@
+package com.amgai.aicore
+
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.util.zip.CRC32
+
+/**
+ * Binary checkpoint serializer for AMGAI custom neural network weights & optimizer state.
+ * Format:
+ *  - Magic bytes: "AIMA" (4 bytes)
+ *  - Format version: Int (1)
+ *  - Payload length: Int
+ *  - Payload CRC32: Long
+ *  - Payload: config + training metadata + every Parameter (name, size, data, m, v)
+ */
+object CheckpointIO {
+    private val MAGIC = byteArrayOf('A'.code.toByte(), 'I'.code.toByte(), 'M'.code.toByte(), 'A'.code.toByte())
+    private const val FORMAT_VERSION = 1
+
+    data class CheckpointSummary(
+        val version: String,
+        val generationTag: String,
+        val parameterCount: Int,
+        val totalTrainSteps: Long,
+        val optimizerStep: Long,
+        val cumulativeWeightDelta: Double,
+        val lastLoss: Double,
+        val bytesWritten: Long,
+        val crc32Hex: String
+    )
+
+    fun save(network: AmgaiNetwork, file: File): CheckpointSummary {
+        file.parentFile?.mkdirs()
+        val payloadBaos = ByteArrayOutputStream()
+        DataOutputStream(payloadBaos).use { out ->
+            val cfg = network.config
+            out.writeUTF(cfg.version)
+            out.writeInt(cfg.gridH)
+            out.writeInt(cfg.gridW)
+            out.writeInt(cfg.gridChannels)
+            out.writeInt(cfg.convOutChannels)
+            out.writeInt(cfg.telemetryDim)
+            out.writeInt(cfg.latentDim)
+            out.writeInt(cfg.hiddenDim)
+            out.writeInt(cfg.actionCount)
+            out.writeInt(cfg.continuousActionDim)
+
+            out.writeUTF(network.generationTag)
+            out.writeLong(network.totalTrainSteps)
+            out.writeLong(network.totalEnvironmentSteps)
+            out.writeDouble(network.cumulativeWeightDelta)
+            out.writeDouble(network.lastLoss)
+            out.writeFloat(network.optimizer.learningRate)
+            out.writeFloat(network.optimizer.weightDecay)
+            out.writeLong(network.optimizer.stepCount)
+
+            val params = network.allParameters()
+            out.writeInt(params.size)
+            for (p in params) {
+                out.writeUTF(p.name)
+                out.writeInt(p.size)
+                for (i in 0 until p.size) out.writeFloat(p.data[i])
+                for (i in 0 until p.size) out.writeFloat(p.m[i])
+                for (i in 0 until p.size) out.writeFloat(p.v[i])
+            }
+            out.flush()
+        }
+
+        val payload = payloadBaos.toByteArray()
+        val crc = CRC32().apply { update(payload) }.value
+
+        // Atomic write via temporary file to protect checkpoints against interruption
+        val tmp = File(file.parentFile, "${file.name}.tmp")
+        DataOutputStream(BufferedOutputStream(FileOutputStream(tmp))).use { out ->
+            out.write(MAGIC)
+            out.writeInt(FORMAT_VERSION)
+            out.writeInt(payload.size)
+            out.writeLong(crc)
+            out.write(payload)
+            out.flush()
+        }
+        if (file.exists()) file.delete()
+        if (!tmp.renameTo(file)) {
+            tmp.copyTo(file, overwrite = true)
+            tmp.delete()
+        }
+
+        return CheckpointSummary(
+            version = network.config.version,
+            generationTag = network.generationTag,
+            parameterCount = network.parameterCount(),
+            totalTrainSteps = network.totalTrainSteps,
+            optimizerStep = network.optimizer.stepCount,
+            cumulativeWeightDelta = network.cumulativeWeightDelta,
+            lastLoss = network.lastLoss,
+            bytesWritten = file.length(),
+            crc32Hex = crc.toString(16).padStart(8, '0')
+        )
+    }
+
+    fun load(file: File): AmgaiNetwork {
+        require(file.exists() && file.length() > 20L) { "Checkpoint file missing or corrupted: ${file.absolutePath}" }
+        return BufferedInputStream(FileInputStream(file)).use { load(it) }
+    }
+
+    fun load(inputStream: InputStream): AmgaiNetwork {
+        val din = DataInputStream(inputStream)
+        val magic = ByteArray(4)
+        din.readFully(magic)
+        require(magic.contentEquals(MAGIC)) { "Invalid AMGAI checkpoint magic header" }
+        val fmtVersion = din.readInt()
+        require(fmtVersion == FORMAT_VERSION) { "Unsupported checkpoint format version: $fmtVersion" }
+        val payloadLen = din.readInt()
+        require(payloadLen in 32..64 * 1024 * 1024) { "Invalid checkpoint payload length: $payloadLen" }
+        val expectedCrc = din.readLong()
+        val payload = ByteArray(payloadLen)
+        din.readFully(payload)
+        val actualCrc = CRC32().apply { update(payload) }.value
+        require(actualCrc == expectedCrc) {
+            "Checkpoint CRC32 mismatch: expected=${expectedCrc.toString(16)}, actual=${actualCrc.toString(16)}"
+        }
+
+        DataInputStream(payload.inputStream()).use { inp ->
+            val version = inp.readUTF()
+            val config = AmgaiConfig(
+                gridH = inp.readInt(),
+                gridW = inp.readInt(),
+                gridChannels = inp.readInt(),
+                convOutChannels = inp.readInt(),
+                telemetryDim = inp.readInt(),
+                latentDim = inp.readInt(),
+                hiddenDim = inp.readInt(),
+                actionCount = inp.readInt(),
+                continuousActionDim = inp.readInt(),
+                version = version
+            )
+            val net = AmgaiNetwork(config = config, seed = 0L)
+            net.generationTag = inp.readUTF()
+            net.totalTrainSteps = inp.readLong()
+            net.totalEnvironmentSteps = inp.readLong()
+            net.cumulativeWeightDelta = inp.readDouble()
+            net.lastLoss = inp.readDouble()
+            net.optimizer.learningRate = inp.readFloat()
+            net.optimizer.weightDecay = inp.readFloat()
+            net.optimizer.stepCount = inp.readLong()
+
+            val paramCount = inp.readInt()
+            val byName = net.allParameters().associateBy { it.name }
+            require(paramCount == byName.size) { "Parameter tensor count mismatch: $paramCount != ${byName.size}" }
+
+            repeat(paramCount) {
+                val name = inp.readUTF()
+                val size = inp.readInt()
+                val p = byName[name] ?: throw IllegalArgumentException("Unknown parameter in checkpoint: $name")
+                require(p.size == size) { "Parameter size mismatch for $name: $size != ${p.size}" }
+                for (i in 0 until size) p.data[i] = inp.readFloat()
+                for (i in 0 until size) p.m[i] = inp.readFloat()
+                for (i in 0 until size) p.v[i] = inp.readFloat()
+            }
+            return net
+        }
+    }
+
+    fun inspect(file: File): CheckpointSummary {
+        val net = load(file)
+        val crc = file.inputStream().use { ins ->
+            val din = DataInputStream(ins)
+            din.skipBytes(12) // magic + version + length
+            din.readLong().toString(16).padStart(8, '0')
+        }
+        return CheckpointSummary(
+            version = net.config.version,
+            generationTag = net.generationTag,
+            parameterCount = net.parameterCount(),
+            totalTrainSteps = net.totalTrainSteps,
+            optimizerStep = net.optimizer.stepCount,
+            cumulativeWeightDelta = net.cumulativeWeightDelta,
+            lastLoss = net.lastLoss,
+            bytesWritten = file.length(),
+            crc32Hex = crc
+        )
+    }
+}

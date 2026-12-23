@@ -1,0 +1,17 @@
+*.iml
+.gradle/
+local.properties
+.idea/
+.DS_Store
+build/
+*/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.keystore
+!debug.keystore
+tmp/
+*.tmp
+docs/reports/generated_sample_app/build/
+docs/reports/generated_sample_app/.gradle/
+docs/reports/generated_sample_app/local.properties
