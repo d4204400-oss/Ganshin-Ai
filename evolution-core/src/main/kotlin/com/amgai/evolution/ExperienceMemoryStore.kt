@@ -4,6 +4,10 @@ import com.amgai.aicore.ActionType
 import com.amgai.aicore.LearningAuditRecord
 import com.amgai.aicore.LearningEventType
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Locale
 
 data class EpisodeRecord(
@@ -64,15 +68,22 @@ class ExperienceMemoryStore(val rootDir: File) {
 
     private fun atomicWriteText(file: File, content: String) {
         val parent = file.absoluteFile.parentFile
-        parent?.mkdirs()
-        val tmp = File(parent, "${file.name}.tmp")
-        tmp.writeText(content)
-        if (!tmp.renameTo(file)) {
-            if (file.exists()) file.delete()
-            if (!tmp.renameTo(file)) {
-                tmp.copyTo(file, overwrite = true)
-                tmp.delete()
+            ?: throw IllegalStateException("Memory file must have a parent directory")
+        check(parent.exists() || parent.mkdirs()) { "Cannot create memory directory: $parent" }
+        val tmp = Files.createTempFile(parent.toPath(), "${file.name}.", ".tmp")
+        try {
+            FileOutputStream(tmp.toFile()).use { stream ->
+                stream.write(content.toByteArray(Charsets.UTF_8))
+                stream.flush()
+                stream.fd.sync()
             }
+            try {
+                Files.move(tmp, file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(tmp, file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            Files.deleteIfExists(tmp)
         }
     }
 
