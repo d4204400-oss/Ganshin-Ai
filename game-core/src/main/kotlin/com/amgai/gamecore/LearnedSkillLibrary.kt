@@ -63,13 +63,9 @@ class LearnedSkillLibrary {
             val step = active.steps.getOrNull(activeStepIndex)
             if (step != null) {
                 activeStepIndex++
-                if (activeStepIndex >= active.steps.size) {
-                    programs[active.skillId] = active.copy(uses = active.uses + 1, updatedAtMs = System.currentTimeMillis())
-                    activeSkillId = null
-                    activeStepIndex = 0
-                }
                 return step
             }
+            programs[active.skillId] = active.copy(uses = active.uses + 1, updatedAtMs = System.currentTimeMillis())
         }
         activeSkillId = null
         activeStepIndex = 0
@@ -80,12 +76,13 @@ class LearnedSkillLibrary {
             ?: return null
         activeSkillId = candidate.skillId
         activeStepIndex = 1
-        if (candidate.steps.size == 1) {
-            programs[candidate.skillId] = candidate.copy(uses = candidate.uses + 1, updatedAtMs = System.currentTimeMillis())
-            activeSkillId = null
-            activeStepIndex = 0
-        }
         return candidate.steps.first()
+    }
+
+    /** Return an unexecuted skill step to the active sequence when dispatch did not occur. */
+    @Synchronized
+    fun cancelPendingStep() {
+        if (activeSkillId != null && activeStepIndex > 0) activeStepIndex--
     }
 
     /**
