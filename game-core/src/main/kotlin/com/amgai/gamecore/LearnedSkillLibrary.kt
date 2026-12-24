@@ -623,10 +623,15 @@ class LearnedSkillLibrary {
         val traceDepth = 4
         val traceDecay = 0.55
         val traceStart = (history.size - traceDepth).coerceAtLeast(0)
-        for (index in traceStart until history.size) {
+        var expectedFollowingState = stateSignature
+        for (index in history.lastIndex downTo traceStart) {
+            val prior = history[index]
+            // Never propagate credit across a broken or ambiguous visual transition.
+            if (prior.step.nextStateSignature == null ||
+                prior.step.nextStateSignature != expectedFollowingState
+            ) break
             val distance = history.lastIndex - index + 1
             val credit = measuredOutcome * Math.pow(traceDecay, distance.toDouble())
-            val prior = history[index]
             val oldSum = prior.step.delayedOutcomeSum.takeIf { it.isFinite() } ?: 0.0
             val combined = oldSum + credit
             val samples = prior.step.delayedOutcomeSamples.coerceAtLeast(0L)
@@ -634,6 +639,7 @@ class LearnedSkillLibrary {
                 delayedOutcomeSum = combined.takeIf { it.isFinite() } ?: oldSum,
                 delayedOutcomeSamples = if (samples < Long.MAX_VALUE) samples + 1L else samples
             ))
+            expectedFollowingState = prior.stateSignature
         }
         history += ObservedStep(
             stateSignature,
