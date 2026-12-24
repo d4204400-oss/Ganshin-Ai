@@ -375,7 +375,11 @@ class ProgressionExplorationCoordinator(
             else -> KNOWN_LANDMARK_LABELS
         }
         val targetCandidates = reliable.filter { it.box.label in desiredLabels }
-        val resourceCandidates = targetCandidates.filter {
+        // Resource discovery is a background world-learning signal, not something
+        // that should depend on the current quest text. Keep it independent from
+        // target selection so exploration can remember harvestables before a
+        // collection objective appears.
+        val resourceCandidates = reliable.filter {
             it.box.label == "resource_candidate" || it.box.label == "collectible_candidate"
         }
         val target = if (activeObjective == QuestObjectiveKind.COLLECT) {
