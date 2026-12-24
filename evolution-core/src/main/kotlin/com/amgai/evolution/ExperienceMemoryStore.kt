@@ -155,6 +155,9 @@ class ExperienceMemoryStore(val rootDir: File) {
     private fun sanitizeField(s: String): String =
         s.replace('|', '/').replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
 
+    private fun incrementSampleCount(value: Long): Long =
+        if (value >= Long.MAX_VALUE) Long.MAX_VALUE else (value + 1L).coerceAtLeast(0L)
+
     private fun trimProfileHistory(mem: GameProfileMemory) {
         trimToRecent(mem.learnedStrategies, MAX_RECENT_STRATEGIES)
         trimToRecent(mem.recordedMistakes, MAX_RECENT_MISTAKES)
@@ -268,30 +271,19 @@ class ExperienceMemoryStore(val rootDir: File) {
         val action = actionName.takeIf { it.matches(Regex("[A-Z0-9_]{1,64}")) } ?: return
         if (!measuredReward.isFinite()) return
         val mem = loadOrCreateProfile(gameId)
-        mem.actionOutcomeSamples[action] = (mem.actionOutcomeSamples[action] ?: 0L) + 1L
+        mem.actionOutcomeSamples[action] = incrementSampleCount(mem.actionOutcomeSamples[action] ?: 0L)
         mem.actionOutcomeRewardSum[action] =
             ((mem.actionOutcomeRewardSum[action] ?: 0.0) + measuredReward).takeIf { it.isFinite() } ?: 0.0
         if (stateChanged) {
-            mem.actionOutcomeStateChanges[action] = (mem.actionOutcomeStateChanges[action] ?: 0L) + 1L
+            mem.actionOutcomeStateChanges[action] = incrementSampleCount(mem.actionOutcomeStateChanges[action] ?: 0L)
         }
         sceneTransitions.forEach { (label, transition) ->
             val safeLabel = label.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9_]+"), "_").take(32)
             val safeTransition = transition.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9_]+"), "_").take(32)
             if (safeLabel.isNotBlank() && safeTransition.isNotBlank()) {
                 val key = "$action.$safeLabel.$safeTransition"
-                mem.actionSceneTransitions[key] = (mem.actionSceneTransitions[key] ?: 0L) + 1L
+                mem.actionSceneTransitions[key] = incrementSampleCount(mem.actionSceneTransitions[key] ?: 0L)
             }
-        }
-        // Keep the durable model compact if future action vocabularies grow.
-        while (mem.actionOutcomeSamples.size > 64) {
-            val oldest = mem.actionOutcomeSamples.keys.first()
-            mem.actionOutcomeSamples.remove(oldest)
-            mem.actionOutcomeRewardSum.remove(oldest)
-            mem.actionOutcomeStateChanges.remove(oldest)
-            mem.actionSceneTransitions.keys.removeAll { it.startsWith("$oldest.") }
-        }
-        while (mem.actionSceneTransitions.size > 256) {
-            mem.actionSceneTransitions.remove(mem.actionSceneTransitions.keys.first())
         }
         saveProfile(mem)
         recordAudit(
