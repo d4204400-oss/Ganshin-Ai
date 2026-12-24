@@ -25,7 +25,7 @@ class HudSemanticTelemetryTest {
     @Test
     fun `combat and numeric HUD categories contribute distinct signals`() {
         assertEquals(0.50f, hudSemanticSignal(listOf(line("Boss"))), 1e-6f)
-        assertEquals(0.75f, hudSemanticSignal(listOf(line("Level 12"))), 1e-6f)
+        assertEquals(0.75f, hudSemanticSignal(listOf(line("123"))), 1e-6f)
         assertEquals(1.0f, hudSemanticSignal(listOf(line("75%"))), 1e-6f)
     }
 
