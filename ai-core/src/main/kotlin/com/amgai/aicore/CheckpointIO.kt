@@ -18,7 +18,7 @@ import java.util.zip.CRC32
  * Binary checkpoint serializer for AMGAI custom neural network weights & optimizer state.
  * Format:
  *  - Magic bytes: "AIMA" (4 bytes)
- *  - Format version: Int (1)
+ *  - Format version: Int (2; reads v1/v2 and expands legacy action heads)
  *  - Payload length: Int
  *  - Payload CRC32: Long
  *  - Payload: config + training metadata + every Parameter (name, size, data, m, v)
@@ -258,8 +258,75 @@ object CheckpointIO {
                 "Checkpoint is missing one or more model parameters."
             }
             require(inp.available() == 0) { "Checkpoint payload contains unexpected trailing data." }
-            return net
+            return expandLegacyActionSpace(net)
         }
+    }
+
+    /**
+     * Expands legacy policies without discarding learned parameters.
+     * Existing action indices remain stable; new actor rows start from the new model's
+     * initializer, while curiosity input columns for new actions start at zero.
+     */
+    private fun expandLegacyActionSpace(legacy: AmgaiNetwork): AmgaiNetwork {
+        if (legacy.config.actionCount == ActionType.COUNT) return legacy
+        require(legacy.config.actionCount in 1 until ActionType.COUNT) {
+            "Unsupported legacy action count: ${legacy.config.actionCount}"
+        }
+        val expandedConfig = legacy.config.copy(
+            actionCount = ActionType.COUNT,
+            version = "${legacy.config.version}-actions${ActionType.COUNT}"
+        )
+        val expanded = AmgaiNetwork(expandedConfig, seed = 0L)
+        val oldParams = legacy.allParameters().associateBy { it.name }
+        val newParams = expanded.allParameters().associateBy { it.name }
+
+        for ((name, target) in newParams) {
+            val source = oldParams[name] ?: error("Legacy checkpoint is missing parameter $name")
+            when {
+                source.size == target.size -> target.copyFrom(source)
+                name == "actor.discrete.w" -> {
+                    val oldRows = legacy.config.actionCount
+                    val rowWidth = legacy.config.hiddenDim
+                    require(source.size == oldRows * rowWidth && target.size == ActionType.COUNT * rowWidth)
+                    for (row in 0 until oldRows) {
+                        val offset = row * rowWidth
+                        source.data.copyInto(target.data, offset, offset, offset + rowWidth)
+                        source.m.copyInto(target.m, offset, offset, offset + rowWidth)
+                        source.v.copyInto(target.v, offset, offset, offset + rowWidth)
+                    }
+                }
+                name == "actor.discrete.b" -> {
+                    source.data.copyInto(target.data, 0, 0, source.size)
+                    source.m.copyInto(target.m, 0, 0, source.size)
+                    source.v.copyInto(target.v, 0, 0, source.size)
+                }
+                name == "curiosity.fc1.w" -> {
+                    val oldInput = legacy.config.latentDim + legacy.config.actionCount
+                    val newInput = expandedConfig.latentDim + expandedConfig.actionCount
+                    require(source.size == legacy.config.latentDim * oldInput)
+                    require(target.size == expandedConfig.latentDim * newInput)
+                    for (row in 0 until expandedConfig.latentDim) {
+                        val oldOffset = row * oldInput
+                        val newOffset = row * newInput
+                        // Latent columns and all legacy action columns keep their exact positions.
+                        source.data.copyInto(target.data, newOffset, oldOffset, oldOffset + oldInput)
+                        source.m.copyInto(target.m, newOffset, oldOffset, oldOffset + oldInput)
+                        source.v.copyInto(target.v, newOffset, oldOffset, oldOffset + oldInput)
+                    }
+                }
+                else -> error("Unexpected legacy parameter shape for $name: ${source.size} -> ${target.size}")
+            }
+        }
+        expanded.generationTag = legacy.generationTag
+        expanded.totalTrainSteps = legacy.totalTrainSteps
+        expanded.totalEnvironmentSteps = legacy.totalEnvironmentSteps
+        expanded.cumulativeWeightDelta = legacy.cumulativeWeightDelta
+        expanded.lastLoss = legacy.lastLoss
+        expanded.optimizer.learningRate = legacy.optimizer.learningRate
+        expanded.optimizer.weightDecay = legacy.optimizer.weightDecay
+        expanded.optimizer.maxGradNorm = legacy.optimizer.maxGradNorm
+        expanded.optimizer.stepCount = legacy.optimizer.stepCount
+        return expanded
     }
 
     fun inspect(file: File): CheckpointSummary {

@@ -93,7 +93,15 @@ enum class ActionType(val index: Int, val labelAr: String) {
     DODGE_DASH(12, "تفادي/اندفاع"),
     INTERACT(13, "تفاعل/جمع"),
     HEAL_USE(14, "علاج/استخدام"),
-    EXPLORE_BURST(15, "استكشاف حر");
+    EXPLORE_BURST(15, "استكشاف حر"),
+    // Appended indices preserve the meaning of all 16 actions in existing checkpoints.
+    ATTACK_NORMAL(16, "هجوم عادي"),
+    ELEMENTAL_SKILL(17, "مهارة عنصرية"),
+    ELEMENTAL_BURST(18, "انفجار عنصري"),
+    SWITCH_CHARACTER_1(19, "تبديل إلى الشخصية الأولى"),
+    SWITCH_CHARACTER_2(20, "تبديل إلى الشخصية الثانية"),
+    SWITCH_CHARACTER_3(21, "تبديل إلى الشخصية الثالثة"),
+    SWITCH_CHARACTER_4(22, "تبديل إلى الشخصية الرابعة");
 
     companion object {
         val COUNT = entries.size

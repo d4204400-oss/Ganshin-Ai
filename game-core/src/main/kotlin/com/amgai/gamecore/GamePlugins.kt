@@ -50,7 +50,16 @@ class GenshinImpactPlugin : GameProfilePlugin {
         ActionType.CAM_RIGHT to ControlBinding(ActionType.CAM_RIGHT, 0.62f, 0.42f, swipeDx = 0.14f, swipeDy = 0f, holdMs = 180),
         ActionType.CAM_UP to ControlBinding(ActionType.CAM_UP, 0.62f, 0.42f, swipeDx = 0f, swipeDy = -0.10f, holdMs = 160),
         ActionType.CAM_DOWN to ControlBinding(ActionType.CAM_DOWN, 0.62f, 0.42f, swipeDx = 0f, swipeDy = 0.10f, holdMs = 160),
-        ActionType.ATTACK_SKILL to ControlBinding(ActionType.ATTACK_SKILL, 0.88f, 0.76f, holdMs = 90),
+        // Keep the legacy combined action mapped for old policies and learned skills.
+        ActionType.ATTACK_SKILL to ControlBinding(ActionType.ATTACK_SKILL, 0.86f, 0.78f, holdMs = 90),
+        ActionType.ATTACK_NORMAL to ControlBinding(ActionType.ATTACK_NORMAL, 0.86f, 0.78f, holdMs = 90),
+        ActionType.ELEMENTAL_SKILL to ControlBinding(ActionType.ELEMENTAL_SKILL, 0.76f, 0.84f, holdMs = 100),
+        ActionType.ELEMENTAL_BURST to ControlBinding(ActionType.ELEMENTAL_BURST, 0.67f, 0.86f, holdMs = 120),
+        // Initial touch targets are defaults; the existing calibration flow can refine them per device/HUD.
+        ActionType.SWITCH_CHARACTER_1 to ControlBinding(ActionType.SWITCH_CHARACTER_1, 0.94f, 0.25f, holdMs = 90),
+        ActionType.SWITCH_CHARACTER_2 to ControlBinding(ActionType.SWITCH_CHARACTER_2, 0.94f, 0.37f, holdMs = 90),
+        ActionType.SWITCH_CHARACTER_3 to ControlBinding(ActionType.SWITCH_CHARACTER_3, 0.94f, 0.49f, holdMs = 90),
+        ActionType.SWITCH_CHARACTER_4 to ControlBinding(ActionType.SWITCH_CHARACTER_4, 0.94f, 0.61f, holdMs = 90),
         ActionType.JUMP to ControlBinding(ActionType.JUMP, 0.90f, 0.60f, holdMs = 80),
         ActionType.CLIMB_VAULT to ControlBinding(ActionType.CLIMB_VAULT, 0.16f, 0.72f, swipeDx = 0f, swipeDy = -0.11f, holdMs = 360),
         ActionType.DODGE_DASH to ControlBinding(ActionType.DODGE_DASH, 0.80f, 0.82f, holdMs = 120),
