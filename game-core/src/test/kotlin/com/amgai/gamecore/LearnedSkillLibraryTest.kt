@@ -1767,6 +1767,31 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `recovery evidence restore retains every signature and full sample count`() {
+        val snapshots = (0 until 300).map { index ->
+            val signature = index.toLong() + 10_000L
+            LearnedSkillProgram(
+                skillId = "__recovery_evidence__${signature}_MOVE_EAST",
+                gameId = "genshin_impact",
+                triggerSignature = signature,
+                steps = emptyList(),
+                accumulatedOutcome = 500_000.5,
+                uses = 1_000_001L,
+                sourceSkillId = ActionType.MOVE_EAST.name
+            )
+        }
+
+        val restored = LearnedSkillLibrary().apply { restore(snapshots) }
+        val persisted = restored.snapshot().filter {
+            it.skillId.startsWith("__recovery_evidence__")
+        }
+
+        assertEquals(300, persisted.size)
+        assertTrue(persisted.all { it.uses == 1_000_001L })
+        assertTrue(persisted.all { it.accumulatedOutcome == 500_000.5 })
+    }
+
+    @Test
     fun `recovery evidence snapshots coexist with legacy skill program snapshots`() {
         val library = LearnedSkillLibrary()
         library.restore(listOf(
