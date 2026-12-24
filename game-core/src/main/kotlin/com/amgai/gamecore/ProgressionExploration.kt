@@ -158,36 +158,51 @@ class ProgressionExplorationCoordinator(
 
     @Synchronized
     fun restore(questHistory: Collection<String>, worldHistory: Collection<String>) {
-        questHistory.filter { it.startsWith(QUEST_PREFIX) }.forEach { marker ->
-            questMarkers.add(marker)
-            val value = marker.removePrefix(QUEST_PREFIX)
-            if (value.startsWith("observed_completion:")) {
-                value.split(':').getOrNull(1)?.toIntOrNull()?.let {
-                    objectiveEpoch = maxOf(objectiveEpoch, it)
-                }
-                activeObjective = null
-                activeObjectiveKey = null
-                objectiveConfidence = 0f
-            } else {
-                val activeValue = if (value.startsWith("active:")) {
-                    val parts = value.split(':')
-                    if (parts.size >= 3) {
-                        parts.getOrNull(1)?.toIntOrNull()?.let {
-                            objectiveEpoch = maxOf(objectiveEpoch, it)
-                        }
-                        parts.last()
-                    } else value
-                } else value
-                val restored = runCatching {
-                    QuestObjectiveKind.valueOf(activeValue.uppercase(Locale.ROOT))
-                }.getOrNull()
-                if (restored != null) {
-                    activeObjective = restored
-                    objectiveConfidence = 0.68f
-                    objectiveStableFrames = REQUIRED_TEXT_FRAMES
+        val questEvents = questHistory.asSequence()
+            .filter { it.startsWith(QUEST_PREFIX) }
+            .mapNotNull { marker ->
+                val value = marker.removePrefix(QUEST_PREFIX)
+                val parts = value.split(':')
+                when {
+                    parts.firstOrNull() == "observed_completion" -> {
+                        val epoch = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                        Triple(epoch, true, null as QuestObjectiveKind?)
+                    }
+                    parts.firstOrNull() == "active" -> {
+                        val epoch = parts.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
+                        val kind = parts.lastOrNull()?.let { raw ->
+                            runCatching { QuestObjectiveKind.valueOf(raw.uppercase(Locale.ROOT)) }.getOrNull()
+                        } ?: return@mapNotNull null
+                        Triple(epoch, false, kind)
+                    }
+                    else -> {
+                        // Backward compatibility for older snapshots that stored
+                        // only the objective enum name without an epoch.
+                        val kind = runCatching {
+                            QuestObjectiveKind.valueOf(value.uppercase(Locale.ROOT))
+                        }.getOrNull() ?: return@mapNotNull null
+                        Triple(0, false, kind)
+                    }
                 }
             }
+            .toList()
+        objectiveEpoch = maxOf(objectiveEpoch, questEvents.maxOfOrNull { it.first } ?: 0)
+        val latestQuestEvent = questEvents.maxWithOrNull(
+            compareBy<Triple<Int, Boolean, QuestObjectiveKind?>> { it.first }
+                .thenBy { it.second }
+        )
+        if (latestQuestEvent != null && !latestQuestEvent.second) {
+            activeObjective = latestQuestEvent.third
+            activeObjectiveKey = null
+            objectiveConfidence = 0.68f
+            objectiveStableFrames = REQUIRED_TEXT_FRAMES
+        } else {
+            activeObjective = null
+            activeObjectiveKey = null
+            objectiveConfidence = 0f
+            objectiveStableFrames = 0
         }
+        questHistory.filter { it.startsWith(QUEST_PREFIX) }.forEach(questMarkers::add)
         worldHistory.filter { it.startsWith(WORLD_PREFIX) }.forEach { marker ->
             landmarkMarkers.add(marker)
             when {
