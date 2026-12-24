@@ -626,7 +626,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                 // recoverable step in this persisted skill route.
                 val steps = fields[3].split('|').filter { it.isNotBlank() }.mapNotNull { raw ->
                     runCatching {
-                        val parts = raw.split(':', limit = 6)
+                        val parts = raw.split(':', limit = 8)
                         val action = ActionType.valueOf(parts[0])
                         val vector = parts.getOrNull(1).orEmpty().split(',')
                             .mapNotNull { value -> value.toFloatOrNull()?.takeIf { it.isFinite() } }
