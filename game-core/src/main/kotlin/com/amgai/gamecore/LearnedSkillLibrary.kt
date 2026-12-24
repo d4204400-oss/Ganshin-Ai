@@ -219,8 +219,10 @@ class LearnedSkillLibrary {
             it.gameId == gameId && it.triggerSignature == stateSignature &&
                 it.steps.isNotEmpty() && it.skillId !in completed &&
                 (it.sourceSkillId == null || it.targetCalibrationSamples > 0L) &&
-                skillScore(it).isFinite() &&
-                skillScore(it) > 0.0
+                // Negative or uncertain outcomes remain informative hypotheses.
+                // Explore them when they have fewer trials instead of permanently
+                // deleting a route after one disappointing measurement.
+                skillScore(it).isFinite()
         }.sortedWith(
             // Give under-explored alternatives a turn before repeatedly exploiting
             // the current leader. Once candidates have equal replay counts, prefer

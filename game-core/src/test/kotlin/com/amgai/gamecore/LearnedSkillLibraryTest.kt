@@ -979,4 +979,32 @@ class LearnedSkillLibraryTest {
         assertNull(library.nextStep("game_missing", 5L))
     }
 
+    @Test
+    fun `least tried route remains explorable after a negative measured outcome`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "negative_but_untried",
+                gameId = "game_recovery",
+                triggerSignature = 42L,
+                steps = listOf(LearnedSkillStep(ActionType.MOVE_WEST)),
+                accumulatedOutcome = -2.0,
+                uses = 0L
+            ),
+            LearnedSkillProgram(
+                skillId = "positive_but_repeated",
+                gameId = "game_recovery",
+                triggerSignature = 42L,
+                steps = listOf(LearnedSkillStep(ActionType.JUMP)),
+                accumulatedOutcome = 8.0,
+                uses = 3L
+            )
+        ))
+
+        // One poor result is retained as evidence, not treated as a permanent ban.
+        assertEquals(ActionType.MOVE_WEST, library.nextStep("game_recovery", 42L)?.action)
+        library.recordReplayOutcome("game_recovery", -0.5)
+        assertEquals(ActionType.JUMP, library.nextStep("game_recovery", 42L)?.action)
+    }
+
 }
