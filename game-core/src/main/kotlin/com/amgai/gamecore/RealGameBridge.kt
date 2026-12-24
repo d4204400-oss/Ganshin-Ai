@@ -37,6 +37,7 @@ internal fun hudSemanticSignal(recognizedText: List<RecognizedText>): Float {
     val categoryWeights = mapOf(
         "interaction_prompt" to 0.25f,
         "quest_objective" to 0.40f,
+        "resource_objective" to 0.42f,
         "combat_status" to 0.50f,
         "numeric_hud" to 0.75f,
         "numeric_percent" to 1.0f
