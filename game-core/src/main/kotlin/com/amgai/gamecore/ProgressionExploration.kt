@@ -120,8 +120,9 @@ class ProgressionExplorationCoordinator(
     private val questMarkers = linkedSetOf<String>()
     private val discoveredResourceMarkers = linkedSetOf<String>()
     private val likelyCollectedResourceMarkers = linkedSetOf<String>()
+    private data class RouteKey(val from: Long, val action: ActionType, val to: Long)
     private data class RouteEvidence(var samples: Int = 0, var rewardSum: Double = 0.0)
-    private val routeEvidence = linkedMapOf<Pair<Long, ActionType>, RouteEvidence>()
+    private val routeEvidence = linkedMapOf<RouteKey, RouteEvidence>()
     private val candidateFrames = linkedMapOf<String, Int>()
     private var lastTextFrameTimestamp = Long.MIN_VALUE
     private var lastWorldSignature: Long? = null
@@ -643,7 +644,7 @@ class ProgressionExplorationCoordinator(
         measuredOutcome: Float,
         stateChanged: Boolean
     ) {
-        val key = from to action
+        val key = RouteKey(from, action, to)
         val evidence = routeEvidence.getOrPut(key) { RouteEvidence() }
         val normalizedReward = (measuredOutcome.takeIf { it.isFinite() } ?: 0f)
             .coerceIn(-1f, 1f)
@@ -666,7 +667,8 @@ class ProgressionExplorationCoordinator(
         val action = ActionType.values().getOrNull(actionIndex) ?: return
         val cumulativeBucket = parts[3].toIntOrNull() ?: return
         val samples = parts[4].toIntOrNull()?.coerceAtLeast(1) ?: return
-        val evidence = routeEvidence.getOrPut(from to action) { RouteEvidence() }
+        val key = RouteKey(from, action, parts[2].toLongOrNull() ?: return)
+        val evidence = routeEvidence.getOrPut(key) { RouteEvidence() }
         if (samples > evidence.samples) {
             evidence.samples = samples
             evidence.rewardSum = cumulativeBucket.toDouble() / ROUTE_REWARD_SCALE
@@ -675,7 +677,7 @@ class ProgressionExplorationCoordinator(
 
     private fun applyRememberedRouteBias(bias: FloatArray) {
         val signature = lastWorldSignature ?: return
-        val candidates = routeEvidence.filterKeys { it.first == signature }
+        val candidates = routeEvidence.filterKeys { it.from == signature }
         if (candidates.isEmpty()) return
         candidates.forEach { (key, evidence) ->
             val mean = (evidence.rewardSum / evidence.samples.coerceAtLeast(1)).toFloat()
@@ -684,7 +686,7 @@ class ProgressionExplorationCoordinator(
             if (mean < 0f) {
                 // A repeatedly unproductive transition becomes less attractive, never
                 // impossible: the live policy can still retry it or discover a variant.
-                bias[key.second.index] -=
+                bias[key.action.index] -=
                     (ROUTE_MAX_ACTION_PENALTY * confidence * -mean)
                         .coerceIn(0f, ROUTE_MAX_ACTION_PENALTY)
             }
@@ -700,7 +702,7 @@ class ProgressionExplorationCoordinator(
         val confidence = evidence.samples.toFloat() / (evidence.samples + ROUTE_CONFIDENCE_PRIOR)
         val softPreference = (ROUTE_MAX_ACTION_BIAS * (0.35f + 0.65f * confidence) *
             (0.5f + mean.coerceIn(0f, 1f) * 0.5f)).coerceIn(0f, ROUTE_MAX_ACTION_BIAS)
-        bias[best.key.second.index] += softPreference
+        bias[best.key.action.index] += softPreference
     }
 
     private fun trimRouteEvidence() {
