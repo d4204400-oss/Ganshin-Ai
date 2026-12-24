@@ -894,7 +894,12 @@ class ProgressionExplorationCoordinator(
         containsAny(text, "quest completed", "quest complete", "objective completed", "objective complete", "commission complete", "mission complete", "completed the quest", "اكتملت المهمة", "اكتمل الهدف", "تمت المهمة")
 
     private fun containsAny(text: String, vararg needles: String): Boolean =
-        needles.any(text::contains)
+        needles.any { needle ->
+            // Quest text is normalized before classification; normalize the
+            // vocabulary too so Arabic hamza/diacritic variants remain matchable.
+            val normalizedNeedle = normalizeQuestText(needle)
+            normalizedNeedle.isNotBlank() && text.contains(normalizedNeedle)
+        }
 
     private fun trimMarkerSets() {
         while (questMarkers.size > 128) {
