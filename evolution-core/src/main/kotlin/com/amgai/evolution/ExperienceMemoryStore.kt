@@ -92,9 +92,6 @@ class ExperienceMemoryStore(val rootDir: File) {
 
     private companion object {
         const val POLICY_BIAS_RETENTION = 0.92f
-        const val MAX_RECENT_STRATEGIES = 64
-        const val MAX_RECENT_MISTAKES = 64
-        const val MAX_RECENT_ROUTES = 1024
     }
 
     /** Confirms the app-private on-device directory can create, sync, read, and remove files. */
@@ -157,16 +154,6 @@ class ExperienceMemoryStore(val rootDir: File) {
 
     private fun incrementSampleCount(value: Long): Long =
         if (value >= Long.MAX_VALUE) Long.MAX_VALUE else (value + 1L).coerceAtLeast(0L)
-
-    private fun trimProfileHistory(mem: GameProfileMemory) {
-        trimToRecent(mem.learnedStrategies, MAX_RECENT_STRATEGIES)
-        trimToRecent(mem.recordedMistakes, MAX_RECENT_MISTAKES)
-        trimToRecent(mem.discoveredRoutes, MAX_RECENT_ROUTES)
-    }
-
-    private fun <T> trimToRecent(items: MutableList<T>, limit: Int) {
-        if (items.size > limit) items.subList(0, items.size - limit).clear()
-    }
 
     fun gameDir(gameId: String): File =
         File(gamesDir, gameId.replace(Regex("[^a-zA-Z0-9_-]"), "_")).apply { mkdirs() }
@@ -232,7 +219,6 @@ class ExperienceMemoryStore(val rootDir: File) {
 
     @Synchronized
     fun saveProfile(mem: GameProfileMemory) {
-        trimProfileHistory(mem)
         val dir = gameDir(mem.gameId)
         val file = File(dir, "profile.properties")
         val text = buildString {
@@ -245,9 +231,9 @@ class ExperienceMemoryStore(val rootDir: File) {
             appendLine("totalPuzzlesSolved=${mem.totalPuzzlesSolved}")
             appendLine("totalItemsCollected=${mem.totalItemsCollected}")
             appendLine("actionBias=${mem.actionBias.joinToString(",") { if (it.isFinite()) it.toString() else "0.0" }}")
-            appendLine("strategies=${mem.learnedStrategies.takeLast(MAX_RECENT_STRATEGIES).joinToString("|") { sanitizeField(it) }}")
-            appendLine("mistakes=${mem.recordedMistakes.takeLast(MAX_RECENT_MISTAKES).joinToString("|") { sanitizeField(it) }}")
-            appendLine("routes=${mem.discoveredRoutes.takeLast(MAX_RECENT_ROUTES).joinToString("|") { sanitizeField(it) }}")
+            appendLine("strategies=${mem.learnedStrategies.joinToString("|") { sanitizeField(it) }}")
+            appendLine("mistakes=${mem.recordedMistakes.joinToString("|") { sanitizeField(it) }}")
+            appendLine("routes=${mem.discoveredRoutes.joinToString("|") { sanitizeField(it) }}")
             appendLine("actionOutcomeSamples=${mem.actionOutcomeSamples.entries.joinToString(",") { "${it.key}:${it.value.coerceAtLeast(0L)}" }}")
             appendLine("actionOutcomeRewardSum=${mem.actionOutcomeRewardSum.entries.joinToString(",") { "${it.key}:${if (it.value.isFinite()) it.value else 0.0}" }}")
             appendLine("actionOutcomeStateChanges=${mem.actionOutcomeStateChanges.entries.joinToString(",") { "${it.key}:${it.value.coerceAtLeast(0L)}" }}")
