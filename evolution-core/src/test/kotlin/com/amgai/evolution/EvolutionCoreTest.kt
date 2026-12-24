@@ -323,7 +323,7 @@ class EvolutionCoreTest {
     fun `learned skill composition provenance persists and legacy rows remain readable`() {
         val tmp = Files.createTempDirectory("amgai_skill_provenance_").toFile()
         try {
-            val shared = tmp.resolve("shared").apply { mkdirs() }
+            tmp.resolve("shared").mkdirs()
             val legacy = listOf(
                 "legacy_skill",
                 "legacy_game",
@@ -332,8 +332,8 @@ class EvolutionCoreTest {
                 "2.0",
                 "1",
                 "100"
-            ).joinToString("\\t")
-            tmp.resolve("shared/learned_programs.tsv").writeText("$legacy\\n")
+            ).joinToString("\t")
+            tmp.resolve("shared/learned_programs.tsv").writeText("$legacy\n")
 
             val legacyLoaded = ExperienceMemoryStore(tmp).loadLearnedSkillPrograms().single()
             assertTrue(!legacyLoaded.derivedFromComposition)
