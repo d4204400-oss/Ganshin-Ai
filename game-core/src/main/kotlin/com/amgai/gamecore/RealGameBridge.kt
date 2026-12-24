@@ -336,6 +336,8 @@ class RealGameController(
         // If we dispatched a real gesture but no new frame arrived afterward, do NOT fabricate
         // rewards, penalize button calibration, or train on an unmeasured stale outcome.
         if (dispatched && !outcomeFrameFresh) {
+            // A stale/missing frame is a technical interruption, not negative game evidence.
+            if (learnedStep != null) learnedSkillLibrary.abandonReplay(gameId)
             totalStaleOutcomesSkipped++
             return RealGameStepResult(
                 gameId = gameId,

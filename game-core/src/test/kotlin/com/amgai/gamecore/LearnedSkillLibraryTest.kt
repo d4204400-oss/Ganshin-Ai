@@ -811,4 +811,41 @@ class LearnedSkillLibraryTest {
         assertTrue(fragment.inheritedPriorOutcome > 0.0)
     }
 
+    @Test
+    fun `measured partial replay is retained when the visual route diverges`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(LearnedSkillProgram(
+            skillId = "partial_measured", gameId = "game_partial", triggerSignature = 10L,
+            steps = listOf(
+                LearnedSkillStep(ActionType.MOVE_NORTH, expectedStateSignature = 10L),
+                LearnedSkillStep(ActionType.JUMP, expectedStateSignature = 11L)
+            ), accumulatedOutcome = 2.0
+        )))
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_partial", 10L)?.action)
+        library.recordReplayOutcome("game_partial", -0.25, nextStateSignature = 99L)
+        assertNull(library.nextStep("game_partial", 99L))
+        val updated = library.snapshot().single()
+        assertEquals(1L, updated.uses)
+        assertEquals(2L, updated.evidenceCount)
+        assertEquals(1.75, updated.accumulatedOutcome, 1e-6)
+    }
+
+    @Test
+    fun `technical replay interruption discards pending outcome without penalizing skill`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(LearnedSkillProgram(
+            skillId = "interrupted", gameId = "game_interrupted", triggerSignature = 20L,
+            steps = listOf(LearnedSkillStep(ActionType.MOVE_EAST), LearnedSkillStep(ActionType.JUMP)),
+            accumulatedOutcome = 3.0
+        )))
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("game_interrupted", 20L)?.action)
+        library.recordReplayOutcome("game_interrupted", -0.5)
+        library.abandonReplay("game_interrupted")
+        val unchanged = library.snapshot().single()
+        assertEquals(0L, unchanged.uses)
+        assertEquals(1L, unchanged.evidenceCount)
+        assertEquals(3.0, unchanged.accumulatedOutcome, 1e-6)
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("game_interrupted", 20L)?.action)
+    }
+
 }

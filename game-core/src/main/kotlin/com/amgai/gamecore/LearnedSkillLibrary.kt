@@ -40,6 +40,8 @@ class LearnedSkillLibrary {
     private val activeTriggerByGame = mutableMapOf<String, Long>()
     private val completedByTrigger = mutableMapOf<TriggerKey, MutableSet<String>>()
     private val lastSignatureByGame = mutableMapOf<String, Long>()
+    private val pendingReplayOutcomeByGame = mutableMapOf<String, Double>()
+    private val pendingReplayStepsByGame = mutableMapOf<String, Long>()
 
     @Synchronized
     fun restore(items: Collection<LearnedSkillProgram>) {
@@ -50,6 +52,8 @@ class LearnedSkillLibrary {
         activeTriggerByGame.clear()
         completedByTrigger.clear()
         lastSignatureByGame.clear()
+        pendingReplayOutcomeByGame.clear()
+        pendingReplayStepsByGame.clear()
         items.forEach { programs[it.skillId] = it }
     }
 
@@ -204,14 +208,9 @@ class LearnedSkillLibrary {
                 return next
             }
             val trigger = activeTriggerByGame[gameId] ?: active.triggerSignature
-            programs[active.skillId] = active.copy(
-                uses = active.uses + 1,
-                updatedAtMs = System.currentTimeMillis()
-            )
+            finishMeasuredReplay(gameId, active.skillId)
             completedByTrigger.getOrPut(TriggerKey(gameId, trigger)) { mutableSetOf() }.add(active.skillId)
-            activeSkillByGame.remove(gameId)
-            activeStepByGame.remove(gameId)
-            activeTriggerByGame.remove(gameId)
+            clearActiveReplay(gameId)
         }
 
         val key = TriggerKey(gameId, stateSignature)
@@ -247,26 +246,20 @@ class LearnedSkillLibrary {
                 nextStateSignature = nextStateSignature
             )
         }
-        val updated = active.copy(
+        programs[skillId] = active.copy(
             steps = updatedSteps,
-            accumulatedOutcome = active.accumulatedOutcome + measuredOutcome,
             updatedAtMs = System.currentTimeMillis()
         )
+        pendingReplayOutcomeByGame[gameId] =
+            (pendingReplayOutcomeByGame[gameId] ?: 0.0) + measuredOutcome
+        pendingReplayStepsByGame[gameId] =
+            (pendingReplayStepsByGame[gameId] ?: 0L) + 1L
         if (nextIndex >= active.steps.size) {
-            // The final dispatched step has a measured result: close the replay now,
-            // so a session ending immediately afterward cannot leave its use uncounted.
-            programs[skillId] = updated.copy(
-                uses = updated.uses + 1,
-                evidenceCount = if (updated.derivedFromComposition) updated.evidenceCount else updated.evidenceCount + 1L,
-                localOutcomeSamples = if (updated.sourceSkillId != null || updated.derivedFromComposition) updated.localOutcomeSamples + 1 else updated.localOutcomeSamples
-            )
+            // Commit the score only after a completed or otherwise measured replay.
+            finishMeasuredReplay(gameId, skillId)
             val trigger = activeTriggerByGame[gameId] ?: active.triggerSignature
             completedByTrigger.getOrPut(TriggerKey(gameId, trigger)) { mutableSetOf() }.add(skillId)
-            activeSkillByGame.remove(gameId)
-            activeStepByGame.remove(gameId)
-            activeTriggerByGame.remove(gameId)
-        } else {
-            programs[skillId] = updated
+            clearActiveReplay(gameId)
         }
     }
 
@@ -288,6 +281,36 @@ class LearnedSkillLibrary {
     fun cancelPendingStep(gameId: String) {
         val index = activeStepByGame[gameId] ?: return
         if (index > 0) activeStepByGame[gameId] = index - 1
+    }
+
+    /** Discards an in-flight replay after a technical interruption without scoring it. */
+    @Synchronized
+    fun abandonReplay(gameId: String) {
+        clearActiveReplay(gameId)
+    }
+
+    private fun finishMeasuredReplay(gameId: String, skillId: String) {
+        val measuredSteps = pendingReplayStepsByGame.remove(gameId) ?: 0L
+        val measuredOutcome = pendingReplayOutcomeByGame.remove(gameId) ?: 0.0
+        if (measuredSteps <= 0L) return
+        val program = programs[skillId] ?: return
+        programs[skillId] = program.copy(
+            accumulatedOutcome = program.accumulatedOutcome + measuredOutcome,
+            uses = program.uses + 1L,
+            evidenceCount = if (program.derivedFromComposition) program.evidenceCount else program.evidenceCount + 1L,
+            localOutcomeSamples = if (program.sourceSkillId != null || program.derivedFromComposition) {
+                program.localOutcomeSamples + 1L
+            } else program.localOutcomeSamples,
+            updatedAtMs = System.currentTimeMillis()
+        )
+    }
+
+    private fun clearActiveReplay(gameId: String) {
+        activeSkillByGame.remove(gameId)
+        activeStepByGame.remove(gameId)
+        activeTriggerByGame.remove(gameId)
+        pendingReplayOutcomeByGame.remove(gameId)
+        pendingReplayStepsByGame.remove(gameId)
     }
 
     @Synchronized
