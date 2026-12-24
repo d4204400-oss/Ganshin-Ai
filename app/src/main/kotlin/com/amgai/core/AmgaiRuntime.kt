@@ -739,10 +739,7 @@ object AmgaiRuntime {
                             profileChanged = true
                         }
                     }
-                    while (profile.learnedStrategies.size > 64) {
-                        profile.learnedStrategies.removeAt(0)
-                        profileChanged = true
-                    }
+                    // Keep every measured action/scene marker in the durable profile.
                     if (profileChanged) memoryStore.saveProfile(profile)
                 }
 
