@@ -43,6 +43,13 @@ data class RecognizedText(
     val confidence: Float = 1f
 )
 
+data class EntityTrack(
+    val id: Long,
+    val box: NormalizedBox,
+    val ageFrames: Int,
+    val missedFrames: Int
+)
+
 data class SceneAnalysis(
     val observation: NetworkObservation,
     val motionEnergy: Float,
@@ -54,7 +61,8 @@ data class SceneAnalysis(
     val uiOverlayRatio: Float,
     val frameChanged: Boolean,
     val frontObstacleDensity: Float = 0f,
-    val recognizedText: List<RecognizedText> = emptyList()
+    val recognizedText: List<RecognizedText> = emptyList(),
+    val trackedEntities: List<EntityTrack> = emptyList()
 )
 
 /**
@@ -72,6 +80,106 @@ data class ControlBinding(
 )
 
 /**
+ * Session-local object tracker: adjacent grid detections are merged, then matched by label
+ * and normalized position. Tracks expire after a small number of missed frames.
+ */
+class SceneEntityTracker(
+    private val maxDistance: Float = 0.14f,
+    private val maxMissedFrames: Int = 3
+) {
+    private data class MutableTrack(
+        val id: Long,
+        var box: NormalizedBox,
+        var ageFrames: Int = 1,
+        var missedFrames: Int = 0
+    )
+
+    private val tracks = linkedMapOf<Long, MutableTrack>()
+    private var nextId = 1L
+
+    @Synchronized
+    fun reset() {
+        tracks.clear()
+        nextId = 1L
+    }
+
+    @Synchronized
+    fun update(detections: List<NormalizedBox>): List<EntityTrack> {
+        val regions = mergeAdjacent(detections)
+        tracks.values.forEach { it.missedFrames++ }
+        val unmatched = tracks.values.toMutableList()
+        for (region in regions.sortedByDescending { it.confidence }) {
+            val candidate = unmatched
+                .asSequence()
+                .filter { it.box.label == region.label }
+                .map { track ->
+                    track to kotlin.math.hypot(
+                        (track.box.centerX - region.centerX).toDouble(),
+                        (track.box.centerY - region.centerY).toDouble()
+                    ).toFloat()
+                }
+                .filter { it.second <= maxDistance }
+                .minByOrNull { it.second }
+                ?.first
+            if (candidate == null) {
+                tracks[nextId] = MutableTrack(nextId, region)
+                nextId++
+            } else {
+                candidate.box = region
+                candidate.ageFrames++
+                candidate.missedFrames = 0
+                unmatched.remove(candidate)
+            }
+        }
+        tracks.entries.removeAll { it.value.missedFrames > maxMissedFrames }
+        return tracks.values
+            .filter { it.missedFrames == 0 }
+            .map { EntityTrack(it.id, it.box, it.ageFrames, it.missedFrames) }
+    }
+
+    private fun mergeAdjacent(input: List<NormalizedBox>): List<NormalizedBox> {
+        if (input.size < 2) return input
+        val visited = BooleanArray(input.size)
+        val output = ArrayList<NormalizedBox>()
+        for (start in input.indices) {
+            if (visited[start]) continue
+            visited[start] = true
+            val queue = ArrayDeque<Int>()
+            queue.add(start)
+            val component = ArrayList<NormalizedBox>()
+            while (queue.isNotEmpty()) {
+                val current = input[queue.removeFirst()]
+                component.add(current)
+                for (index in input.indices) {
+                    if (visited[index]) continue
+                    val other = input[index]
+                    if (current.label != other.label) continue
+                    val xLimit = maxOf(current.w, other.w) * 1.6f
+                    val yLimit = maxOf(current.h, other.h) * 1.6f
+                    if (kotlin.math.abs(current.centerX - other.centerX) <= xLimit &&
+                        kotlin.math.abs(current.centerY - other.centerY) <= yLimit
+                    ) {
+                        visited[index] = true
+                        queue.add(index)
+                    }
+                }
+            }
+            output.add(
+                NormalizedBox(
+                    x = component.minOf { it.x },
+                    y = component.minOf { it.y },
+                    w = (component.maxOf { it.x + it.w } - component.minOf { it.x }).coerceIn(0f, 1f),
+                    h = (component.maxOf { it.y + it.h } - component.minOf { it.y }).coerceIn(0f, 1f),
+                    label = component.first().label,
+                    confidence = component.map { it.confidence }.average().toFloat().coerceIn(0f, 1f)
+                )
+            )
+        }
+        return output
+    }
+}
+
+/**
  * Visual Scene Analyzer transforming raw game frames into the 6-channel AMGAI tensor:
  *  - Ch 0: Red normalized [0,1]
  *  - Ch 1: Green normalized [0,1]
@@ -84,9 +192,11 @@ class SceneAnalyzer(
     private val config: AmgaiConfig = AmgaiConfig()
 ) {
     private var prevLumaGrid: FloatArray? = null
+    private val entityTracker = SceneEntityTracker()
 
     fun reset() {
         prevLumaGrid = null
+        entityTracker.reset()
     }
 
     fun analyze(
@@ -268,7 +378,8 @@ class SceneAnalyzer(
             estimatedHealthBarRatio = hpRatio,
             uiOverlayRatio = uiRatio,
             frameChanged = avgMotion > 0.015f,
-            frontObstacleDensity = frontObstacleDensity
+            frontObstacleDensity = frontObstacleDensity,
+            trackedEntities = entityTracker.update(detectedEntities)
         )
     }
 
