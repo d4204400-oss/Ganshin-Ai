@@ -66,7 +66,7 @@ object OnDeviceTextRecognizer {
                                             w = (bounds.width().toFloat() / frame.width).coerceIn(0f, 1f),
                                             h = (bounds.height().toFloat() / frame.height).coerceIn(0f, 1f),
                                             label = "recognized_text",
-                                            confidence = (line.confidence ?: 0f).coerceIn(0f, 1f)
+                                            confidence = line.confidence.coerceIn(0f, 1f)
                                         )
                                         RecognizedText(line.text, box, (line.confidence ?: 0f).coerceIn(0f, 1f))
                                     }
