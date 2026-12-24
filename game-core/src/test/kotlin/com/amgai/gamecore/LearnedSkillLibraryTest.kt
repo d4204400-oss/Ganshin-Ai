@@ -1404,4 +1404,59 @@ class LearnedSkillLibraryTest {
         assertEquals(-2.0, unchanged.steps.first().measuredOutcomeSum, 1e-6)
     }
 
+
+    @Test
+    fun `direct composite replay evidence can overturn inherited component estimates`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "composite_hypothesis",
+                gameId = "game_composite_evidence",
+                triggerSignature = 10L,
+                steps = listOf(LearnedSkillStep(ActionType.MOVE_NORTH)),
+                accumulatedOutcome = 0.0,
+                uses = 0L,
+                inheritedPriorOutcome = 8.0,
+                localOutcomeSamples = 0L,
+                evidenceCount = 0L,
+                derivedFromComposition = true,
+                derivedFromSkillId = "prefix_source",
+                secondaryDerivedFromSkillId = "continuation_source"
+            ),
+            LearnedSkillProgram(
+                skillId = "direct_route",
+                gameId = "game_composite_evidence",
+                triggerSignature = 10L,
+                steps = listOf(LearnedSkillStep(ActionType.MOVE_EAST)),
+                accumulatedOutcome = 2.0,
+                uses = 0L,
+                evidenceCount = 1L
+            )
+        ))
+
+        // Component performance supplies only an initial prior for the hypothesis.
+        assertEquals(
+            ActionType.MOVE_NORTH,
+            library.nextStep("game_composite_evidence", 10L)?.action
+        )
+        library.recordReplayOutcome("game_composite_evidence", -20.0)
+
+        // Equalize exploration counts to isolate the measured-score comparison.
+        val afterReplay = library.snapshot().map { program ->
+            if (program.skillId == "direct_route") program.copy(uses = 1L)
+            else program
+        }
+        val restored = LearnedSkillLibrary().apply { restore(afterReplay) }
+        assertEquals(
+            ActionType.MOVE_EAST,
+            restored.nextStep("game_composite_evidence", 10L)?.action
+        )
+
+        val measuredComposite = afterReplay.single { it.skillId == "composite_hypothesis" }
+        assertEquals(1L, measuredComposite.localOutcomeSamples)
+        assertEquals(0L, measuredComposite.evidenceCount)
+        assertEquals("prefix_source", measuredComposite.derivedFromSkillId)
+        assertEquals("continuation_source", measuredComposite.secondaryDerivedFromSkillId)
+    }
+
 }
