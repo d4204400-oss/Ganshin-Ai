@@ -358,7 +358,8 @@ class ExperienceMemoryStore(val rootDir: File) {
         val epFile = File(gameDir(record.gameId), "episodes.tsv")
         val existingLines = if (epFile.exists()) epFile.readLines() else emptyList()
         val alreadyRecorded = existingLines.drop(1).any { line ->
-            line.substringAfterLast('\t', missingDelimiterValue = "").trim() == record.episodeId
+            isCompleteEpisodeRow(line) &&
+                line.substringAfterLast('\t', missingDelimiterValue = "").trim() == record.episodeId
         }
         if (alreadyRecorded) {
             // Repair both derived profile metrics and the audit event if the process
@@ -442,6 +443,22 @@ class ExperienceMemoryStore(val rootDir: File) {
         atomicWriteText(auditLog, content + row)
     }
 
+    /**
+     * Accept only complete rows from the current 15-column ledger schema.
+     * A torn or malformed row must neither suppress a retry nor inflate derived metrics.
+     */
+    private fun isCompleteEpisodeRow(line: String): Boolean {
+        val fields = line.split('\t')
+        if (fields.size != 15 || fields[14].isBlank()) return false
+        if (fields[0].toLongOrNull() == null || fields[1].toIntOrNull() == null) return false
+        for (index in listOf(2, 3, 4, 11, 12)) {
+            if (fields[index].toDoubleOrNull()?.isFinite() != true) return false
+        }
+        if (fields[5].toFloatOrNull()?.isFinite() != true) return false
+        for (index in 6..10) if (fields[index].toIntOrNull() == null) return false
+        return runCatching { LearningEventType.valueOf(fields[13]); true }.getOrDefault(false)
+    }
+
     /** Rebuilds episode-derived counters from the append-only episode ledger. */
     @Synchronized
     private fun reconcileEpisodeMetrics(gameId: String, epFile: File) {
@@ -455,17 +472,17 @@ class ExperienceMemoryStore(val rootDir: File) {
         var puzzles = 0
         var items = 0
         rows.forEach { line ->
+            if (!isCompleteEpisodeRow(line)) return@forEach
             val f = line.split('\t')
-            if (f.size < 14) return@forEach
-            val reward = f[2].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@forEach
-            val explore = f[5].toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f
+            val reward = f[2].toDouble()
+            val explore = f[5].toFloat()
             count++
             rewardSum += reward
             bestReward = maxOf(bestReward, reward)
             bestExplore = maxOf(bestExplore, explore.coerceIn(0f, 1f))
-            enemies += f[6].toIntOrNull()?.coerceAtLeast(0) ?: 0
-            items += f[7].toIntOrNull()?.coerceAtLeast(0) ?: 0
-            puzzles += f[8].toIntOrNull()?.coerceAtLeast(0) ?: 0
+            enemies += f[6].toInt()
+            items += f[7].toInt()
+            puzzles += f[8].toInt()
         }
         mem.episodesPlayed = count
         mem.avgReward = if (count > 0) rewardSum / count else 0.0
@@ -693,7 +710,8 @@ class ExperienceMemoryStore(val rootDir: File) {
         if (!file.exists()) return false
         return file.useLines { lines ->
             lines.drop(1).any { line ->
-                line.substringAfterLast('\t', missingDelimiterValue = "").trim() == episodeId
+                isCompleteEpisodeRow(line) &&
+                    line.substringAfterLast('\t', missingDelimiterValue = "").trim() == episodeId
             }
         }
     }
