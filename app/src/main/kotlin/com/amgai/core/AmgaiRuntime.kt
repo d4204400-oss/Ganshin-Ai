@@ -657,50 +657,82 @@ object AmgaiRuntime {
                 var stepTextTimestampMs = 0L
                 var stepRecognizedText = emptyList<com.amgai.gamecore.RecognizedText>()
                 val tsAtStart = frameSource.latestFrameTimestampMs()
-                val stepContext = synchronized(networkLock) {
-                    val stepGameId = currentControlGameId
-                    val stepProfile = memoryStore.loadOrCreateProfile(stepGameId)
-                    val stepController = realGameController
-                    val coordinator = progressionCoordinators.getOrPut(stepGameId) {
-                        ProgressionExplorationCoordinator().apply {
-                            restore(stepProfile.learnedStrategies, stepProfile.discoveredRoutes)
-                        }
-                    }
-                    stepCoordinator = coordinator
-                    val ocrSnapshot = latestRecognizedText.get()?.takeIf {
-                        it.second == stepGameId &&
-                            (frameSource.latestFrameTimestampMs() - it.first) in 0L..3000L
-                    }
-                    stepTextTimestampMs = ocrSnapshot?.first ?: 0L
-                    stepRecognizedText = ocrSnapshot?.third.orEmpty()
-                    val measuredStep = stepController.stepOnce(
-                        gameId = stepGameId,
-                        selfPackageName = appContext.packageName,
-                        network = net,
-                        frameSource = frameSource,
-                        dispatcher = dispatcher,
-                        actionBias = stepProfile.actionBias,
-                        gameplayGuidance = coordinator.guidance(),
-                        trainWhilePlaying = realGameTrainEnabled,
-                        waitAfterAction = {
-                            // Poll up to ~400ms until a genuinely new post-action frame arrives
-                            val deadline = System.currentTimeMillis() + 400L
-                            while (System.currentTimeMillis() < deadline) {
-                                if (frameSource.latestFrameTimestampMs() > tsAtStart) break
-                                Thread.sleep(25L)
+                val stepContextResult = runCatching {
+                    synchronized(networkLock) {
+                        val stepGameId = currentControlGameId
+                        val stepProfile = memoryStore.loadOrCreateProfile(stepGameId)
+                        val stepController = realGameController
+                        val coordinator = progressionCoordinators.getOrPut(stepGameId) {
+                            ProgressionExplorationCoordinator().apply {
+                                restore(stepProfile.learnedStrategies, stepProfile.discoveredRoutes)
                             }
-                            if (frameSource.latestFrameTimestampMs() == tsAtStart) {
-                                Thread.sleep(40L)
-                            }
-                        },
-                        rng = Random,
-                        recognizedText = stepRecognizedText,
-                        onPendingTransitionsChanged = { baseTrainSteps, pending ->
-                            memoryStore.savePendingTransitions(stepGameId, baseTrainSteps, pending)
                         }
-                    )
-                    Triple(stepGameId, measuredStep, stepController to controlTracker)
+                        stepCoordinator = coordinator
+                        val ocrSnapshot = latestRecognizedText.get()?.takeIf {
+                            it.second == stepGameId &&
+                                (frameSource.latestFrameTimestampMs() - it.first) in 0L..3000L
+                        }
+                        stepTextTimestampMs = ocrSnapshot?.first ?: 0L
+                        stepRecognizedText = ocrSnapshot?.third.orEmpty()
+                        val measuredStep = stepController.stepOnce(
+                            gameId = stepGameId,
+                            selfPackageName = appContext.packageName,
+                            network = net,
+                            frameSource = frameSource,
+                            dispatcher = dispatcher,
+                            actionBias = stepProfile.actionBias,
+                            gameplayGuidance = coordinator.guidance(),
+                            trainWhilePlaying = realGameTrainEnabled,
+                            waitAfterAction = {
+                                // Poll up to ~400ms until a genuinely new post-action frame arrives
+                                val deadline = System.currentTimeMillis() + 400L
+                                while (System.currentTimeMillis() < deadline) {
+                                    if (frameSource.latestFrameTimestampMs() > tsAtStart) break
+                                    Thread.sleep(25L)
+                                }
+                                if (frameSource.latestFrameTimestampMs() == tsAtStart) {
+                                    Thread.sleep(40L)
+                                }
+                            },
+                            rng = Random,
+                            recognizedText = stepRecognizedText,
+                            onPendingTransitionsChanged = { baseTrainSteps, pending ->
+                                memoryStore.savePendingTransitions(stepGameId, baseTrainSteps, pending)
+                            }
+                        )
+                        Triple(stepGameId, measuredStep, stepController to controlTracker)
+                    }
                 }
+                if (stepContextResult.isFailure) {
+                    val failure = stepContextResult.exceptionOrNull()
+                    val journalRetry = runCatching {
+                        synchronized(networkLock) {
+                            memoryStore.savePendingTransitions(
+                                currentControlGameId,
+                                net.totalTrainSteps,
+                                realGameController.exportPendingTransitions()
+                            )
+                        }
+                    }
+                    val reason = if (journalRetry.isSuccess) {
+                        "تعذر حفظ انتقال التعلم أثناء الدورة؛ أُعيد حفظ الدفعة كاملة وأُوقف التحكم بأمان."
+                    } else {
+                        "تعذر حفظ سجل انتقالات التعلم حتى في محاولة الإنقاذ؛ لم يُنفذ تدريب إضافي. ${failure?.message.orEmpty()}"
+                    }
+                    lastControlStopReason = reason
+                    updateStatus {
+                        it.copy(
+                            isRunning = false,
+                            isRealGameMode = false,
+                            isLearning = false,
+                            hasProblem = true,
+                            problemMessage = reason,
+                            realLoopHint = reason
+                        )
+                    }
+                    break
+                }
+                val stepContext = stepContextResult.getOrThrow()
                 activeGid = stepContext.first
                 val step = stepContext.second
                 val stepController = stepContext.third.first
