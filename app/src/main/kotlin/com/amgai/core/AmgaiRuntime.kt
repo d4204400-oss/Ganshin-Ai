@@ -203,19 +203,28 @@ object AmgaiRuntime {
      */
     @Synchronized
     fun onForegroundGameChanged(plugin: GameProfilePlugin, packageName: String = "") {
-        if (currentControlGameId != plugin.gameId) {
-            // Persist current game's calibrated control bindings and discovered exploration states before switching
-            memoryStore.saveControlBindings(currentControlGameId, controlTracker.allBindings())
-            memoryStore.saveDiscoveredStates(currentControlGameId, realGameController.exportDiscoveredSignatures())
-            learnedSkillLibrary.flushPending(currentControlGameId)
-            memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
-            currentControlGameId = plugin.gameId
-            val loaded = loadOrDefaultBindings(plugin.gameId)
-            controlTracker = ControlEffectTracker(loaded)
-            realGameController = createRealGameController(controlTracker)
-            realGameController.restoreDiscoveredSignatures(memoryStore.loadDiscoveredStates(plugin.gameId))
-            ensureCoreNetworkLoaded().let { net ->
-                synchronized(networkLock) { realGameController.resetSession(net, preserveDiscoveredStates = true) }
+        synchronized(networkLock) {
+            if (currentControlGameId != plugin.gameId) {
+                // Keep controller replacement, persistence, and an in-flight policy step
+                // in one critical section so a step cannot use a new controller with an old game id.
+                val previousGameId = currentControlGameId
+                val previousController = realGameController
+                val previousTracker = controlTracker
+                memoryStore.saveControlBindings(previousGameId, previousTracker.allBindings())
+                memoryStore.saveDiscoveredStates(previousGameId, previousController.exportDiscoveredSignatures())
+                learnedSkillLibrary.flushPending(previousGameId)
+                memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
+
+                val loaded = loadOrDefaultBindings(plugin.gameId)
+                val nextTracker = ControlEffectTracker(loaded)
+                val nextController = createRealGameController(nextTracker)
+                nextController.restoreDiscoveredSignatures(memoryStore.loadDiscoveredStates(plugin.gameId))
+                val net = ensureCoreNetworkLoaded()
+                nextController.resetSession(net, preserveDiscoveredStates = true)
+
+                controlTracker = nextTracker
+                realGameController = nextController
+                currentControlGameId = plugin.gameId
             }
         }
         updateStatus {
@@ -228,13 +237,18 @@ object AmgaiRuntime {
     }
 
     fun resetControlBindingsForActiveGame() {
-        val gid = currentControlGameId
-        val defaults = pluginRegistry.getById(gid)?.defaultControls ?: emptyMap()
-        controlTracker = ControlEffectTracker(defaults)
-        memoryStore.saveControlBindings(gid, controlTracker.allBindings())
-        val prevDiscovered = realGameController.exportDiscoveredSignatures()
-        realGameController = createRealGameController(controlTracker)
-        realGameController.restoreDiscoveredSignatures(prevDiscovered)
+        synchronized(networkLock) {
+            val gid = currentControlGameId
+            val defaults = pluginRegistry.getById(gid)?.defaultControls ?: emptyMap()
+            val previousController = realGameController
+            val nextTracker = ControlEffectTracker(defaults)
+            memoryStore.saveControlBindings(gid, nextTracker.allBindings())
+            val previousDiscovered = previousController.exportDiscoveredSignatures()
+            val nextController = createRealGameController(nextTracker)
+            nextController.restoreDiscoveredSignatures(previousDiscovered)
+            controlTracker = nextTracker
+            realGameController = nextController
+        }
     }
 
     fun isRealGameLoopRunning(): Boolean = realGameJob?.isActive == true
@@ -304,10 +318,42 @@ object AmgaiRuntime {
             var episodeIdx = memoryStore.loadOrCreateProfile(pendingGameId).episodesPlayed + 1
 
             while (isActive) {
-                val activeGid = currentControlGameId
+                var activeGid = currentControlGameId
+                val tsAtStart = frameSource.latestFrameTimestampMs()
+                val stepContext = synchronized(networkLock) {
+                    val stepGameId = currentControlGameId
+                    val stepProfile = memoryStore.loadOrCreateProfile(stepGameId)
+                    val stepController = realGameController
+                    val measuredStep = stepController.stepOnce(
+                        gameId = stepGameId,
+                        selfPackageName = appContext.packageName,
+                        network = net,
+                        frameSource = frameSource,
+                        dispatcher = dispatcher,
+                        actionBias = stepProfile.actionBias,
+                        trainWhilePlaying = realGameTrainEnabled,
+                        waitAfterAction = {
+                            // Poll up to ~400ms until a genuinely new post-action frame arrives
+                            val deadline = System.currentTimeMillis() + 400L
+                            while (System.currentTimeMillis() < deadline) {
+                                if (frameSource.latestFrameTimestampMs() > tsAtStart) break
+                                Thread.sleep(25L)
+                            }
+                            if (frameSource.latestFrameTimestampMs() == tsAtStart) {
+                                Thread.sleep(40L)
+                            }
+                        },
+                        rng = Random
+                    )
+                    Triple(stepGameId, measuredStep, stepController)
+                }
+                activeGid = stepContext.first
+                val step = stepContext.second
+                val stepController = stepContext.third
+
+                // Attribute every measured step to the exact game/controller snapshot
+                // that produced it, even if the foreground game changed while waiting.
                 if (activeGid != pendingGameId) {
-                    // Close the previous game's measured session before attributing any
-                    // new observations to the newly selected game profile.
                     if (pendingSessionSteps > 0) {
                         memoryStore.recordEpisode(
                             EpisodeRecord(
@@ -336,31 +382,6 @@ object AmgaiRuntime {
                     pendingGameId = activeGid
                     episodeIdx = memoryStore.loadOrCreateProfile(activeGid).episodesPlayed + 1
                     lastSaveMs = System.currentTimeMillis()
-                }
-                val profile = memoryStore.loadOrCreateProfile(activeGid)
-                val tsAtStart = frameSource.latestFrameTimestampMs()
-                val step = synchronized(networkLock) {
-                    realGameController.stepOnce(
-                        gameId = activeGid,
-                        selfPackageName = appContext.packageName,
-                        network = net,
-                        frameSource = frameSource,
-                        dispatcher = dispatcher,
-                        actionBias = profile.actionBias,
-                        trainWhilePlaying = realGameTrainEnabled,
-                        waitAfterAction = {
-                            // Poll up to ~400ms until a genuinely new post-action frame arrives
-                            val deadline = System.currentTimeMillis() + 400L
-                            while (System.currentTimeMillis() < deadline) {
-                                if (frameSource.latestFrameTimestampMs() > tsAtStart) break
-                                Thread.sleep(25L)
-                            }
-                            if (frameSource.latestFrameTimestampMs() == tsAtStart) {
-                                Thread.sleep(40L)
-                            }
-                        },
-                        rng = Random
-                    )
                 }
 
                 if (step.skippedReason != null) {
@@ -455,7 +476,7 @@ object AmgaiRuntime {
                     )
                     saveActiveCheckpoint()
                     memoryStore.saveControlBindings(activeGid, controlTracker.allBindings())
-                    memoryStore.saveDiscoveredStates(activeGid, realGameController.exportDiscoveredSignatures())
+                    memoryStore.saveDiscoveredStates(activeGid, stepController.exportDiscoveredSignatures())
                     // Preserve the active observation sequence across periodic saves.
                     // Finalize it only at a game/session boundary.
                     pendingSessionExt = 0.0
@@ -504,16 +525,16 @@ object AmgaiRuntime {
                         lastReward = pendingSessionExt + pendingSessionInt,
                         lastVisualDelta = step.visualDelta,
                         lastFrameAgeMs = step.frameAgeMs,
-                        realGesturesDispatched = realGameController.totalDispatchedGestures,
-                        realOnlineTrainBatches = realGameController.totalOnlineTrainBatches,
+                        realGesturesDispatched = stepController.totalDispatchedGestures,
+                        realOnlineTrainBatches = stepController.totalOnlineTrainBatches,
                         learnedSkillCount = learnedSkillLibrary.size(),
-                        discoveredStatesCount = realGameController.discoveredStatesCount(),
-                        climbAssistsCount = realGameController.totalClimbAssists,
+                        discoveredStatesCount = stepController.discoveredStatesCount(),
+                        climbAssistsCount = stepController.totalClimbAssists,
                         explorationPct = 0, // Discovery is reported as an unbounded count, not target completion.
                         totalTrainSteps = net.totalTrainSteps,
                         lastLoss = net.lastLoss,
                         weightGeneration = net.generationTag,
-                        realLoopHint = "تحكم نشط | Δ: ${"%.3f".format(Locale.US, step.visualDelta)} | تكيفات: ${realGameController.totalAdaptations}$climbTag"
+                        realLoopHint = "تحكم نشط | Δ: ${"%.3f".format(Locale.US, step.visualDelta)} | تكيفات: ${stepController.totalAdaptations}$climbTag"
                     )
                 }
 
