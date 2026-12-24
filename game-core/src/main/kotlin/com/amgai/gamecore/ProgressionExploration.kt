@@ -52,6 +52,7 @@ class ProgressionExplorationCoordinator(
     private var previousTargetId: Long? = null
     private var previousTargetArea = 0f
     private var previousTargetResourceMarker: String? = null
+    private var previousTargetInteractionAligned = false
     private var pendingResourceInteractionTrackId: Long? = null
     private var pendingResourceInteractionMarker: String? = null
     private var pendingResourceInteractionAge = 0
@@ -414,7 +415,8 @@ class ProgressionExplorationCoordinator(
         targetApparentArea = target?.box?.let { (it.w * it.h).coerceAtLeast(0f) } ?: 0f
         if (
             actionDispatched && outcomeMeasured && lastAction == ActionType.INTERACT &&
-            previousTargetId != null && previousTargetResourceMarker != null
+            previousTargetId != null && previousTargetResourceMarker != null &&
+            previousTargetInteractionAligned
         ) {
             pendingResourceInteractionTrackId = previousTargetId
             pendingResourceInteractionMarker = previousTargetResourceMarker
@@ -464,6 +466,7 @@ class ProgressionExplorationCoordinator(
         previousTargetResourceMarker = target?.takeIf {
             it.box.label == "resource_candidate" || it.box.label == "collectible_candidate"
         }?.let { resourceMarkerFor(it, stateSignature) }
+        previousTargetInteractionAligned = targetInteractionAligned
         if (target != null && (
                 activeObjective == QuestObjectiveKind.COLLECT ||
                     activeObjective == QuestObjectiveKind.INTERACT ||
