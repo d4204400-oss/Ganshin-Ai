@@ -1954,6 +1954,49 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `pending route recovery preserves immediate and delayed evidence without recounting`() {
+        val source = LearnedSkillLibrary()
+        source.observe("game_pending_evidence", 10L, ActionType.MOVE_NORTH,
+            floatArrayOf(0.1f), 0.0, true, nextStateSignature = 20L)
+        source.observe("game_pending_evidence", 20L, ActionType.JUMP,
+            floatArrayOf(0.2f), 1.0, true, nextStateSignature = 30L)
+        source.observe("game_pending_evidence", 30L, ActionType.INTERACT,
+            floatArrayOf(0.3f), 1.0, true, nextStateSignature = 40L)
+
+        val firstSnapshot = source.snapshot()
+        val restored = LearnedSkillLibrary()
+        restored.restore(firstSnapshot)
+        val recoveredSnapshot = restored.snapshot()
+        val pending = recoveredSnapshot.single {
+            it.skillId.startsWith(LearnedSkillLibrary.PENDING_SNAPSHOT_PREFIX)
+        }
+
+        assertEquals(3, pending.steps.size)
+        assertEquals(listOf(1L, 1L, 1L), pending.steps.map { it.measuredOutcomeSamples })
+        assertEquals(listOf(0.0, 1.0, 1.0),
+            pending.steps.map { it.measuredOutcomeSum })
+        assertEquals(2L, pending.steps[0].delayedOutcomeSamples)
+        assertEquals(0.8525, pending.steps[0].delayedOutcomeSum, 1e-6)
+        assertEquals(1L, pending.steps[1].delayedOutcomeSamples)
+        assertEquals(0.55, pending.steps[1].delayedOutcomeSum, 1e-6)
+
+        val restoredAgain = LearnedSkillLibrary()
+        restoredAgain.restore(recoveredSnapshot)
+        val secondRecovery = restoredAgain.snapshot().single {
+            it.skillId.startsWith(LearnedSkillLibrary.PENDING_SNAPSHOT_PREFIX)
+        }
+        assertEquals(pending.accumulatedOutcome, secondRecovery.accumulatedOutcome, 1e-6)
+        assertEquals(pending.steps.map { it.measuredOutcomeSamples },
+            secondRecovery.steps.map { it.measuredOutcomeSamples })
+        assertEquals(pending.steps.map { it.measuredOutcomeSum },
+            secondRecovery.steps.map { it.measuredOutcomeSum })
+        assertEquals(pending.steps.map { it.delayedOutcomeSamples },
+            secondRecovery.steps.map { it.delayedOutcomeSamples })
+        assertEquals(pending.steps.map { it.delayedOutcomeSum },
+            secondRecovery.steps.map { it.delayedOutcomeSum })
+    }
+
+    @Test
     fun `delayed outcome credit is limited to the recent four action eligibility window`() {
         val library = LearnedSkillLibrary()
         repeat(6) { index ->
