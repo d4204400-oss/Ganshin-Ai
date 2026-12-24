@@ -267,7 +267,7 @@ class ProgressionExplorationCoordinator(
         val t = text
         return when {
             containsAny(t, "defeat", "slay", "eliminate", "اهزم", "اقض على") -> QuestObjectiveKind.DEFEAT
-            containsAny(t, "talk to", "speak to", "interact", "talk with", "تحدث إلى", "تفاعل") -> QuestObjectiveKind.INTERACT
+            containsAny(t, "talk to", "speak to", "interact", "talk with", "accept", "confirm", "select", "continue", "تحدث إلى", "تفاعل") -> QuestObjectiveKind.INTERACT
             containsAny(t, "collect", "gather", "obtain", "pick up", "اجمع", "احصل على") -> QuestObjectiveKind.COLLECT
             containsAny(t, "investigate", "examine", "search", "تحقق", "افحص") -> QuestObjectiveKind.INVESTIGATE
             containsAny(t, "unlock", "activate", "open the", "unlock the", "افتح", "فعّل") -> QuestObjectiveKind.UNLOCK
