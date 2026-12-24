@@ -257,12 +257,18 @@ class RealGameBridgeTest {
                 trainWhilePlaying = false,
                 rng = Random(10L + it)
             )
-            if (r.climbAssistTriggered && r.action == ActionType.CLIMB_VAULT) {
+            if (r.climbAssistTriggered &&
+                (r.action == ActionType.MOVE_NORTH || r.action == ActionType.EXPLORE_BURST)
+            ) {
                 sawClimbAssist = true
             }
         }
-        assertTrue("Expected climb assist to trigger CLIMB_VAULT when blocked", sawClimbAssist)
+        // Genshin starts climbing when forward movement is held against a climbable wall;
+        // there is no separate climb-button action in this controller.
+        assertTrue("Expected forward movement to remain active for native wall climbing", sawClimbAssist)
         assertTrue(ctrl.totalClimbAssists >= 1)
-        assertTrue(dispatched.contains(ActionType.CLIMB_VAULT))
+        assertTrue(dispatched.any {
+            it == ActionType.MOVE_NORTH || it == ActionType.EXPLORE_BURST
+        })
     }
 }
