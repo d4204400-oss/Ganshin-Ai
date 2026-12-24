@@ -83,6 +83,12 @@ class AmgaiNetwork(
 ) {
     private val rng = Random(seed)
 
+    private fun sampleStandardNormal(random: Random): Float {
+        val u1 = random.nextFloat().coerceAtLeast(1e-7f)
+        val u2 = random.nextFloat()
+        return (sqrt(-2.0 * ln(u1.toDouble())) * kotlin.math.cos(2.0 * Math.PI * u2)).toFloat()
+    }
+
     val conv = Conv2d3x3Stride2Pad1(
         name = "visual.conv1",
         inC = config.gridChannels,
@@ -111,6 +117,10 @@ class AmgaiNetwork(
     var cumulativeWeightDelta: Double = 0.0
     var lastLoss: Double = 0.0
     var generationTag: String = "gen-0-scratch"
+
+    companion object {
+        private const val CONTINUOUS_POLICY_STD = 0.20f
+    }
 
     fun allParameters(): List<Parameter> = buildList {
         addAll(conv.parameters())
@@ -275,6 +285,13 @@ class AmgaiNetwork(
             pick
         }
         val logProb = ln(probs[chosenIdx].toDouble().coerceAtLeast(1e-8)).toFloat()
+        // A fixed-variance Gaussian in pre-tanh space gives continuous controls
+        // a real score-function learning signal instead of training toward their own output.
+        val continuousAction = FloatArray(config.continuousActionDim) { i ->
+            val pre = if (deterministic) cache.contPre[i]
+            else cache.contPre[i] + CONTINUOUS_POLICY_STD * sampleStandardNormal(actionRng)
+            tanh(pre.toDouble()).toFloat()
+        }
         totalEnvironmentSteps++
         return PolicyOutput(
             action = ActionType.fromIndex(chosenIdx),
@@ -282,7 +299,7 @@ class AmgaiNetwork(
             logits = adjustedLogits,
             probs = probs,
             logProb = logProb,
-            continuousAction = cache.contOut,
+            continuousAction = continuousAction,
             value = cache.value,
             latent = cache.latent,
             hiddenOut = cache.hiddenOut,
@@ -401,15 +418,15 @@ class AmgaiNetwork(
             valueLossAcc += 0.5 * vErr * vErr
             val dValue = floatArrayOf(valueCoef * vErr * invN)
 
-            // Continuous control advantage-weighted gradient (reinforces useful smooth move/camera vectors instead of collapsing to 0)
+            // Gaussian policy-gradient for continuous controls. The stored action is the
+            // sampled tanh-space value; invert tanh to recover its pre-activation sample.
+            // d(-A log pi)/d(mean) = A * (mean - sample) / sigma^2.
             val dContPre = FloatArray(config.continuousActionDim)
-            val contAdvScale = (normAdv[t] * 0.10f).coerceIn(-0.25f, 0.25f)
+            val variance = CONTINUOUS_POLICY_STD * CONTINUOUS_POLICY_STD
             for (c in 0 until config.continuousActionDim) {
-                val target = tr.continuousAction.getOrElse(c) { 0f }.coerceIn(-1f, 1f)
-                val diff = cache.contOut[c] - target
-                val reg = 0.002f * cache.contOut[c]
-                val grad = if (contAdvScale > 0f) contAdvScale * diff + reg else reg
-                dContPre[c] = grad * (1f - cache.contOut[c] * cache.contOut[c]) * invN
+                val sampled = tr.continuousAction.getOrElse(c) { 0f }.coerceIn(-0.999f, 0.999f)
+                val sampledPre = 0.5f * ln(((1f + sampled) / (1f - sampled)).toDouble()).toFloat()
+                dContPre[c] = normAdv[t] * (cache.contPre[c] - sampledPre) / variance * invN
             }
 
             val dHFromDiscrete = actorDiscrete.backward(cache.hiddenOut, dLogits)
