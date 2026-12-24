@@ -1731,7 +1731,7 @@ class LearnedSkillLibraryTest {
         })
     }
 
-}\
+
     @Test
     fun `nearby perceptual signatures can reuse a learned route and reanchor replay`() {
         val library = LearnedSkillLibrary()
@@ -1771,7 +1771,7 @@ class LearnedSkillLibraryTest {
         assertTrue(visualSignatureDistance(0L, -1L) > 8)
     }
 
-}\
+
     @Test
     fun `legacy persisted trigger signatures remain retrievable`() {
         val library = LearnedSkillLibrary()
@@ -1798,7 +1798,7 @@ class LearnedSkillLibraryTest {
         )
     }
 
-}\
+
     @Test
     fun `interior single actions are retained as independently replayable fragments`() {
         val library = LearnedSkillLibrary()
