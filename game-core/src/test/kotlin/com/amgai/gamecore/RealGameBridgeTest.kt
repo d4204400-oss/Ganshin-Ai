@@ -32,6 +32,31 @@ class RealGameBridgeTest {
     }
 
     @Test
+    fun `stationary hostile color proposal is treated as an empty combat scene by contextual guidance`() {
+        val scene = SceneAnalyzer().analyze(FrameBuffer(24, 16, IntArray(24 * 16))).copy(
+            trackedEntities = listOf(
+                EntityTrack(
+                    id = 91L,
+                    box = NormalizedBox(0.40f, 0.40f, 0.22f, 0.22f, "enemy_or_hazard", 0.82f),
+                    ageFrames = 8,
+                    missedFrames = 0,
+                    motionEvidence = 0
+                )
+            )
+        )
+        val stationaryBias = contextualGameplayBias(scene)
+        val movingScene = scene.copy(
+            trackedEntities = scene.trackedEntities.map { it.copy(motionEvidence = 2) }
+        )
+        val movingBias = contextualGameplayBias(movingScene)
+
+        assertTrue(stationaryBias[ActionType.ATTACK_NORMAL.index] < 0f)
+        assertTrue(stationaryBias[ActionType.ATTACK_SKILL.index] < 0f)
+        assertTrue(movingBias[ActionType.ATTACK_NORMAL.index] > stationaryBias[ActionType.ATTACK_NORMAL.index])
+        assertTrue(movingBias[ActionType.ATTACK_SKILL.index] > stationaryBias[ActionType.ATTACK_SKILL.index])
+    }
+
+    @Test
     fun `defeat objective softens combat discouragement without causing empty-scene attack spam`() {
         val frame = FrameBuffer(24, 16, IntArray(24 * 16))
         val scene = SceneAnalyzer().analyze(frame)
@@ -68,7 +93,8 @@ class RealGameBridgeTest {
                     id = 19L,
                     box = NormalizedBox(0.82f, 0.18f, 0.10f, 0.12f, "enemy_or_hazard", 0.80f),
                     ageFrames = 4,
-                    missedFrames = 0
+                    missedFrames = 0,
+                    motionEvidence = 2
                 )
             )
         )
@@ -99,7 +125,8 @@ class RealGameBridgeTest {
                     id = 7L,
                     box = NormalizedBox(0.62f, 0.42f, 0.12f, 0.16f, "enemy_or_hazard", 0.72f),
                     ageFrames = 3,
-                    missedFrames = 0
+                    missedFrames = 0,
+                    motionEvidence = 2
                 )
             )
         )
@@ -598,8 +625,9 @@ class RealGameBridgeTest {
         val corroboratedBias = combatEngagementBias(listOf(corroborated))
         assertTrue(weakBias[ActionType.ATTACK_NORMAL.index] < corroboratedBias[ActionType.ATTACK_NORMAL.index])
         assertTrue(weakBias[ActionType.ATTACK_SKILL.index] < corroboratedBias[ActionType.ATTACK_SKILL.index])
-        // A weak proposal still influences the policy softly; it does not mask actions.
-        assertTrue(weakBias[ActionType.MOVE_NORTH.index] > 0f)
+        // A color-only proposal does not steer combat approach; every action remains represented.
+        assertEquals(0f, weakBias[ActionType.MOVE_NORTH.index], 1e-6f)
+        assertEquals(ActionType.COUNT, weakBias.size)
     }
 
     @Test
@@ -608,7 +636,8 @@ class RealGameBridgeTest {
             id = 78L,
             box = NormalizedBox(0.72f, 0.42f, 0.10f, 0.12f, "enemy_or_hazard", 0.80f),
             ageFrames = 3,
-            missedFrames = 0
+            missedFrames = 0,
+            motionEvidence = 2
         )
         val bias = combatEngagementBias(listOf(target))
         assertTrue(bias[ActionType.CAM_RIGHT.index] > 0f)
