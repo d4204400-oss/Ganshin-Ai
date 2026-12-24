@@ -470,7 +470,7 @@ class EvolutionCoreTest {
             // Historical 13-column row: no composition-lineage columns and no per-step
             // measured-outcome suffix. The loader must retain its original defaults.
             shared.resolve("learned_programs.tsv").writeText(
-                "legacy_skill\\tgame_legacy\\t9\\tMOVE_NORTH:0.1:9:10\\t1.0\\t2\\t123\\t\\t\\t0.0\\t0\\t3\\t4\\n"
+                "legacy_skill\tgame_legacy\t9\tMOVE_NORTH:0.1:9:10\t1.0\t2\t123\t\t\t0.0\t0\t3\t4\n"
             )
 
             val restored = ExperienceMemoryStore(tmp).loadLearnedSkillPrograms()
