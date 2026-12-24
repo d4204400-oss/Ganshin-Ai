@@ -343,8 +343,18 @@ object AmgaiRuntime {
             return false to hint
         }
 
-        if (targetGameId != null) {
-            pluginRegistry.getById(targetGameId)?.let { onForegroundGameChanged(it) }
+        // If the process was restarted mid-session, resume under that session's
+        // original game profile unless the caller explicitly selected another game.
+        val startupGameId = targetGameId ?: pendingSessionGameId.takeIf { it.isNotBlank() }
+        if (startupGameId != null) {
+            val startupPlugin = pluginRegistry.getById(startupGameId)
+            if (startupPlugin == null) {
+                val hint = "تعذر استعادة جلسة اللعب: ملف اللعبة '$startupGameId' غير متاح."
+                lastControlStopReason = hint
+                updateStatus { it.copy(realLoopHint = hint) }
+                return false to hint
+            }
+            onForegroundGameChanged(startupPlugin)
         }
 
         val net = ensureCoreNetworkLoaded()
