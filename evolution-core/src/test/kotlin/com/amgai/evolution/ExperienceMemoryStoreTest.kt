@@ -47,4 +47,37 @@ class ExperienceMemoryStoreTest {
             root.deleteRecursively()
         }
     }
+    @Test
+    fun `all fragment contributor identities survive snapshots beyond 64 entries`() {
+        val root = Files.createTempDirectory("amgai-large-skill-memory").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val contributors = (0 until 300).map { "parent_route_$it" }.toSet()
+            val original = LearnedSkillProgram(
+                skillId = "fragment_many_parents",
+                gameId = "genshin_impact",
+                triggerSignature = 200L,
+                steps = listOf(LearnedSkillStep(
+                    action = ActionType.JUMP,
+                    expectedStateSignature = 200L,
+                    nextStateSignature = 201L
+                )),
+                accumulatedOutcome = 0.0,
+                inheritedPriorOutcome = 3.0,
+                evidenceCount = 0L,
+                derivedFromComposition = true,
+                derivedFromSkillId = "parent_route_0",
+                contributingSkillIds = contributors
+            )
+
+            store.saveLearnedSkillPrograms(listOf(original))
+            val restored = store.loadLearnedSkillPrograms().single()
+
+            assertEquals(300, restored.contributingSkillIds.size)
+            assertEquals(contributors, restored.contributingSkillIds)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
 }
