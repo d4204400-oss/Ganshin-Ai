@@ -38,6 +38,13 @@ class GameConversationEngineTest {
     }
 
     @Test
+    fun commandWordsInsideUnrelatedWordsDoNotTriggerActions() {
+        val engine = GameConversationEngine()
+        assertEquals(ConversationIntent.UNKNOWN, engine.interpret("playback settings"))
+        assertEquals(ConversationIntent.UNKNOWN, engine.interpret("unstoppable"))
+    }
+
+    @Test
     fun followUpContinueUsesThePreviousGameTopicAndCurrentRuntimeState() {
         val engine = GameConversationEngine()
         assertEquals(ConversationIntent.START_REAL_GAME, engine.interpret("Genshin"))
