@@ -49,6 +49,37 @@ class RealGameBridgeTest {
     }
 
     @Test
+    fun `tracked distant hostile increases attack preference before contact range`() {
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val distant = SceneAnalyzer().analyze(frame).copy(
+            trackedEntities = listOf(
+                EntityTrack(
+                    id = 19L,
+                    box = NormalizedBox(0.82f, 0.18f, 0.10f, 0.12f, "enemy_or_hazard", 0.80f),
+                    ageFrames = 4,
+                    missedFrames = 0
+                )
+            )
+        )
+        val nearby = distant.copy(
+            trackedEntities = listOf(
+                EntityTrack(
+                    id = 20L,
+                    box = NormalizedBox(0.47f, 0.43f, 0.08f, 0.12f, "enemy_or_hazard", 0.80f),
+                    ageFrames = 4,
+                    missedFrames = 0
+                )
+            )
+        )
+
+        val distantBias = contextualGameplayBias(distant)
+        val nearbyBias = contextualGameplayBias(nearby)
+        assertTrue(distantBias[ActionType.ATTACK_NORMAL.index] > nearbyBias[ActionType.ATTACK_NORMAL.index])
+        assertTrue(distantBias[ActionType.ATTACK_SKILL.index] > nearbyBias[ActionType.ATTACK_SKILL.index])
+        assertEquals(ActionType.COUNT, distantBias.size)
+    }
+
+    @Test
     fun `repeated hostile hypothesis and quest text influence policy without masking actions`() {
         val frame = FrameBuffer(24, 16, IntArray(24 * 16))
         val scene = SceneAnalyzer().analyze(frame).copy(
