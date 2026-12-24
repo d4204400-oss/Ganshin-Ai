@@ -407,10 +407,10 @@ class ProgressionExplorationCoordinator(
         val reliable = trackedEntities.filter {
             it.missedFrames == 0 && it.ageFrames >= 2 && it.box.confidence >= 0.54f
         }
+        val cameraMotionLikely = scene?.cameraMotionLikely == true
         val hostileEntities = reliable.filter {
-            // Match the live combat policy: color/label proposals without independent
-            // temporal motion evidence must not trigger target-approach guidance.
-            it.motionEvidence > 0 &&
+            // Ignore apparent actor motion on frames classified as camera movement.
+            !cameraMotionLikely && it.motionEvidence > 0 &&
                 (it.box.label == "enemy_or_hazard" || it.box.label == "enemy_candidate")
         }
         combatTargetVisible = hostileEntities.isNotEmpty()
@@ -469,9 +469,8 @@ class ProgressionExplorationCoordinator(
         // A lone target disappearance after an aligned interaction is useful evidence.
         // Multiple simultaneous disappearances are more consistent with a camera pan,
         // scene transition, or broad occlusion, so they must not be credited as collection.
-        val cameraMotionLikely = scene?.motionEnergy?.let {
-            it.isFinite() && it >= 0.045f
-        } == true
+        val cameraMotionLikely = scene?.cameraMotionLikely == true ||
+            (scene?.motionEnergy?.let { it.isFinite() && it >= 0.045f } == true)
         val disappearedResource = disappearanceEvents
             // A single disappearance is not sufficient when broad frame motion
             // suggests a camera pan or transition; retain the pending interaction
@@ -509,9 +508,6 @@ class ProgressionExplorationCoordinator(
         val normalizedTargetScale = target?.let {
             normalizedApparentTargetScale(targetApparentArea, landmarkReferenceAreas)
         }
-        val cameraMotionLikely = scene?.motionEnergy?.let {
-            it.isFinite() && it >= 0.045f
-        } == true
         if (target != null && normalizedTargetScale != null && !cameraMotionLikely) {
             if (previousTargetId == target.id && previousTargetArea > 0f) {
                 val relativeScaleChange = (normalizedTargetScale - previousTargetArea) /
