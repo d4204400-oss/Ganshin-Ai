@@ -1795,4 +1795,35 @@ class LearnedSkillLibraryTest {
             )?.action
         )
     }
+\n}\
+    @Test
+    fun `interior single actions are retained as independently replayable fragments`() {
+        val library = LearnedSkillLibrary()
+        library.observe(
+            "game_single_fragment", 10L, ActionType.MOVE_NORTH,
+            floatArrayOf(0.2f), 0.5, true, nextStateSignature = 20L
+        )
+        library.observe(
+            "game_single_fragment", 20L, ActionType.JUMP,
+            floatArrayOf(0.3f), 0.7, true, nextStateSignature = 30L
+        )
+        library.observe(
+            "game_single_fragment", 30L, ActionType.INTERACT,
+            floatArrayOf(0.4f), 0.6, false, nextStateSignature = 40L
+        )
+        library.flushPending("game_single_fragment")
+
+        val fragment = library.snapshot().firstOrNull {
+            it.skillId.startsWith("fragment_") &&
+                it.triggerSignature == 20L &&
+                it.steps.size == 1
+        }
+        assertNotNull(fragment)
+        assertEquals(ActionType.JUMP, fragment!!.steps.single().action)
+        assertEquals(20L, fragment.steps.single().expectedStateSignature)
+        assertEquals(30L, fragment.steps.single().nextStateSignature)
+        assertEquals(0L, fragment.evidenceCount)
+        assertTrue(fragment.inheritedPriorOutcome > 0.0)
+        assertEquals(ActionType.JUMP, library.nextStep("game_single_fragment", 20L)?.action)
+    }
 \n}\n
