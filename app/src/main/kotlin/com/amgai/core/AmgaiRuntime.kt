@@ -949,6 +949,21 @@ object AmgaiRuntime {
                             throw IllegalStateException("تعذر حفظ نقطة استعادة النموذج.")
                         }
                     }
+                    if (trained && net != null) {
+                        // Include the final partial batch in the durable audit trail too.
+                        memoryStore.recordAudit(
+                            LearningAuditRecord(
+                                timestampMs = System.currentTimeMillis(),
+                                type = LearningEventType.WEIGHT_TRAINING,
+                                gameId = finalGameId,
+                                step = net.totalTrainSteps,
+                                weightL2Delta = delta,
+                                loss = loss,
+                                reward = pendingSessionExt + pendingSessionInt,
+                                note = "session_stop_batch_flush;checkpoint_saved=true"
+                            )
+                        )
+                    }
                     // Commit the episode only after all artifacts it depends on are durable.
                     // The stable session id makes a retry safe if clearing the journal fails.
                     if (pendingSessionSteps > 0) {
