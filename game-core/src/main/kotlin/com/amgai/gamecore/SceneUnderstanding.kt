@@ -5,7 +5,8 @@ import com.amgai.aicore.AmgaiConfig
 import com.amgai.aicore.NetworkObservation
 import kotlin.math.abs
 import kotlin.math.hypot
-import kotlin.math.sqrt\nimport java.util.Locale
+import kotlin.math.sqrt
+import java.util.Locale
 
 /**
  * Raw ARGB frame container decoupled from Android Bitmap so it runs everywhere (JVM + Android).
@@ -50,8 +51,8 @@ data class RecognizedText(
  * It emits categories only; OCR text never directly selects actions or rewards.
  */
 object HudTextInterpreter {
-    private val percentPattern = Regex("""\\b\\d{1,3}\\s*%""")
-    private val numericPattern = Regex("""\\b\\d{1,4}(?:[.,]\\d{1,2})?\\b""")
+    private val percentPattern = Regex("""\b\d{1,3}\s*%""")
+    private val numericPattern = Regex("""\b\d{1,4}(?:[.,]\d{1,2})?\b""")
     private val interactionWords = listOf("interact", "open", "talk", "investigate", "claim", "teleport")
     private val combatWords = listOf("defeated", "immune", "level", "challenge", "boss", "hp")
 
