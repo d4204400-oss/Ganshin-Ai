@@ -245,14 +245,19 @@ class SceneEntityTracker(
         sceneMotionEnergy: Float = 0f
     ): EntityTrackUpdate {
         val regions = mergeAdjacent(detections)
+        val cameraMotionLikely = sceneMotionEnergy.isFinite() && sceneMotionEnergy >= 0.045f
         tracks.values.forEach { it.missedFrames++ }
         val expired = tracks.values.filter { it.missedFrames > maxMissedFrames }
         val events = mutableListOf<SceneTemporalEvent>()
         expired.forEach { track ->
-            events.add(SceneTemporalEvent(
-                track.id, track.box.label, "disappeared", track.box,
-                track.box.confidence.coerceIn(0f, 1f)
-            ))
+            // During a global camera shift, an entity leaving the sampled view is
+            // not reliable evidence that it disappeared from the world.
+            if (!cameraMotionLikely) {
+                events.add(SceneTemporalEvent(
+                    track.id, track.box.label, "disappeared", track.box,
+                    track.box.confidence.coerceIn(0f, 1f)
+                ))
+            }
             tracks.remove(track.id)
         }
 
@@ -284,7 +289,6 @@ class SceneEntityTracker(
                 // Motion is accumulated across consecutive observations and slowly
                 // decays when the region is stable. This helps distinguish moving actors
                 // from stationary blue effects without treating one camera shift as proof.
-                val cameraMotionLikely = sceneMotionEnergy.isFinite() && sceneMotionEnergy >= 0.045f
                 if (displacement >= 0.025f && !cameraMotionLikely) {
                     candidate.motionEvidence = (candidate.motionEvidence + 1).coerceAtMost(8)
                 } else if (!cameraMotionLikely) {
