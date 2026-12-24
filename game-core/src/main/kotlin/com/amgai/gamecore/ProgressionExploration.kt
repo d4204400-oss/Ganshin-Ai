@@ -898,7 +898,20 @@ class ProgressionExplorationCoordinator(
             // Quest text is normalized before classification; normalize the
             // vocabulary too so Arabic hamza/diacritic variants remain matchable.
             val normalizedNeedle = normalizeQuestText(needle)
-            normalizedNeedle.isNotBlank() && text.contains(normalizedNeedle)
+            if (normalizedNeedle.isBlank()) {
+                false
+            } else if (normalizedNeedle.any(Char::isWhitespace)) {
+                text.contains(normalizedNeedle)
+            } else {
+                // Single-word cues must not match inside unrelated words
+                // (for example, "ore" inside "more"), which can misclassify
+                // ordinary dialogue as a resource-collection objective.
+                Regex(
+                    "(?<![\\\\p{L}\\\\p{N}])" +
+                        Regex.escape(normalizedNeedle) +
+                        "(?![\\\\p{L}\\\\p{N}])"
+                ).containsMatchIn(text)
+            }
         }
 
     private fun trimMarkerSets() {
