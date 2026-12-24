@@ -189,6 +189,33 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun mixedHudInstructionsKeepThePrimaryQuestObjective() {
+        val navigate = ProgressionExplorationCoordinator()
+        val route = RecognizedText(
+            "Go to the statue and interact with it",
+            NormalizedBox(0.04f, 0.12f, 0.72f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        navigate.observe(listOf(route), 1_000L, null, null)
+        assertEquals(
+            QuestObjectiveKind.NAVIGATE,
+            navigate.observe(listOf(route), 2_200L, null, null).activeObjective
+        )
+
+        val collect = ProgressionExplorationCoordinator()
+        val supplies = RecognizedText(
+            "Collect the supplies and open the nearby chest",
+            NormalizedBox(0.04f, 0.12f, 0.72f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        collect.observe(listOf(supplies), 3_000L, null, null)
+        assertEquals(
+            QuestObjectiveKind.COLLECT,
+            collect.observe(listOf(supplies), 4_200L, null, null).activeObjective
+        )
+    }
+
+    @Test
     fun movingBlueCandidateCanBecomeHostileHypothesisAfterRepeatedMotion() {
         val tracker = SceneEntityTracker()
         fun candidate(x: Float) = NormalizedBox(
