@@ -721,6 +721,8 @@ class RealGameController(
             return RealGameStepResult(
                 gameId = gameId,
                 action = effectiveAction,
+                policyAction = policy.action,
+                policyActionExecuted = false,
                 binding = modulatedBinding,
                 dispatched = true,
                 skippedReason = if (!gestureCompleted) {
