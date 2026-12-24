@@ -466,7 +466,6 @@ class ProgressionExplorationCoordinator(
         previousTargetResourceMarker = target?.takeIf {
             it.box.label == "resource_candidate" || it.box.label == "collectible_candidate"
         }?.let { resourceMarkerFor(it, stateSignature) }
-        previousTargetInteractionAligned = targetInteractionAligned
         if (target != null && (
                 activeObjective == QuestObjectiveKind.COLLECT ||
                     activeObjective == QuestObjectiveKind.INTERACT ||
@@ -478,6 +477,7 @@ class ProgressionExplorationCoordinator(
             // Do not spam interact while the objective is only textual or off-target.
             targetInteractionAligned = true
         }
+        previousTargetInteractionAligned = targetInteractionAligned
 
         reliable.asSequence()
             .filter { it.box.label in KNOWN_LANDMARK_LABELS }
