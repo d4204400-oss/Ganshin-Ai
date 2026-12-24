@@ -566,7 +566,8 @@ class ExperienceMemoryStore(val rootDir: File) {
                 program.targetCalibrationSamples.coerceAtLeast(0L).toString(),
                 program.derivedFromComposition.toString(),
                 sanitizeField(program.derivedFromSkillId.orEmpty()),
-                sanitizeField(program.secondaryDerivedFromSkillId.orEmpty())
+                sanitizeField(program.secondaryDerivedFromSkillId.orEmpty()),
+                sanitizeField(program.contributingSkillIds.joinToString(";"))
             ).joinToString("\t")
         } + if (programs.isEmpty()) "" else "\n"
 
@@ -656,7 +657,9 @@ class ExperienceMemoryStore(val rootDir: File) {
                     // Older TSV rows end at column 12 and remain valid.
                     derivedFromComposition = fields.getOrNull(13)?.toBooleanStrictOrNull() ?: false,
                     derivedFromSkillId = fields.getOrNull(14)?.takeIf { it.isNotBlank() },
-                    secondaryDerivedFromSkillId = fields.getOrNull(15)?.takeIf { it.isNotBlank() }
+                    secondaryDerivedFromSkillId = fields.getOrNull(15)?.takeIf { it.isNotBlank() },
+                    contributingSkillIds = fields.getOrNull(16).orEmpty()
+                        .split(';').filter { it.isNotBlank() }.takeLast(64).toSet()
                 )
             }.getOrNull()
         }.toList()
