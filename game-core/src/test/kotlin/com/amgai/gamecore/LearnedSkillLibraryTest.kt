@@ -161,6 +161,37 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `shared contiguous fragments are retained independently of their parent route`() {
+        val library = LearnedSkillLibrary()
+        library.observe(
+            "game_fragments", 10L, ActionType.MOVE_NORTH,
+            floatArrayOf(0.1f), 0.3, true, nextStateSignature = 20L
+        )
+        library.observe(
+            "game_fragments", 20L, ActionType.JUMP,
+            floatArrayOf(0.2f), 0.4, true, nextStateSignature = 30L
+        )
+        library.observe(
+            "game_fragments", 30L, ActionType.INTERACT,
+            floatArrayOf(0.3f), 0.5, false, nextStateSignature = 40L
+        )
+        library.flushPending("game_fragments")
+
+        val middle = library.snapshot().firstOrNull {
+            it.skillId.startsWith("fragment_") &&
+                it.triggerSignature == 20L &&
+                it.steps.size == 2
+        }
+        assertNotNull(middle)
+        assertEquals(ActionType.JUMP, middle!!.steps[0].action)
+        assertEquals(ActionType.INTERACT, middle.steps[1].action)
+        assertEquals(20L, middle.steps[0].expectedStateSignature)
+        assertEquals(30L, middle.steps[0].nextStateSignature)
+        assertTrue(middle.accumulatedOutcome > 0.0)
+        assertTrue(middle.accumulatedOutcome < 1.2)
+    }
+
+    @Test
     fun `suffix extraction rejects incomplete or cyclic visual traces`() {
         val library = LearnedSkillLibrary()
         library.restore(listOf(
