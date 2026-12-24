@@ -84,6 +84,28 @@ object CheckpointIO {
             ?: throw IllegalStateException("Checkpoint must have a parent directory")
         check(parentDir.exists() || parentDir.mkdirs()) { "Cannot create checkpoint directory: $parentDir" }
         val tmp = Files.createTempFile(parentDir.toPath(), "${file.name}.", ".tmp")
+        // Preserve the last known-good checkpoint before replacing it. Never rotate a
+        // corrupt primary over a valid backup.
+        val backup = backupFile(file)
+        if (file.exists() && runCatching { load(file) }.isSuccess) {
+            val backupTmp = Files.createTempFile(parentDir.toPath(), "${file.name}.backup.", ".tmp")
+            try {
+                FileInputStream(file).use { input ->
+                    FileOutputStream(backupTmp.toFile()).use { output ->
+                        input.copyTo(output)
+                        output.fd.sync()
+                    }
+                }
+                try {
+                    Files.move(backupTmp, backup.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                } catch (_: AtomicMoveNotSupportedException) {
+                    Files.move(backupTmp, backup.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
+            } finally {
+                Files.deleteIfExists(backupTmp)
+            }
+        }
+
         try {
             FileOutputStream(tmp.toFile()).use { fos ->
                 val buffered = BufferedOutputStream(fos)
@@ -129,6 +151,21 @@ object CheckpointIO {
         require(file.exists() && file.length() > 20L) { "Checkpoint file missing or corrupted: ${file.absolutePath}" }
         return BufferedInputStream(FileInputStream(file)).use { load(it) }
     }
+
+    /** Loads the active checkpoint, falling back to its last validated backup if needed. */
+    fun loadWithBackup(file: File): AmgaiNetwork {
+        val primaryFailure = runCatching { load(file) }.exceptionOrNull()
+        if (primaryFailure == null) return load(file)
+        val backup = backupFile(file)
+        try {
+            return load(backup)
+        } catch (backupFailure: Throwable) {
+            primaryFailure.addSuppressed(backupFailure)
+            throw primaryFailure
+        }
+    }
+
+    private fun backupFile(file: File): File = File(file.parentFile, "${file.name}.bak")
 
     fun load(inputStream: InputStream): AmgaiNetwork {
         val din = DataInputStream(inputStream)

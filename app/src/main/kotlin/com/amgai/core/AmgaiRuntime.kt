@@ -824,7 +824,7 @@ object AmgaiRuntime {
             val net = ModelEngineRegistry.acquireCoreNetwork(estimatedRamMb = 24) {
                 // Priority 1: saved active user checkpoint
                 if (activeModelFile.exists()) {
-                    runCatching { CheckpointIO.load(activeModelFile) }.getOrNull()?.let { return@acquireCoreNetwork it }
+                    runCatching { CheckpointIO.loadWithBackup(activeModelFile) }.getOrNull()?.let { return@acquireCoreNetwork it }
                 }
                 // Priority 2: bundled starter checkpoint in APK assets (no download needed!)
                 runCatching {

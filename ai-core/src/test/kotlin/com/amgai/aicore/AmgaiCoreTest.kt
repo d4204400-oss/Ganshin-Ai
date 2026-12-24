@@ -303,4 +303,25 @@ class AmgaiCoreTest {
         assertEquals(5e-4f, other.optimizer.weightDecay, 1e-7f)
         assertEquals(2.0f, other.optimizer.maxGradNorm, 1e-6f)
     }
+    @Test
+    fun `checkpoint recovery falls back to last valid backup when active file is corrupt`() {
+        val dir = Files.createTempDirectory("amgai_ckpt_recovery_").toFile()
+        val file = File(dir, "active.bin")
+        try {
+            val older = AmgaiNetwork(seed = 41L).apply { generationTag = "known-good-backup" }
+            CheckpointIO.save(older, file)
+            val newer = AmgaiNetwork(seed = 42L).apply { generationTag = "new-primary" }
+            CheckpointIO.save(newer, file)
+
+            val bytes = file.readBytes()
+            bytes[bytes.size - 8] = (bytes[bytes.size - 8].toInt() xor 0x3f).toByte()
+            file.writeBytes(bytes)
+
+            val recovered = CheckpointIO.loadWithBackup(file)
+            assertEquals("known-good-backup", recovered.generationTag)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
 }
