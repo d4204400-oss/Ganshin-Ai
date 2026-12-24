@@ -42,6 +42,7 @@ class ProgressionExplorationCoordinator(
     private var targetHorizontalOffset: Float? = null
     private var targetVerticalOffset: Float? = null
     private var targetInteractionAligned = false
+    private var combatTargetVisible = false
     private var targetApparentArea = 0f
     private var previousTargetId: Long? = null
     private var previousTargetArea = 0f
@@ -118,9 +119,14 @@ class ProgressionExplorationCoordinator(
                 bias[ActionType.CAM_UP.index] += 0.04f
             }
             QuestObjectiveKind.DEFEAT -> {
-                bias[ActionType.ATTACK_NORMAL.index] += 0.20f
-                bias[ActionType.ATTACK_SKILL.index] += 0.12f
+                // A defeat prompt describes the task, not the current presence of
+                // an enemy. Search/approach until a reliable hostile candidate is visible.
+                bias[ActionType.EXPLORE_BURST.index] += 0.10f
                 bias[ActionType.MOVE_NORTH.index] += 0.06f
+                if (combatTargetVisible) {
+                    bias[ActionType.ATTACK_NORMAL.index] += 0.20f
+                    bias[ActionType.ATTACK_SKILL.index] += 0.12f
+                }
             }
             QuestObjectiveKind.INTERACT, QuestObjectiveKind.UNLOCK -> {
                 // A text prompt identifies intent, not proximity. Approach and align
@@ -266,6 +272,7 @@ class ProgressionExplorationCoordinator(
 
     private fun observeWorld(scene: SceneAnalysis?, stateSignature: Long?) {
         targetInteractionAligned = false
+        combatTargetVisible = false
         targetApparentArea = 0f
         targetApproachTrend *= 0.65f
         if (stateSignature != null) {
@@ -285,6 +292,10 @@ class ProgressionExplorationCoordinator(
         val reliable = trackedEntities.filter {
             it.missedFrames == 0 && it.ageFrames >= 2 && it.box.confidence >= 0.54f
         }
+        val hostileEntities = reliable.filter {
+            it.box.label == "enemy_or_hazard" || it.box.label == "enemy_candidate"
+        }
+        combatTargetVisible = hostileEntities.isNotEmpty()
         val desiredLabels = when (activeObjective) {
             QuestObjectiveKind.DEFEAT -> setOf("enemy_or_hazard", "enemy_candidate")
             QuestObjectiveKind.COLLECT -> setOf(
