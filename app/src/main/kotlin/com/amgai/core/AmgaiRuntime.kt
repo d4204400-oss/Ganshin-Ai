@@ -906,6 +906,36 @@ object AmgaiRuntime {
         }
     }
 
+    val deviceMemoryDirectory: String
+        get() = if (::memoryStore.isInitialized) memoryStore.rootDir.absolutePath else ""
+
+    fun verifyDeviceMemoryStorage(): Boolean =
+        ::memoryStore.isInitialized && memoryStore.verifyStorageWritable()
+
+    /** Immediately commits the current game knowledge and model checkpoint to app-private phone storage. */
+    fun saveDeviceMemoryNow(): Pair<Boolean, String> {
+        if (!::memoryStore.isInitialized || !::controlTracker.isInitialized) {
+            return false to "ذاكرة الجهاز لم تتهيأ بعد."
+        }
+        return runCatching {
+            synchronized(networkLock) {
+                val gameId = currentControlGameId
+                if (pendingSessionSteps > 0) {
+                    persistPendingSession(pendingSessionGameId.ifBlank { gameId })
+                }
+                memoryStore.saveControlBindings(gameId, controlTracker.allBindings())
+                if (::realGameController.isInitialized) {
+                    memoryStore.saveDiscoveredStates(gameId, realGameController.exportDiscoveredSignatures())
+                }
+                persistLearnedSkillPrograms()
+                val net = ModelEngineRegistry.getCoreNetworkIfLoaded()
+                if (net != null) CheckpointIO.save(net, activeModelFile)
+                check(memoryStore.verifyStorageWritable()) { "تعذر التحقق من الكتابة إلى تخزين الهاتف." }
+            }
+            true to "حُفظت ذاكرة AMGAI الحالية على الهاتف."
+        }.getOrElse { false to "فشل حفظ ذاكرة الهاتف: ${it.message ?: it.javaClass.simpleName}" }
+    }
+
     fun freeStorageMb(): Long = runCatching {
         val sf = StatFs(appContext.filesDir.absolutePath)
         (sf.availableBytes / (1024L * 1024L))

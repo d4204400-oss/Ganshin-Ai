@@ -17,6 +17,33 @@ import kotlin.random.Random
 class EvolutionCoreTest {
 
     @Test
+    fun `device memory storage verifies durable app-private file access`() {
+        val tmp = Files.createTempDirectory("amgai_device_memory_").toFile()
+        try {
+            val store = ExperienceMemoryStore(tmp.resolve("experience_memory"))
+            assertTrue(store.verifyStorageWritable())
+            store.saveLearnedSkillPrograms(
+                listOf(
+                    LearnedSkillProgram(
+                        skillId = "phone_saved_skill",
+                        gameId = "genshin_impact",
+                        triggerSignature = 9L,
+                        steps = listOf(LearnedSkillStep(ActionType.MOVE_NORTH)),
+                        accumulatedOutcome = 0.5,
+                        evidenceCount = 1L
+                    )
+                )
+            )
+            assertTrue(store.storageBytes() > 0L)
+            val restored = ExperienceMemoryStore(store.rootDir).loadLearnedSkillPrograms()
+            assertEquals("phone_saved_skill", restored.single().skillId)
+            assertTrue(store.verifyStorageWritable())
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `experience memory isolates per game profiles and separates learning event types`() {
         val tmp = Files.createTempDirectory("amgai_mem_").toFile()
         try {

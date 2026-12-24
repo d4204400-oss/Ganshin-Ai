@@ -96,6 +96,32 @@ class ExperienceMemoryStore(val rootDir: File) {
         const val MAX_RECENT_ROUTES = 80
     }
 
+    /** Confirms the app-private on-device directory can create, sync, read, and remove files. */
+    fun verifyStorageWritable(): Boolean = runCatching {
+        check(rootDir.exists() || rootDir.mkdirs()) { "Cannot create device memory directory: $rootDir" }
+        check(rootDir.isDirectory && rootDir.canWrite()) { "Device memory directory is not writable: $rootDir" }
+        val probe = Files.createTempFile(rootDir.toPath(), ".amgai-storage-check-", ".tmp")
+        try {
+            val expected = "AMGAI_DEVICE_STORAGE_OK"
+            FileOutputStream(probe.toFile()).use { stream ->
+                stream.write(expected.toByteArray(Charsets.UTF_8))
+                stream.flush()
+                stream.fd.sync()
+            }
+            check(probe.toFile().readText(Charsets.UTF_8) == expected)
+        } finally {
+            Files.deleteIfExists(probe)
+        }
+        true
+    }.getOrDefault(false)
+
+    /** Total bytes currently occupied by AMGAI's persistent experience files on this device. */
+    fun storageBytes(): Long = runCatching {
+        if (!rootDir.exists()) 0L else rootDir.walkTopDown()
+            .filter { it.isFile }
+            .sumOf { it.length().coerceAtLeast(0L) }
+    }.getOrDefault(0L)
+
     private fun atomicWriteText(file: File, content: String) {
         val parent = file.absoluteFile.parentFile
             ?: throw IllegalStateException("Memory file must have a parent directory")

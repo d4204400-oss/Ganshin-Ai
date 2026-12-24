@@ -572,6 +572,28 @@ class MainActivity : AppCompatActivity() {
             })
         })
 
+        contentContainer.addView(makeCard("#131D31", "#10B981").apply {
+            addView(sectionTitle("ذاكرة AMGAI الدائمة على الهاتف"))
+            val storageReady = AmgaiRuntime.verifyDeviceMemoryStorage()
+            val bytes = AmgaiRuntime.memoryStore.storageBytes()
+            addView(bodyText(
+                "الحالة: ${if (storageReady) "التخزين الداخلي قابل للكتابة" else "تعذر التحقق من التخزين"}\\n" +
+                    "المجلد: ${AmgaiRuntime.deviceMemoryDirectory}\\n" +
+                    "حجم ملفات الخبرة: ${"%.2f".format(Locale.US, bytes / (1024.0 * 1024.0))} MB\\n" +
+                    "المساحة الحرة في الهاتف: ${AmgaiRuntime.freeStorageMb()} MB\\n" +
+                    "تُحفظ البيانات داخل مساحة التطبيق الخاصة وتُستعاد عند فتحه مجدداً."
+            ))
+            addView(makeActionBtn("احفظ الذاكرة الآن على الهاتف", "#167B64") {
+                val (ok, message) = AmgaiRuntime.saveDeviceMemoryNow()
+                val latestBytes = AmgaiRuntime.memoryStore.storageBytes()
+                // Refresh the card text without starting a test or background job.
+                contentContainer.post {
+                    renderCurrentTab()
+                }
+                android.widget.Toast.makeText(this@MainActivity, message, android.widget.Toast.LENGTH_LONG).show()
+            })
+        })
+
         contentContainer.addView(makeCard("#131D31", "#24324D").apply {
             addView(sectionTitle("ملفات الخبرة المعزولة لكل لعبة"))
             val known = AmgaiRuntime.memoryStore.listKnownGames()
