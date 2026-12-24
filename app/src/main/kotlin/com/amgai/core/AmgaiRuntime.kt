@@ -556,6 +556,34 @@ object AmgaiRuntime {
                 // mutate network weights here or race the controller's locked training step.
                 // Curiosity is computed from the sampled policy latent/action pair.
                 // Do not attribute it to a learned-skill or climb-assist override.
+                val measuredSceneEvents = step.analysis?.temporalEvents.orEmpty()
+                    .filter { it.confidence >= 0.62f }
+                val sceneEventSignal = measuredSceneEvents.sumOf { event ->
+                    when (event.transition) {
+                        "appeared" -> 0.06
+                        "disappeared" -> 0.04
+                        "moved" -> 0.015
+                        else -> 0.0
+                    } * event.confidence.coerceIn(0f, 1f)
+                }.coerceIn(0.0, 0.15).toFloat()
+
+                if (step.dispatched && step.outcomeMeasured) {
+                    val profile = memoryStore.loadOrCreateProfile(activeGid)
+                    var profileChanged = false
+                    measuredSceneEvents.forEach { event ->
+                        val marker = "action_outcome:${step.action.name}:${event.label}:${event.transition}"
+                        if (marker !in profile.learnedStrategies) {
+                            profile.learnedStrategies.add(marker)
+                            profileChanged = true
+                        }
+                    }
+                    while (profile.learnedStrategies.size > 64) {
+                        profile.learnedStrategies.removeAt(0)
+                        profileChanged = true
+                    }
+                    if (profileChanged) memoryStore.saveProfile(profile)
+                }
+
                 if (step.dispatched && step.outcomeMeasured &&
                     step.policyAction != null && step.policyActionExecuted
                 ) {
@@ -564,7 +592,8 @@ object AmgaiRuntime {
                         action = step.policyAction,
                         intrinsicReward = step.intrinsicReward,
                         noveltyScore = step.noveltyScore,
-                        stateChanged = step.stateChanged
+                        stateChanged = step.stateChanged,
+                        sceneEventSignal = sceneEventSignal
                     )
                 }
                 if (!step.stateChanged && step.dispatched) pendingSessionStuck++

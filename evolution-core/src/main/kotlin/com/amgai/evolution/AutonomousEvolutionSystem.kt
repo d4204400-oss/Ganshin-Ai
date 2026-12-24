@@ -71,13 +71,19 @@ class AutonomousEvolutionSystem(
         action: ActionType,
         intrinsicReward: Float,
         noveltyScore: Float,
-        stateChanged: Boolean
+        stateChanged: Boolean,
+        sceneEventSignal: Float = 0f
     ): Float {
-        if (!intrinsicReward.isFinite() || !noveltyScore.isFinite()) return 0f
+        if (!intrinsicReward.isFinite() || !noveltyScore.isFinite() ||
+            !sceneEventSignal.isFinite()
+        ) return 0f
         val key = gameId to action
         val window = liveActionWindows.getOrPut(key) { LiveActionWindow() }
+        // A scene transition is weak action-linked evidence, not proof of task success.
+        // Keep its influence small and bounded so visual misclassification cannot dominate.
         val signal = intrinsicReward.toDouble() +
             noveltyScore.coerceIn(0f, 1f).toDouble() * 0.5 +
+            sceneEventSignal.coerceIn(-0.10f, 0.15f).toDouble() +
             if (stateChanged) 0.15 else -0.10
         window.samples++
         window.signalSum += signal
