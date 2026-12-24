@@ -86,29 +86,22 @@ class LearnedSkillLibrary {
                         if (measured) step.measuredOutcomeSum / step.measuredOutcomeSamples.toDouble() else 0.0
                     )
                 }
-                // New snapshots retain each action's measured reward. Older snapshots
-                // lack per-step evidence, so preserve their aggregate on the final step.
-                val hasPerStepEvidence = restoredSteps.any { it.step.measuredOutcomeSamples > 0L }
-                val history = if (hasPerStepEvidence) {
-                    restoredSteps.toMutableList()
-                } else {
-                    restoredSteps.mapIndexed { index, observed ->
-                        if (index == restoredSteps.lastIndex) {
-                            observed.copy(outcome = item.accumulatedOutcome.takeIf { it.isFinite() } ?: 0.0)
-                        } else observed
-                    }.toMutableList()
-                }
+                // Resume the observations in the live pending buffer, not in the
+                // completed-program map. This lets the next observation extend the
+                // unfinished route and lets flushPending finalize it exactly once.
+                // Preserve the route aggregate independently from per-step evidence:
+                // buildProgram copies measured step sums/counts without recounting them.
+                val history = restoredSteps.mapIndexed { index, observed ->
+                    if (index == restoredSteps.lastIndex) {
+                        val precedingOutcome = restoredSteps.dropLast(1).sumOf { it.outcome }
+                        observed.copy(
+                            outcome = (item.accumulatedOutcome.takeIf { it.isFinite() } ?: 0.0) -
+                                precedingOutcome
+                        )
+                    } else observed
+                }.toMutableList()
                 if (history.isNotEmpty()) {
-                    // A recovered unfinished route remains a distinct, resumable
-                    // hypothesis. Keep it out of the completed-route namespace and
-                    // make it available to nextStep after process restoration.
-                    val recoveredId = item.skillId
-                    programs[recoveredId] = item.copy(
-                        skillId = recoveredId,
-                        evidenceCount = 0L,
-                        localOutcomeSamples = 0L,
-                        uses = 0L
-                    )
+                    recent[item.gameId] = history
                 }
             } else {
                 programs[item.skillId] = item
