@@ -1024,6 +1024,24 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun measuredActionWithoutSceneChangeStillUpdatesRouteMemory() {
+        val coordinator = ProgressionExplorationCoordinator()
+        coordinator.observe(emptyList(), 0L, null, 505L)
+        coordinator.observe(
+            emptyList(), 0L, null, 505L,
+            lastAction = ActionType.MOVE_EAST,
+            actionDispatched = true,
+            outcomeMeasured = true,
+            stateChanged = false,
+            routeOutcome = -0.75f
+        )
+        val guidance = coordinator.guidance()
+        assertTrue(guidance.actionBias[ActionType.MOVE_EAST.index] < 0f)
+        assertTrue(guidance.actionBias[ActionType.MOVE_EAST.index] > -0.08f)
+        assertEquals(0f, guidance.actionBias[ActionType.MOVE_WEST.index], 1e-6f)
+    }
+
+    @Test
     fun measuredUnproductiveRouteReceivesSoftPenaltyNotActionMask() {
         val coordinator = ProgressionExplorationCoordinator()
         coordinator.observe(emptyList(), 0L, null, 400L)
