@@ -259,9 +259,16 @@ class LearnedSkillLibrary {
         val targetActions = targetObservedSteps.map { it.action }
         val targetTrigger = targetObservedSteps.first().expectedStateSignature ?: return emptyList()
         val supportedActions = targetActions.toSet()
-        val sources = programs.values
-            .filter { it.gameId != targetGameId && it.steps.map { step -> step.action } == targetActions }
+        val sources = programs.values.asSequence()
+            .filter { candidate ->
+                candidate.gameId != targetGameId &&
+                    candidate.steps.size == targetActions.size &&
+                    candidate.steps.indices.all { index ->
+                        candidate.steps[index].action == targetActions[index]
+                    }
+            }
             .map { it.skillId }
+            .toList()
 
         return sources.mapNotNull { sourceId ->
             val sourceKey = java.security.MessageDigest.getInstance("SHA-256")
