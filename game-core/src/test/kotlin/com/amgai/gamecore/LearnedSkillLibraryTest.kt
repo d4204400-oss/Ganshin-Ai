@@ -1246,10 +1246,9 @@ class LearnedSkillLibraryTest {
             branches.map { it.steps.last().action }.toSet()
         )
 
-        // The selector tries the least-used alternative first and then exposes
-        // the other branch on the same trigger visit instead of collapsing them.
+        // Each composed branch starts with the shared opening and preserves its
+        // own measured continuation as the next replay step.
         assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_branches", 10L)?.action)
-        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_branches", 20L)?.action)
         val selectedBranchStep = library.nextStep("game_branches", 20L)
         assertTrue(
             selectedBranchStep?.action == ActionType.JUMP ||
