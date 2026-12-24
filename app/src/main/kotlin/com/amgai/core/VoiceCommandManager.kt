@@ -71,9 +71,20 @@ class VoiceCommandManager(
             .onFailure { onStatusMessage("تعذر تشغيل الميكروفون: ${it.message}") }
     }
 
+    fun stopListening() {
+        val activeRecognizer = recognizer ?: return
+        recognizer = null
+        // Cancel first so a late recognition callback cannot be treated as a
+        // fresh user command after the activity has moved to the background.
+        runCatching { activeRecognizer.cancel() }
+        runCatching { activeRecognizer.destroy() }
+    }
+
     fun release() {
-        recognizer?.destroy()
+        stopListening()
+        ttsReady = false
         tts?.stop()
         tts?.shutdown()
+        tts = null
     }
 }
