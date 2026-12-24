@@ -317,25 +317,6 @@ class ProgressionExplorationCoordinator(
         outcomeMeasured: Boolean
     ) {
         pendingResourceInteractionAge++
-        val disappearedResource = scene?.temporalEvents.orEmpty().firstOrNull { event ->
-            event.transition == "disappeared" &&
-                event.trackId == pendingResourceInteractionTrackId &&
-                event.confidence >= RESOURCE_EVIDENCE_CONFIDENCE
-        }
-        if (disappearedResource != null && pendingResourceInteractionAge <= RESOURCE_CONFIRMATION_WINDOW) {
-            pendingResourceInteractionMarker?.let { seenMarker ->
-                val collectedMarker = seenMarker.replace(":resource:seen:", ":resource:likely_collected:")
-                if (landmarkMarkers.add(collectedMarker)) pendingWorldMarkers.add(collectedMarker)
-                likelyCollectedResourceMarkers.add(collectedMarker)
-            }
-            pendingResourceInteractionTrackId = null
-            pendingResourceInteractionMarker = null
-            pendingResourceInteractionAge = 0
-        } else if (pendingResourceInteractionAge > RESOURCE_CONFIRMATION_WINDOW) {
-            pendingResourceInteractionTrackId = null
-            pendingResourceInteractionMarker = null
-            pendingResourceInteractionAge = 0
-        }
         targetInteractionAligned = false
         combatTargetVisible = false
         targetApparentArea = 0f
@@ -408,15 +389,31 @@ class ProgressionExplorationCoordinator(
         targetHorizontalOffset = target?.box?.centerX?.minus(0.5f)
         targetVerticalOffset = target?.box?.centerY?.minus(0.5f)
         targetApparentArea = target?.box?.let { (it.w * it.h).coerceAtLeast(0f) } ?: 0f
-        previousTargetResourceMarker = target?.takeIf {
-            it.box.label == "resource_candidate" || it.box.label == "collectible_candidate"
-        }?.let { resourceMarkerFor(it, stateSignature) }
         if (
             actionDispatched && outcomeMeasured && lastAction == ActionType.INTERACT &&
             previousTargetId != null && previousTargetResourceMarker != null
         ) {
             pendingResourceInteractionTrackId = previousTargetId
             pendingResourceInteractionMarker = previousTargetResourceMarker
+            pendingResourceInteractionAge = 0
+        }
+        val disappearedResource = scene?.temporalEvents.orEmpty().firstOrNull { event ->
+            event.transition == "disappeared" &&
+                event.trackId == pendingResourceInteractionTrackId &&
+                event.confidence >= RESOURCE_EVIDENCE_CONFIDENCE
+        }
+        if (disappearedResource != null && pendingResourceInteractionAge <= RESOURCE_CONFIRMATION_WINDOW) {
+            pendingResourceInteractionMarker?.let { seenMarker ->
+                val collectedMarker = seenMarker.replace(":resource:seen:", ":resource:likely_collected:")
+                if (landmarkMarkers.add(collectedMarker)) pendingWorldMarkers.add(collectedMarker)
+                likelyCollectedResourceMarkers.add(collectedMarker)
+            }
+            pendingResourceInteractionTrackId = null
+            pendingResourceInteractionMarker = null
+            pendingResourceInteractionAge = 0
+        } else if (pendingResourceInteractionAge > RESOURCE_CONFIRMATION_WINDOW) {
+            pendingResourceInteractionTrackId = null
+            pendingResourceInteractionMarker = null
             pendingResourceInteractionAge = 0
         }
         resourceCandidates.forEach { candidate ->
@@ -441,6 +438,9 @@ class ProgressionExplorationCoordinator(
             previousTargetArea = 0f
             targetApproachTrend = 0f
         }
+        previousTargetResourceMarker = target?.takeIf {
+            it.box.label == "resource_candidate" || it.box.label == "collectible_candidate"
+        }?.let { resourceMarkerFor(it, stateSignature) }
         if (target != null && (
                 activeObjective == QuestObjectiveKind.COLLECT ||
                     activeObjective == QuestObjectiveKind.INTERACT ||
