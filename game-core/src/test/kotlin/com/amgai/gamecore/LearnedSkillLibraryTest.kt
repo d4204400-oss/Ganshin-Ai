@@ -28,6 +28,20 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `flush preserves a partial sequence before a state transition`() {
+        val library = LearnedSkillLibrary()
+        library.observe("game_c", 77L, ActionType.MOVE_NORTH, floatArrayOf(0.2f), 0.15, false)
+        library.observe("game_c", 78L, ActionType.JUMP, floatArrayOf(0.4f), 0.10, false)
+
+        assertEquals(1, library.flushPending("game_c"))
+        assertEquals(0, library.flushPending("game_c"))
+        assertEquals(1, library.size())
+        val restored = LearnedSkillLibrary().apply { restore(library.snapshot()) }
+        assertEquals(ActionType.MOVE_NORTH, restored.nextStep("game_c", 77L)?.action)
+        assertEquals(ActionType.JUMP, restored.nextStep("game_c", -1L)?.action)
+    }
+
+    @Test
     fun `learned programs can be restored after restart`() {
         val source = LearnedSkillLibrary()
         source.observe("game_b", 7L, ActionType.MOVE_EAST, floatArrayOf(0.2f), 0.1, false)
