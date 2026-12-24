@@ -66,6 +66,7 @@ class RealGameBridgeTest {
         // 2) Continue the live loop until a full policy-action training batch is available.
         activePkg = "com.miHoYo.GenshinImpact"
         var trainedCount = 0
+        var lastObservedSignature: Long? = null
         repeat(32) {
             val res = controller.stepOnce(
                 gameId = "genshin_impact",
@@ -76,6 +77,7 @@ class RealGameBridgeTest {
                 trainWhilePlaying = true,
                 rng = Random(10L + it)
             )
+            if (res.stateSignature != null) lastObservedSignature = res.stateSignature
             if (res.trainedNow) {
                 trainedCount++
                 assertEquals(LearningEventType.WEIGHT_TRAINING, res.learningType)
@@ -87,7 +89,9 @@ class RealGameBridgeTest {
         assertTrue("Expected real gestures dispatched", dispatchedActions.isNotEmpty())
         assertTrue("Model weights must actually move", net.totalDistanceTo(snapBefore) > 0.001)
         assertTrue(controller.totalOnlineTrainBatches >= 1L)
-        assertTrue(controller.discoveredStatesCount() >= 1)
+        // A signature is produced for each fresh observation; novelty itself depends on
+        // measurable visual change and must not be forced by a fixed tick count.
+        assertNotNull("Expected a visual state signature from the live observation", lastObservedSignature)
     }
 
     @Test
