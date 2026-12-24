@@ -528,7 +528,19 @@ class ProgressionExplorationCoordinator(
         val signature = lastWorldSignature ?: return
         val candidates = routeEvidence.filterKeys { it.first == signature }
         if (candidates.isEmpty()) return
-        val best = candidates.maxByOrNull { (_, evidence) ->
+        candidates.forEach { (key, evidence) ->
+            val mean = (evidence.rewardSum / evidence.samples.coerceAtLeast(1)).toFloat()
+                .coerceIn(-1f, 1f)
+            val confidence = evidence.samples.toFloat() / (evidence.samples + ROUTE_CONFIDENCE_PRIOR)
+            if (mean < 0f) {
+                // A repeatedly unproductive transition becomes less attractive, never
+                // impossible: the live policy can still retry it or discover a variant.
+                bias[key.second.index] -=
+                    (ROUTE_MAX_ACTION_PENALTY * confidence * -mean)
+                        .coerceIn(0f, ROUTE_MAX_ACTION_PENALTY)
+            }
+        }
+        val best = candidates.filterValues { it.rewardSum >= 0.0 }.maxByOrNull { (_, evidence) ->
             val mean = evidence.rewardSum / evidence.samples.coerceAtLeast(1)
             val uncertainty = ROUTE_EXPLORATION_BONUS /
                 kotlin.math.sqrt(evidence.samples.toDouble().coerceAtLeast(1.0))
@@ -538,7 +550,7 @@ class ProgressionExplorationCoordinator(
         val mean = (evidence.rewardSum / evidence.samples.coerceAtLeast(1)).toFloat()
         val confidence = evidence.samples.toFloat() / (evidence.samples + ROUTE_CONFIDENCE_PRIOR)
         val softPreference = (ROUTE_MAX_ACTION_BIAS * (0.35f + 0.65f * confidence) *
-            (0.5f + mean.coerceIn(-1f, 1f) * 0.5f)).coerceIn(0f, ROUTE_MAX_ACTION_BIAS)
+            (0.5f + mean.coerceIn(0f, 1f) * 0.5f)).coerceIn(0f, ROUTE_MAX_ACTION_BIAS)
         bias[best.key.second.index] += softPreference
     }
 
@@ -672,6 +684,7 @@ class ProgressionExplorationCoordinator(
         private const val ROUTE_EXPLORATION_BONUS = 0.12
         private const val ROUTE_CONFIDENCE_PRIOR = 3f
         private const val ROUTE_MAX_ACTION_BIAS = 0.14f
+        private const val ROUTE_MAX_ACTION_PENALTY = 0.08f
         private const val MIN_TARGET_AREA = 0.0001f
         private const val APPROACH_PROGRESS_EPSILON = 0.08f
         private const val MIN_TEXT_CONFIDENCE = 0.68f
