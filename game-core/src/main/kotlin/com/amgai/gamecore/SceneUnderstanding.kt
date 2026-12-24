@@ -686,13 +686,40 @@ class SceneAnalyzer(
      * Measures how much the visual scene changed between two observations after an action executed.
      */
     fun measureActionEffect(before: NetworkObservation, after: NetworkObservation): Float {
-        var sq = 0.0
+        val width = config.gridW
+        val height = config.gridH
+        val plane = width * height
+        val channels = config.gridChannels
         val len = minOf(before.visualGrid.size, after.visualGrid.size)
-        for (i in 0 until len) {
-            val d = (after.visualGrid[i] - before.visualGrid[i]).toDouble()
-            sq += d * d
+        if (width <= 0 || height <= 0 || plane <= 0 || len < plane * minOf(3, channels)) {
+            return 0f
         }
-        return sqrt(sq / len.coerceAtLeast(1)).toFloat()
+
+        // Estimate world-scene response from RGB features only. HUD text/bars and the
+        // bottom-corner virtual controls are excluded so their animations do not make
+        // an otherwise stationary movement action look productive.
+        var squaredDifference = 0.0
+        var sampleWeight = 0.0
+        val firstWorldRow = (height * 0.12f).toInt().coerceIn(0, height - 1)
+        val lastWorldRow = (height * 0.90f).toInt().coerceIn(firstWorldRow + 1, height)
+        val cornerWidth = (width * 0.22f).toInt().coerceAtLeast(1)
+        for (y in firstWorldRow until lastWorldRow) {
+            for (x in 0 until width) {
+                val inBottomControlCorner = y >= height * 0.72f &&
+                    (x < cornerWidth || x >= width - cornerWidth)
+                if (inBottomControlCorner) continue
+                val cell = y * width + x
+                for (channel in 0 until 3) {
+                    val index = channel * plane + cell
+                    if (index >= len) continue
+                    val delta = (after.visualGrid[index] - before.visualGrid[index]).toDouble()
+                    squaredDifference += delta * delta
+                    sampleWeight += 1.0
+                }
+            }
+        }
+        if (sampleWeight <= 0.0) return 0f
+        return sqrt(squaredDifference / sampleWeight).toFloat().takeIf { it.isFinite() } ?: 0f
     }
 }
 
