@@ -116,6 +116,23 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun resourceGatheringPhrasesBecomeCollectionObjectivesAfterRepeatedFrames() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val line = RecognizedText(
+            "Harvest local specialties and collect crystal chunks",
+            NormalizedBox(0.04f, 0.12f, 0.72f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+
+        coordinator.observe(listOf(line), 1_000L, null, null)
+        val confirmed = coordinator.observe(listOf(line), 2_200L, null, null)
+
+        assertEquals(QuestObjectiveKind.COLLECT, confirmed.activeObjective)
+        assertTrue(confirmed.actionBias[ActionType.INTERACT.index] > 0f)
+        assertEquals("resource_objective", HudTextInterpreter.classify(line.text))
+    }
+
+    @Test
     fun movingBlueCandidateCanBecomeHostileHypothesisAfterRepeatedMotion() {
         val tracker = SceneEntityTracker()
         fun candidate(x: Float) = NormalizedBox(
