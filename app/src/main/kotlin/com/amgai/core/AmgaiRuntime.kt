@@ -702,10 +702,7 @@ object AmgaiRuntime {
                             profileChanged = true
                         }
                     }
-                    while (profile.learnedStrategies.size > 64) {
-                        profile.learnedStrategies.removeAt(0)
-                        profileChanged = true
-                    }
+                    // Preserve all measured experience markers across long gameplay sessions.
                     if (profileChanged) memoryStore.saveProfile(profile)
                 }
 
