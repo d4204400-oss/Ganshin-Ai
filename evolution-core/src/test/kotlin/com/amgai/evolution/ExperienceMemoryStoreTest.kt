@@ -252,7 +252,7 @@ class ExperienceMemoryStoreTest {
             val ledger = root.resolve("games/genshin_impact/episodes.tsv")
             assertEquals(2, ledger.readLines().size)
             assertEquals(1, ledger.readLines().count { it.endsWith("stable_episode_retry_7") })
-            val audit = root.resolve("shared/audit.tsv")
+            val audit = root.resolve("shared/learning_audit.tsv")
             assertEquals(1, audit.readLines().count { it.contains("episode_7_stable_episode_retry_7") })
         } finally {
             root.deleteRecursively()
