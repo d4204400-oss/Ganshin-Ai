@@ -35,6 +35,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
@@ -78,6 +79,8 @@ object AmgaiRuntime {
     private lateinit var appContext: Context
     private val runtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var realGameJob: Job? = null
+    @Volatile
+    private var stoppingRealGameLoop: Boolean = false
     private val statusLock = Any()
     val networkLock = Any()
 
@@ -259,6 +262,7 @@ object AmgaiRuntime {
      * Runs in AmgaiRuntime's application IO scope so it continues functioning when the user switches to a game.
      */
     fun startRealGameLoop(targetGameId: String? = null): Pair<Boolean, String> {
+        if (stoppingRealGameLoop) return false to "جارٍ إنهاء جلسة اللعب السابقة وحفظها."
         if (isRealGameLoopRunning()) return true to "حلقة اللعب الحقيقي تعمل بالفعل."
         if (!screenCaptureActive || ScreenCaptureService.latestFrame == null) {
             val hint = ScreenCaptureService.lastError
@@ -546,55 +550,79 @@ object AmgaiRuntime {
     }
 
     fun stopRealGameLoop() {
-        val wasRunning = realGameJob?.isActive == true
-        realGameJob?.cancel()
-        realGameJob = null
-        if (wasRunning && ::realGameController.isInitialized) {
-            val net = ModelEngineRegistry.getCoreNetworkIfLoaded()
-            if (net != null && pendingSessionSteps > 0) {
-                val (trained, loss, delta) = synchronized(networkLock) {
-                    realGameController.flushTrainingBatch(net, realGameTrainEnabled)
-                }
-                if (trained) {
-                    memoryStore.recordEpisode(
-                        EpisodeRecord(
-                            timestampMs = System.currentTimeMillis(),
-                            gameId = currentControlGameId,
-                            episodeIndex = memoryStore.loadOrCreateProfile(currentControlGameId).episodesPlayed + 1,
-                            totalReward = pendingSessionExt + pendingSessionInt,
-                            extrinsicReward = pendingSessionExt,
-                            intrinsicReward = pendingSessionInt,
-                            explorationCoverage = 0.0, // No fixed exploration target is defined.
-                            enemiesDefeated = 0,
-                            itemsCollected = 0,
-                            puzzlesSolved = 0,
-                            stuckEvents = pendingSessionStuck,
-                            steps = pendingSessionSteps,
-                            loss = loss,
-                            weightDelta = delta,
-                            learningType = LearningEventType.WEIGHT_TRAINING
+        val jobToStop = realGameJob ?: return
+        synchronized(networkLock) {
+            if (stoppingRealGameLoop) return
+            stoppingRealGameLoop = true
+            jobToStop.cancel()
+        }
+
+        // Finalize only after the gameplay coroutine has fully exited. This prevents
+        // a late step from racing with reward counters being flushed/reset below.
+        runtimeScope.launch {
+            try {
+                jobToStop.cancelAndJoin()
+                synchronized(networkLock) {
+                    val finalGameId = currentControlGameId
+                    val finalController = realGameController
+                    val finalTracker = controlTracker
+                    val net = ModelEngineRegistry.getCoreNetworkIfLoaded()
+                    var trained = false
+                    var loss = 0.0
+                    var delta = 0.0
+                    if (net != null && pendingSessionSteps > 0) {
+                        val result = finalController.flushTrainingBatch(net, realGameTrainEnabled)
+                        trained = result.first
+                        loss = result.second
+                        delta = result.third
+                    }
+
+                    if (pendingSessionSteps > 0) {
+                        memoryStore.recordEpisode(
+                            EpisodeRecord(
+                                timestampMs = System.currentTimeMillis(),
+                                gameId = finalGameId,
+                                episodeIndex = memoryStore.loadOrCreateProfile(finalGameId).episodesPlayed + 1,
+                                totalReward = pendingSessionExt + pendingSessionInt,
+                                extrinsicReward = pendingSessionExt,
+                                intrinsicReward = pendingSessionInt,
+                                explorationCoverage = 0.0,
+                                enemiesDefeated = 0,
+                                itemsCollected = 0,
+                                puzzlesSolved = 0,
+                                stuckEvents = pendingSessionStuck,
+                                steps = pendingSessionSteps,
+                                loss = if (trained) loss else 0.0,
+                                weightDelta = if (trained) delta else 0.0,
+                                learningType = if (trained) LearningEventType.WEIGHT_TRAINING
+                                    else LearningEventType.EXPERIENCE_STORAGE
+                            )
                         )
+                    }
+
+                    pendingSessionExt = 0.0
+                    pendingSessionInt = 0.0
+                    pendingSessionSteps = 0
+                    pendingSessionStuck = 0
+                    memoryStore.saveControlBindings(finalGameId, finalTracker.allBindings())
+                    memoryStore.saveDiscoveredStates(finalGameId, finalController.exportDiscoveredSignatures())
+                    learnedSkillLibrary.flushPending(finalGameId)
+                    memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
+                    if (net != null) runCatching { CheckpointIO.save(net, activeModelFile) }
+                }
+                lastControlStopReason = "أوقفه المستخدم يدوياً"
+                updateStatus {
+                    it.copy(
+                        isRunning = false,
+                        isRealGameMode = false,
+                        isLearning = false,
+                        realLoopHint = "تم إيقاف التحكم وحفظ الجلسة والمهارات والمعايرة."
                     )
                 }
+            } finally {
+                realGameJob = null
+                stoppingRealGameLoop = false
             }
-            pendingSessionExt = 0.0
-            pendingSessionInt = 0.0
-            pendingSessionSteps = 0
-            pendingSessionStuck = 0
-            memoryStore.saveControlBindings(currentControlGameId, controlTracker.allBindings())
-            memoryStore.saveDiscoveredStates(currentControlGameId, realGameController.exportDiscoveredSignatures())
-            learnedSkillLibrary.flushPending(currentControlGameId)
-            memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
-            saveActiveCheckpoint()
-        }
-        lastControlStopReason = "أوقفه المستخدم يدوياً"
-        updateStatus {
-            it.copy(
-                isRunning = false,
-                isRealGameMode = false,
-                isLearning = false,
-                realLoopHint = "تم إيقاف التحكم الحقيقي وحفظ الأوزان ومعايرة الأزرار والاستكشاف."
-            )
         }
     }
 
