@@ -394,7 +394,11 @@ class LearnedSkillLibrary {
     }
 
     @Synchronized
-    fun nextStep(gameId: String, stateSignature: Long): LearnedSkillStep? {
+    fun nextStep(
+        gameId: String,
+        stateSignature: Long,
+        legacyStateSignature: Long? = null
+    ): LearnedSkillStep? {
         val previous = lastSignatureByGame.put(gameId, stateSignature)
         if (previous != null && previous != stateSignature) {
             // A new visit to a visual state may reuse skills learned for that state.
@@ -408,7 +412,9 @@ class LearnedSkillLibrary {
             val expectedDistance = next?.expectedStateSignature?.let {
                 visualSignatureDistance(it, stateSignature)
             }
-            if (next != null && (next.expectedStateSignature == null ||
+            val legacyStepMatch = next?.expectedStateSignature != null &&
+                legacyStateSignature == next.expectedStateSignature
+            if (next != null && (next.expectedStateSignature == null || legacyStepMatch ||
                     expectedDistance == 0 || expectedDistance!! <= MAX_FUZZY_SIGNATURE_DISTANCE)) {
                 val steps = active.steps.toMutableList()
                 // Re-anchor this step to the current perceptual signature so
@@ -429,7 +435,8 @@ class LearnedSkillLibrary {
         val completed = completedByTrigger[key].orEmpty()
         val candidate = programs.values.asSequence().filter {
             it.gameId == gameId &&
-                visualSignatureDistance(it.triggerSignature, stateSignature) <= MAX_FUZZY_SIGNATURE_DISTANCE &&
+                (it.triggerSignature == legacyStateSignature ||
+                    visualSignatureDistance(it.triggerSignature, stateSignature) <= MAX_FUZZY_SIGNATURE_DISTANCE) &&
                 it.steps.isNotEmpty() && it.skillId !in completed &&
                 (it.sourceSkillId == null || it.targetCalibrationSamples > 0L) &&
                 // Negative or uncertain outcomes remain informative hypotheses.
@@ -441,7 +448,8 @@ class LearnedSkillLibrary {
             // the current leader. Once candidates have equal replay counts, prefer
             // the strongest measured/inherited score.
             compareBy<LearnedSkillProgram> {
-                visualSignatureDistance(it.triggerSignature, stateSignature)
+                if (it.triggerSignature == legacyStateSignature) 0
+                else visualSignatureDistance(it.triggerSignature, stateSignature)
             }.thenBy { it.uses }
                 .thenByDescending(::selectionScore)
                 .thenBy { it.skillId }
