@@ -12,6 +12,31 @@ enum class QuestObjectiveKind {
 }
 
 /**
+ * Keep a previously selected visual track while it remains in the best semantic
+ * tier and is not materially worse aligned than the nearest candidate. This
+ * prevents target identity from oscillating between adjacent detections.
+ */
+internal fun chooseStableTarget(
+    candidates: List<EntityTrack>,
+    previousTargetId: Long?,
+    preferenceRank: (EntityTrack) -> Int,
+    centerDistance: (EntityTrack) -> Float,
+    hysteresis: Float = 0.10f
+): EntityTrack? {
+    val best = candidates.minWithOrNull(
+        compareBy<EntityTrack> { preferenceRank(it) }.thenBy { centerDistance(it) }
+    ) ?: return null
+    val previous = candidates.firstOrNull { it.id == previousTargetId } ?: return best
+    if (preferenceRank(previous) != preferenceRank(best)) return best
+    val bestDistance = centerDistance(best)
+    val previousDistance = centerDistance(previous)
+    return if (
+        bestDistance.isFinite() && previousDistance.isFinite() &&
+        previousDistance <= bestDistance + hysteresis.coerceAtLeast(0f)
+    ) previous else best
+}
+
+/**
  * Target apparent size normalized by the median size of stable scene landmarks.
  * This ratio cancels much of the apparent scale change caused by camera zoom.
  * At least two landmarks are required; otherwise distance progress is unknown.
@@ -70,6 +95,7 @@ class ProgressionExplorationCoordinator(
     private var combatTargetVisible = false
     private var targetApparentArea = 0f
     private var previousTargetId: Long? = null
+    private var selectedTargetId: Long? = null
     private var previousTargetArea = 0f
     private var previousTargetResourceMarker: String? = null
     private var previousTargetInteractionAligned = false
@@ -406,33 +432,26 @@ class ProgressionExplorationCoordinator(
         val resourceCandidates = reliable.filter {
             it.box.label == "resource_candidate" || it.box.label == "collectible_candidate"
         }
-        val target = if (activeObjective == QuestObjectiveKind.COLLECT) {
-            // Prefer semantically specific harvestable candidates over generic
-            // salient regions, even when a generic region happens to be nearer
-            // the reticle. Within each evidence tier, approach the centered target.
-            targetCandidates.minWithOrNull(
-                compareBy<EntityTrack> {
-                    when (it.box.label) {
+        val target = chooseStableTarget(
+            candidates = targetCandidates,
+            previousTargetId = selectedTargetId,
+            preferenceRank = { candidate ->
+                if (activeObjective == QuestObjectiveKind.COLLECT) {
+                    when (candidate.box.label) {
                         "resource_candidate", "collectible_candidate" -> 0
                         "chest_or_reward" -> 1
                         else -> 2
                     }
-                }.thenBy { resourceMemoryRank(it, stateSignature) }
-                    .thenBy {
-                        kotlin.math.hypot(
-                            (it.box.centerX - 0.5f).toDouble(),
-                            (it.box.centerY - 0.5f).toDouble()
-                        )
-                    }
-            )
-        } else {
-            targetCandidates.minByOrNull {
+                } else 0
+            },
+            centerDistance = { candidate ->
                 kotlin.math.hypot(
-                    (it.box.centerX - 0.5f).toDouble(),
-                    (it.box.centerY - 0.5f).toDouble()
-                )
+                    (candidate.box.centerX - 0.5f).toDouble(),
+                    (candidate.box.centerY - 0.5f).toDouble()
+                ).toFloat()
             }
-        }
+        )
+        selectedTargetId = target?.id
         targetHorizontalOffset = target?.box?.centerX?.minus(0.5f)
         targetVerticalOffset = target?.box?.centerY?.minus(0.5f)
         targetApparentArea = target?.box?.let { (it.w * it.h).coerceAtLeast(0f) } ?: 0f
