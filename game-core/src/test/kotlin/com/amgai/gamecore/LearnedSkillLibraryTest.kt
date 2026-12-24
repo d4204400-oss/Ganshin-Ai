@@ -1245,4 +1245,35 @@ class LearnedSkillLibraryTest {
         assertEquals(ActionType.MOVE_EAST, library.nextStep("game_feedback", 10L)?.action)
     }
 
+    @Test
+    fun `measured outcomes are attributed to individual replayed steps`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(LearnedSkillProgram(
+            skillId = "step_feedback",
+            gameId = "game_step_feedback",
+            triggerSignature = 10L,
+            steps = listOf(
+                LearnedSkillStep(ActionType.MOVE_EAST, expectedStateSignature = 10L),
+                LearnedSkillStep(ActionType.JUMP, expectedStateSignature = 11L)
+            ),
+            accumulatedOutcome = 1.0
+        )))
+
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("game_step_feedback", 10L)?.action)
+        library.recordReplayOutcome("game_step_feedback", -0.8, nextStateSignature = 11L)
+        assertEquals(ActionType.JUMP, library.nextStep("game_step_feedback", 11L)?.action)
+        library.recordReplayOutcome("game_step_feedback", 1.2, nextStateSignature = 12L)
+
+        val saved = library.snapshot().single()
+        assertEquals(-0.8, saved.steps[0].measuredOutcomeSum, 1e-6)
+        assertEquals(1L, saved.steps[0].measuredOutcomeSamples)
+        assertEquals(1.2, saved.steps[1].measuredOutcomeSum, 1e-6)
+        assertEquals(1L, saved.steps[1].measuredOutcomeSamples)
+
+        val restored = LearnedSkillLibrary().apply { restore(library.snapshot()) }
+        val roundTrip = restored.snapshot().single()
+        assertEquals(-0.8, roundTrip.steps[0].measuredOutcomeSum, 1e-6)
+        assertEquals(1.2, roundTrip.steps[1].measuredOutcomeSum, 1e-6)
+    }
+
 }

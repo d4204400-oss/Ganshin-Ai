@@ -511,7 +511,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                 val vector = step.continuousAction.joinToString(",") { value ->
                     if (value.isFinite()) value.toString() else "0.0"
                 }
-                "${step.action.name}:$vector:${step.expectedStateSignature ?: ""}:${step.nextStateSignature ?: ""}"
+                "${step.action.name}:$vector:${step.expectedStateSignature ?: ""}:${step.nextStateSignature ?: ""}:${if (step.measuredOutcomeSum.isFinite()) step.measuredOutcomeSum else 0.0}:${step.measuredOutcomeSamples.coerceAtLeast(0L)}"
             }
             listOf(
                 sanitizeField(program.skillId),
@@ -542,13 +542,15 @@ class ExperienceMemoryStore(val rootDir: File) {
             if (fields.size < 7) return@mapNotNull null
             runCatching {
                 val steps = fields[3].split('|').filter { it.isNotBlank() }.mapNotNull { raw ->
-                    val parts = raw.split(':', limit = 4)
+                    val parts = raw.split(':', limit = 6)
                     val action = ActionType.valueOf(parts[0])
                     val vector = parts.getOrNull(1).orEmpty().split(',')
                         .mapNotNull { value -> value.toFloatOrNull()?.takeIf { it.isFinite() } }
                     val expectedState = parts.getOrNull(2)?.toLongOrNull()
                     val nextState = parts.getOrNull(3)?.toLongOrNull()
-                    LearnedSkillStep(action, vector, expectedState, nextState)
+                    val outcomeSum = parts.getOrNull(4)?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
+                    val outcomeSamples = parts.getOrNull(5)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+                    LearnedSkillStep(action, vector, expectedState, nextState, outcomeSum, outcomeSamples)
                 }
                 LearnedSkillProgram(
                     skillId = fields[0],

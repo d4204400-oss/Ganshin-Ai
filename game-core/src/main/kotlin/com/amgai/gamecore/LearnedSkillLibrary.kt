@@ -7,7 +7,11 @@ data class LearnedSkillStep(
     val action: ActionType,
     val continuousAction: List<Float> = emptyList(),
     val expectedStateSignature: Long? = null,
-    val nextStateSignature: Long? = null
+    val nextStateSignature: Long? = null,
+    /** Sum of measured outcomes attributed to this exact action position. */
+    val measuredOutcomeSum: Double = 0.0,
+    /** Number of valid visual outcomes attributed to this exact action position. */
+    val measuredOutcomeSamples: Long = 0L
 )
 
 data class LearnedSkillProgram(
@@ -346,9 +350,13 @@ class LearnedSkillLibrary {
         val nextIndex = activeStepByGame[gameId] ?: 0
         val updatedSteps = active.steps.toMutableList()
         val dispatchedIndex = (nextIndex - 1).coerceAtLeast(0)
-        if (dispatchedIndex in updatedSteps.indices && nextStateSignature != null) {
-            updatedSteps[dispatchedIndex] = updatedSteps[dispatchedIndex].copy(
-                nextStateSignature = nextStateSignature
+        if (dispatchedIndex in updatedSteps.indices) {
+            val dispatched = updatedSteps[dispatchedIndex]
+            updatedSteps[dispatchedIndex] = dispatched.copy(
+                nextStateSignature = nextStateSignature ?: dispatched.nextStateSignature,
+                measuredOutcomeSum = (dispatched.measuredOutcomeSum + measuredOutcome)
+                    .takeIf { it.isFinite() } ?: dispatched.measuredOutcomeSum,
+                measuredOutcomeSamples = dispatched.measuredOutcomeSamples + 1L
             )
         }
         programs[skillId] = active.copy(
