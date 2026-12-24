@@ -101,7 +101,15 @@ class LearnedSkillLibrary {
                     } else observed
                 }.toMutableList()
                 if (history.isNotEmpty()) {
+                    // Keep the pending route available to nextStep while also restoring
+                    // its observations so new gameplay can extend it. recordSequence
+                    // removes this temporary candidate when the route is finalized.
                     recent[item.gameId] = history
+                    programs[item.skillId] = item.copy(
+                        evidenceCount = 0L,
+                        localOutcomeSamples = 0L,
+                        uses = 0L
+                    )
                 }
             } else {
                 programs[item.skillId] = item
@@ -543,6 +551,7 @@ class LearnedSkillLibrary {
         if (history.isEmpty()) return
         val learned = buildProgram(gameId, history)
         val old = programs[learned.skillId]
+        programs.remove(PENDING_SNAPSHOT_PREFIX + learned.skillId)
         programs[learned.skillId] = if (old == null) learned else old.copy(
             // Repeated observations of the same deterministic route must accumulate
             // per-step evidence instead of replacing it with the latest single sample.
