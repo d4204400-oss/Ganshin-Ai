@@ -1699,4 +1699,35 @@ class LearnedSkillLibraryTest {
         assertEquals(ActionType.MOVE_NORTH, restored.nextStep("genshin_impact", 12L)?.action)
     }
 
-}
+
+    @Test
+    fun `unreplayed composite hypotheses are not recursively used as composition ingredients`() {
+        val library = LearnedSkillLibrary()
+
+        library.observe("game_composition_guard", 10L, ActionType.MOVE_EAST,
+            floatArrayOf(0.2f), 1.0, false, nextStateSignature = 20L)
+        library.observe("game_composition_guard", 20L, ActionType.JUMP,
+            floatArrayOf(0.3f), 1.0, false, nextStateSignature = 30L)
+
+        val firstComposite = library.snapshot().firstOrNull {
+            it.gameId == "game_composition_guard" &&
+                it.derivedFromComposition &&
+                it.triggerSignature == 10L &&
+                it.steps.size == 2
+        }
+        assertNotNull(firstComposite)
+        assertEquals(0L, firstComposite!!.localOutcomeSamples)
+
+        // A later direct continuation must not be joined to the unplayed
+        // composite to manufacture a longer, still-unverified hypothesis.
+        library.observe("game_composition_guard", 30L, ActionType.INTERACT,
+            floatArrayOf(0.4f), 1.0, false, nextStateSignature = 40L)
+
+        assertFalse(library.snapshot().any {
+            it.gameId == "game_composition_guard" &&
+                it.derivedFromComposition &&
+                it.triggerSignature == 10L &&
+                it.steps.size == 3
+        })
+    }
+\n}\n
