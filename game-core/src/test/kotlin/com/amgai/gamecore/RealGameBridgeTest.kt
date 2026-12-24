@@ -476,6 +476,14 @@ class RealGameBridgeTest {
         })
     }
     @Test
+    @Test
+    fun `fresh ambient frames are not credited as outcomes when no gesture was dispatched`() {
+        assertFalse(hasMeasuredActionOutcome(dispatched = false, frameAdvanced = false))
+        assertFalse(hasMeasuredActionOutcome(dispatched = false, frameAdvanced = true))
+        assertFalse(hasMeasuredActionOutcome(dispatched = true, frameAdvanced = false))
+        assertTrue(hasMeasuredActionOutcome(dispatched = true, frameAdvanced = true))
+    }
+
     fun `recovery reward requires measurable forward obstacle relief not general pixel motion`() {
         assertEquals(0.40f, recoveryProgressReward(0.40f, 0.30f)!!, 1e-6f)
         assertEquals(null, recoveryProgressReward(0.40f, 0.40f))
