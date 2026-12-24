@@ -55,15 +55,26 @@ data class RecognizedText(
 object HudTextInterpreter {
     private val percentPattern = Regex("""\b\d{1,3}\s*%""")
     private val numericPattern = Regex("""\b\d{1,4}(?:[.,]\d{1,2})?\b""")
-    private val interactionWords = listOf("interact", "open", "talk", "investigate", "claim", "teleport", "continue", "accept", "confirm", "select", "waypoint", "statue")
-    private val questWords = listOf("quest", "objective", "commission", "navigate", "complete", "go to", "find", "unlock")
+    private val interactionWords = listOf(
+        "interact", "open", "talk", "investigate", "claim", "teleport", "continue",
+        "accept", "confirm", "select", "waypoint", "statue"
+    )
+    private val questWords = listOf(
+        "quest", "objective", "commission", "navigate", "complete", "go to", "find", "unlock",
+        "collect", "gather", "harvest", "mine", "local specialty", "regional specialty"
+    )
     private val combatWords = listOf("defeated", "immune", "level", "challenge", "boss", "hp")
+    private val resourceWords = listOf(
+        "collect", "gather", "harvest", "mine", "ore", "crystal chunk", "local specialty",
+        "regional specialty", "mushroom", "flower", "fruit", "wood", "common chest"
+    )
 
     fun classify(rawText: String): String {
         val text = rawText.lowercase(Locale.ROOT).trim()
         if (text.isEmpty()) return "unknown"
         if (percentPattern.containsMatchIn(text)) return "numeric_percent"
         if (interactionWords.any { text.contains(it) }) return "interaction_prompt"
+        if (resourceWords.any { text.contains(it) }) return "resource_objective"
         if (questWords.any { text.contains(it) }) return "quest_objective"
         if (combatWords.any { text.contains(it) }) return "combat_status"
         if (numericPattern.containsMatchIn(text)) return "numeric_hud"
