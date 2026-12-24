@@ -32,6 +32,7 @@ data class LearnedSkillProgram(
 class LearnedSkillLibrary {
     private companion object {
         const val PENDING_SNAPSHOT_PREFIX = "__pending_route__"
+        const val ACTIVE_REPLAY_SNAPSHOT_PREFIX = "__active_replay__"
     }
 
     private data class ObservedStep(val stateSignature: Long, val step: LearnedSkillStep, val outcome: Double)
@@ -58,8 +59,11 @@ class LearnedSkillLibrary {
         lastSignatureByGame.clear()
         pendingReplayOutcomeByGame.clear()
         pendingReplayStepsByGame.clear()
+        val activeReplaySnapshots = mutableListOf<LearnedSkillProgram>()
         items.forEach { item ->
-            if (item.skillId.startsWith(PENDING_SNAPSHOT_PREFIX)) {
+            if (item.skillId.startsWith(ACTIVE_REPLAY_SNAPSHOT_PREFIX)) {
+                activeReplaySnapshots += item
+            } else if (item.skillId.startsWith(PENDING_SNAPSHOT_PREFIX)) {
                 // Restore the unfinished route as observations, not as a completed skill.
                 // Per-step rewards are not encoded in the legacy skill format, so recovered
                 // observations carry zero outcome until fresh measured evidence arrives.
@@ -79,6 +83,20 @@ class LearnedSkillLibrary {
                 programs[item.skillId] = item
             }
         }
+        // Restore active replay cursors only after all durable skill programs have
+        // been loaded, so marker ordering in older or externally edited stores is harmless.
+        activeReplaySnapshots.forEach { marker ->
+            val skillId = marker.sourceSkillId ?: return@forEach
+            val program = programs[skillId] ?: return@forEach
+            val nextIndex = marker.uses.toInt().coerceIn(0, program.steps.size)
+            if (nextIndex <= 0 || nextIndex >= program.steps.size) return@forEach
+            activeSkillByGame[marker.gameId] = skillId
+            activeStepByGame[marker.gameId] = nextIndex
+            activeTriggerByGame[marker.gameId] = marker.triggerSignature
+            pendingReplayOutcomeByGame[marker.gameId] =
+                marker.accumulatedOutcome.takeIf { it.isFinite() } ?: 0.0
+            pendingReplayStepsByGame[marker.gameId] = marker.localOutcomeSamples.coerceAtLeast(0L)
+        }
     }
 
     /**
@@ -89,6 +107,22 @@ class LearnedSkillLibrary {
     @Synchronized
     fun snapshot(): List<LearnedSkillProgram> {
         val persisted = programs.values.toMutableList()
+        activeSkillByGame.forEach { (gameId, skillId) ->
+            val active = programs[skillId] ?: return@forEach
+            persisted += LearnedSkillProgram(
+                skillId = ACTIVE_REPLAY_SNAPSHOT_PREFIX + skillId,
+                gameId = gameId,
+                triggerSignature = activeTriggerByGame[gameId] ?: active.triggerSignature,
+                steps = emptyList(),
+                accumulatedOutcome = pendingReplayOutcomeByGame[gameId] ?: 0.0,
+                // The next action index and measured-step count are recovery metadata.
+                uses = (activeStepByGame[gameId] ?: 0).toLong(),
+                sourceSkillId = skillId,
+                localOutcomeSamples = pendingReplayStepsByGame[gameId] ?: 0L,
+                evidenceCount = 0L,
+                updatedAtMs = System.currentTimeMillis()
+            )
+        }
         recent.forEach { (gameId, history) ->
             if (history.isNotEmpty()) {
                 val pending = buildProgram(gameId, history)
