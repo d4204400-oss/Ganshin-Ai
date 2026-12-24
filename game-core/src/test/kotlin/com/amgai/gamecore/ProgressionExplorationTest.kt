@@ -272,6 +272,33 @@ class ProgressionExplorationTest {
         )
 
         val guidance = coordinator.observe(emptyList(), 0L, scene, null)
+        assertEquals(0f, guidance.actionBias[ActionType.INTERACT.index], 1e-6f)
+        assertTrue(guidance.actionBias[ActionType.MOVE_NORTH.index] > 0f)
+    }
+
+    @Test
+    fun centeredLargeResourceTargetPrefersInteractionAfterApproach() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val line = RecognizedText(
+            "Collect the crystal chunks",
+            NormalizedBox(0.04f, 0.12f, 0.72f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        coordinator.observe(listOf(line), 1_000L, null, null)
+        coordinator.observe(listOf(line), 2_200L, null, null)
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val scene = SceneAnalyzer().analyze(frame).copy(
+            trackedEntities = listOf(
+                EntityTrack(
+                    id = 52L,
+                    box = NormalizedBox(0.38f, 0.38f, 0.24f, 0.24f, "resource_candidate", 0.82f),
+                    ageFrames = 4,
+                    missedFrames = 0
+                )
+            )
+        )
+
+        val guidance = coordinator.observe(emptyList(), 0L, scene, null)
         assertTrue(guidance.actionBias[ActionType.INTERACT.index] > 0f)
     }
 
