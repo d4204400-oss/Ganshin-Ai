@@ -11,6 +11,28 @@ import kotlin.random.Random
  * Encodes coarse OCR categories into the existing HUD telemetry channel.
  * This is an observation feature only: it never selects actions or grants rewards.
  */
+/**
+ * Converts tracked scene changes into a bounded novelty/activity observation.
+ * Only tracker-confirmed transitions with adequate visual confidence contribute.
+ */
+internal fun sceneTemporalSignal(events: List<SceneTemporalEvent>): Float {
+    val transitionWeights = mapOf(
+        "appeared" to 0.35f,
+        "moved" to 0.55f,
+        "disappeared" to 0.75f
+    )
+    val signals = events
+        .filter { it.confidence >= 0.54f }
+        .mapNotNull { event ->
+            transitionWeights[event.transition]?.let { weight ->
+                (event.label to event.transition) to (weight * event.confidence.coerceIn(0f, 1f))
+            }
+        }
+        .distinctBy { it.first }
+        .map { it.second }
+    return if (signals.isEmpty()) 0f else signals.average().toFloat().coerceIn(0f, 1f)
+}
+
 internal fun hudSemanticSignal(recognizedText: List<RecognizedText>): Float {
     val categoryWeights = mapOf(
         "interaction_prompt" to 0.25f,
@@ -205,7 +227,13 @@ class RealGameController(
         val meaningfulHudLines = analysis.recognizedText.count { it.semanticTag != "unknown" }
         val textUiDensity = (meaningfulHudLines / 12f).coerceIn(0f, 1f)
         val hudMeaning = hudSemanticSignal(analysis.recognizedText)
-        out[4] = maxOf(analysis.uiOverlayRatio, textUiDensity, hudMeaning).coerceIn(0f, 1f)
+        val sceneChangeMeaning = sceneTemporalSignal(analysis.temporalEvents)
+        out[4] = maxOf(
+            analysis.uiOverlayRatio,
+            textUiDensity,
+            hudMeaning,
+            sceneChangeMeaning
+        ).coerceIn(0f, 1f)
         out[5] = (enemyCount / totalCells).coerceIn(0f, 1f)
         out[6] = (rewardCount / totalCells).coerceIn(0f, 1f)
         out[7] = (portalCount / totalCells).coerceIn(0f, 1f)
