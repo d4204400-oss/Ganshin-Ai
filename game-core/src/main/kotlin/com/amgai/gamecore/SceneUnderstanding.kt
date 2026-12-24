@@ -453,6 +453,45 @@ class SceneAnalyzer(
     private var lastHealthBarCenterY = Float.NaN
     private var healthBarStableFrames = 0
 
+    /**
+     * Builds a spatial 64-bit signature from the stable RGB scene plane.
+     * The previous implementation sampled the first half of the flattened tensor,
+     * unintentionally mixing RGB channels and edge values. This version samples
+     * luminance on a 9x8 spatial lattice and compares horizontal neighbors.
+     * Temporal motion and salience channels are deliberately excluded.
+     */
+    internal fun visualStateSignature(visualGrid: FloatArray): Long {
+        val width = config.gridW
+        val height = config.gridH
+        val plane = width * height
+        if (width <= 0 || height <= 0 || plane <= 0 || visualGrid.size < plane * 3) return 0L
+        fun luminanceAt(x: Int, y: Int): Float {
+            val index = y.coerceIn(0, height - 1) * width + x.coerceIn(0, width - 1)
+            val red = visualGrid.getOrElse(index) { 0f }.takeIf { it.isFinite() } ?: 0f
+            val green = visualGrid.getOrElse(plane + index) { 0f }.takeIf { it.isFinite() } ?: 0f
+            val blue = visualGrid.getOrElse(2 * plane + index) { 0f }.takeIf { it.isFinite() } ?: 0f
+            return 0.2126f * red + 0.7152f * green + 0.0722f * blue
+        }
+        val samples = Array(8) { row ->
+            FloatArray(9) { column ->
+                val x = if (width <= 1) 0 else (column.toLong() * (width - 1) / 8L).toInt()
+                val y = if (height <= 1) 0 else (row.toLong() * (height - 1) / 7L).toInt()
+                luminanceAt(x, y)
+            }
+        }
+        var signature = 0L
+        var bit = 0
+        for (row in 0 until 8) {
+            for (column in 0 until 8) {
+                if (samples[row][column] >= samples[row][column + 1]) {
+                    signature = signature or (1L shl bit)
+                }
+                bit++
+            }
+        }
+        return signature
+    }
+
     fun reset() {
         prevLumaGrid = null
         entityTracker.reset()
