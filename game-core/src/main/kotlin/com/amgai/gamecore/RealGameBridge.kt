@@ -67,7 +67,8 @@ internal fun hudSemanticSignal(recognizedText: List<RecognizedText>): Float {
  */
 internal fun contextualGameplayBias(
     analysis: SceneAnalysis,
-    recognizedText: List<RecognizedText>
+    recognizedText: List<RecognizedText>,
+    gameplayGuidance: GameplayGuidance = GameplayGuidance()
 ): FloatArray {
     val bias = FloatArray(ActionType.COUNT)
     val confirmedHostile = analysis.trackedEntities.any {
@@ -109,6 +110,9 @@ internal fun contextualGameplayBias(
         bias[ActionType.EXPLORE_BURST.index] += 0.10f
     }
     if (interactionPrompt) bias[ActionType.INTERACT.index] += 0.35f
+    for (index in bias.indices) {
+        bias[index] += gameplayGuidance.actionBias.getOrElse(index) { 0f }
+    }
     return bias
 }
 
@@ -322,7 +326,8 @@ class RealGameController(
         trainWhilePlaying: Boolean = true,
         waitAfterAction: () -> Unit = {},
         rng: Random = Random.Default,
-        recognizedText: List<RecognizedText> = emptyList()
+        recognizedText: List<RecognizedText> = emptyList(),
+        gameplayGuidance: GameplayGuidance = GameplayGuidance()
     ): RealGameStepResult {
         if (!frameSource.isActive()) {
             return RealGameStepResult(
@@ -411,7 +416,7 @@ class RealGameController(
         val obsBefore = preliminary.observation.copy(telemetry = telemetry)
 
         val curHidden = hiddenState ?: network.newHiddenState().also { hiddenState = it }
-        val contextualBias = contextualGameplayBias(preliminary, recognizedText)
+        val contextualBias = contextualGameplayBias(preliminary, recognizedText, gameplayGuidance)
         val combinedActionBias = FloatArray(ActionType.COUNT) { index ->
             (actionBias?.getOrNull(index) ?: 0f) + contextualBias[index]
         }
@@ -490,7 +495,9 @@ class RealGameController(
         }
 
         val measuredFrame = frameAfter ?: frameBefore
-        val afterPreliminary = if (outcomeFrameFresh) sceneAnalyzer.analyze(measuredFrame) else preliminary
+        val afterPreliminary = if (outcomeFrameFresh) {
+            sceneAnalyzer.analyze(measuredFrame).copy(recognizedText = recognizedText)
+        } else preliminary
         val visualDelta = if (outcomeFrameFresh) {
             sceneAnalyzer.measureActionEffect(preliminary.observation, afterPreliminary.observation)
         } else 0f
