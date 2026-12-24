@@ -70,6 +70,7 @@ class EvolutionCoreTest {
             assertEquals(1, counts[LearningEventType.EXPERIENCE_STORAGE])
             assertEquals(1, counts[LearningEventType.POLICY_ADAPTATION])
 
+            // Reload fresh store from disk to verify persistence
             val reloaded = ExperienceMemoryStore(tmp)
             assertEquals(listOf("game_a", "game_b"), reloaded.listKnownGames())
             assertEquals(5.0, reloaded.loadOrCreateProfile("game_a").bestReward, 1e-4)
@@ -77,6 +78,7 @@ class EvolutionCoreTest {
             tmp.deleteRecursively()
         }
     }
+
 
     @Test
     fun `policy priors retain recent feedback and profile histories stay bounded`() {
@@ -235,6 +237,7 @@ class EvolutionCoreTest {
             assertEquals(1.25, restored.single().steps[1].measuredOutcomeSum, 1e-6)
             assertEquals(5L, restored.single().steps[1].measuredOutcomeSamples)
 
+            // Exercise the full durable-store -> runtime-library recovery boundary.
             val recoveredLibrary = LearnedSkillLibrary().apply { restore(restored) }
             val recoveredProgram = recoveredLibrary.snapshot().single()
             assertEquals(program.skillId, recoveredProgram.skillId)
@@ -397,6 +400,7 @@ class EvolutionCoreTest {
             val g1 = evo1.evolveOneGeneration(net, envs, evalSeeds = listOf(1L), rng = Random(3L))
             assertEquals(1, g1.generation)
 
+            // Simulate app restart with fresh instance pointing to the same directories
             val evo2 = AutonomousEvolutionSystem(reloadedMem, ckptDir)
             assertEquals(1, evo2.currentGeneration())
             assertEquals(1, evo2.history().size)
@@ -413,17 +417,20 @@ class EvolutionCoreTest {
         val tmp = Files.createTempDirectory("amgai_integrity_").toFile()
         try {
             val mem = ExperienceMemoryStore(tmp.resolve("mem"))
+            // Zero-step & NaN episodes must be rejected
             val badZero = EpisodeRecord(1L, "neg_game", 1, 1.0, 1.0, 0.0, 0.1f, 0, 0, 0, 0, 0, 0.0, 0.0, LearningEventType.EXPERIENCE_STORAGE)
             val badNan = EpisodeRecord(2L, "neg_game", 1, Double.NaN, 1.0, 0.0, 0.1f, 0, 0, 0, 0, 10, 0.0, 0.0, LearningEventType.WEIGHT_TRAINING)
             assertTrue(!mem.recordEpisode(badZero))
             assertTrue(!mem.recordEpisode(badNan))
             assertEquals(0, mem.loadOrCreateProfile("neg_game").episodesPlayed)
 
+            // Negative real reward must remain bestReward after reload (not masked by 0.0)
             val negEp = EpisodeRecord(3L, "neg_game", 1, -2.5, -2.5, 0.0, 0.2f, 0, 0, 0, 1, 20, 0.1, 0.02, LearningEventType.WEIGHT_TRAINING)
             assertTrue(mem.recordEpisode(negEp))
             val sigs = listOf(11L, 22L, 33L)
             mem.saveDiscoveredStates("neg_game", sigs)
 
+            // Corrupted NaN control line should be ignored safely on reload
             val controlsFile = tmp.resolve("mem/games/neg_game/controls.tsv")
             controlsFile.parentFile?.mkdirs()
             controlsFile.writeText("action\tnormX\tnormY\tswipeDx\tswipeDy\tholdMs\teffectScore\ttrials\nJUMP\tNaN\t0.5\t0.0\t0.0\t90\t0.1\t2\n")
@@ -449,8 +456,7 @@ class EvolutionCoreTest {
             val envs = listOf({ OpenWorldArenaSim(maxSteps = 25) })
 
             // A zero-mutation, evaluation-only candidate must tie the baseline exactly.
-            // Since promotion requires a strict fitness improvement, this deterministically
-            // exercises rollback without relying on a stochastic "large mutation" outcome.
+            // Promotion requires strict improvement, so this deterministically exercises rollback.
             val res = evo.evolveOneGeneration(
                 activeNetwork = net,
                 envFactories = envs,
@@ -506,6 +512,7 @@ class EvolutionCoreTest {
             assertEquals(1.5, reloaded.inheritedPriorOutcome, 1e-6)
             assertEquals(0L, reloaded.localOutcomeSamples)
 
+            // Zero is a meaningful direct-evidence count for a derived hypothesis.
             val rawLine = tmp.resolve("shared/learned_programs.tsv").readLines().single()
             assertEquals("0", rawLine.split('\t')[11])
         } finally {
@@ -519,6 +526,8 @@ class EvolutionCoreTest {
         try {
             val shared = tmp.resolve("shared")
             shared.mkdirs()
+            // Historical 13-column row: no composition-lineage columns and no per-step
+            // measured-outcome suffix. The loader must retain its original defaults.
             shared.resolve("learned_programs.tsv").writeText(
                 "legacy_skill\tgame_legacy\t9\tMOVE_NORTH:0.1:9:10\t1.0\t2\t123\t\t\t0.0\t0\t3\t4\n"
             )
@@ -538,6 +547,7 @@ class EvolutionCoreTest {
         }
     }
 
+
     @Test
     fun `learned program recovery skips malformed steps and keeps valid route actions`() {
         val tmp = Files.createTempDirectory("amgai_skill_recovery_").toFile()
@@ -550,21 +560,29 @@ class EvolutionCoreTest {
                         gameId = "game_recovery",
                         triggerSignature = 77L,
                         steps = listOf(
-                            LearnedSkillStep(ActionType.MOVE_NORTH, expectedStateSignature = 77L, nextStateSignature = 78L),
-                            LearnedSkillStep(ActionType.JUMP, expectedStateSignature = 78L, nextStateSignature = 79L)
+                            LearnedSkillStep(ActionType.MOVE_NORTH),
+                            LearnedSkillStep(ActionType.JUMP)
                         ),
-                        accumulatedOutcome = 0.5
+                        accumulatedOutcome = 0.8,
+                        evidenceCount = 2L
                     )
                 )
             )
-            val path = tmp.resolve("shared/learned_programs.tsv")
-            val valid = path.readLines().single()
-            path.writeText("$valid\nmalformed\tline\n")
+            val persisted = tmp.resolve("shared/learned_programs.tsv")
+            val damaged = persisted.readText().replaceFirst(
+                "MOVE_NORTH:",
+                "UNKNOWN_ACTION:"
+            )
+            persisted.writeText(damaged)
+
             val recovered = ExperienceMemoryStore(tmp).loadLearnedSkillPrograms()
-            assertEquals(1, recovered.size)
-            assertEquals("recoverable_route", recovered.single().skillId)
+                .single { it.skillId == "recoverable_route" }
+            assertEquals(1, recovered.steps.size)
+            assertEquals(ActionType.JUMP, recovered.steps.single().action)
+            assertEquals(0.8, recovered.accumulatedOutcome, 1e-6)
         } finally {
             tmp.deleteRecursively()
         }
     }
+
 }
