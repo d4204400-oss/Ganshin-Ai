@@ -29,7 +29,6 @@ class LearnedSkillLibrary {
     private val activeSkillByGame = mutableMapOf<String, String>()
     private val activeStepByGame = mutableMapOf<String, Int>()
     private val activeTriggerByGame = mutableMapOf<String, Long>()
-    private val activeOutcomeByGame = mutableMapOf<String, Double>()
     private val completedByTrigger = mutableMapOf<TriggerKey, MutableSet<String>>()
     private val lastSignatureByGame = mutableMapOf<String, Long>()
 
@@ -40,7 +39,6 @@ class LearnedSkillLibrary {
         activeSkillByGame.clear()
         activeStepByGame.clear()
         activeTriggerByGame.clear()
-        activeOutcomeByGame.clear()
         completedByTrigger.clear()
         lastSignatureByGame.clear()
         items.forEach { programs[it.skillId] = it }
@@ -67,10 +65,8 @@ class LearnedSkillLibrary {
                 return next
             }
             val trigger = activeTriggerByGame[gameId] ?: active.triggerSignature
-            val replayOutcome = activeOutcomeByGame.remove(gameId) ?: 0.0
             programs[active.skillId] = active.copy(
                 uses = active.uses + 1,
-                accumulatedOutcome = active.accumulatedOutcome + replayOutcome,
                 updatedAtMs = System.currentTimeMillis()
             )
             completedByTrigger.getOrPut(TriggerKey(gameId, trigger)) { mutableSetOf() }.add(active.skillId)
@@ -91,14 +87,18 @@ class LearnedSkillLibrary {
         activeSkillByGame[gameId] = candidate.skillId
         activeStepByGame[gameId] = 1
         activeTriggerByGame[gameId] = candidate.triggerSignature
-        activeOutcomeByGame[gameId] = 0.0
         return candidate.steps.first()
     }
 
     @Synchronized
     fun recordReplayOutcome(gameId: String, measuredOutcome: Double) {
-        if (!measuredOutcome.isFinite() || gameId !in activeSkillByGame) return
-        activeOutcomeByGame[gameId] = (activeOutcomeByGame[gameId] ?: 0.0) + measuredOutcome
+        if (!measuredOutcome.isFinite()) return
+        val skillId = activeSkillByGame[gameId] ?: return
+        val active = programs[skillId] ?: return
+        programs[skillId] = active.copy(
+            accumulatedOutcome = active.accumulatedOutcome + measuredOutcome,
+            updatedAtMs = System.currentTimeMillis()
+        )
     }
 
     @Synchronized
