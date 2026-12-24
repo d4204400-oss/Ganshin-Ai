@@ -41,7 +41,8 @@ class LearnedSkillLibrary {
     private val recent = linkedMapOf<String, MutableList<ObservedStep>>()
     private var activeSkillId: String? = null
     private var activeStepIndex: Int = 0
-    private val completedTriggerByGame = mutableMapOf<String, Long>()
+    private val currentTriggerByGame = mutableMapOf<String, Long>()
+    private val completedSkillsByGame = mutableMapOf<String, MutableSet<String>>()
 
     @Synchronized
     fun restore(items: Collection<LearnedSkillProgram>) {
@@ -67,15 +68,24 @@ class LearnedSkillLibrary {
                 return step
             }
             programs[active.skillId] = active.copy(uses = active.uses + 1, updatedAtMs = System.currentTimeMillis())
-            completedTriggerByGame[gameId] = active.triggerSignature
+            if (currentTriggerByGame[gameId] != active.triggerSignature) {
+                currentTriggerByGame[gameId] = active.triggerSignature
+                completedSkillsByGame[gameId] = mutableSetOf()
+            }
+            completedSkillsByGame.getOrPut(gameId) { mutableSetOf() }.add(active.skillId)
         }
         activeSkillId = null
         activeStepIndex = 0
+        if (currentTriggerByGame[gameId] != stateSignature) {
+            currentTriggerByGame[gameId] = stateSignature
+            completedSkillsByGame[gameId] = mutableSetOf()
+        }
+        val completedForTrigger = completedSkillsByGame[gameId].orEmpty()
         val candidate = programs.values
             .asSequence()
             .filter {
                 it.gameId == gameId && it.triggerSignature == stateSignature &&
-                    it.steps.isNotEmpty() && completedTriggerByGame[gameId] != stateSignature
+                    it.steps.isNotEmpty() && it.skillId !in completedForTrigger
             }
             .maxByOrNull { it.accumulatedOutcome / (it.uses + 1.0) }
             ?: return null
