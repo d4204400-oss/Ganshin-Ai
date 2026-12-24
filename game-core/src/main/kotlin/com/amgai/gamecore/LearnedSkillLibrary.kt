@@ -44,7 +44,27 @@ class LearnedSkillLibrary {
         items.forEach { programs[it.skillId] = it }
     }
 
-    @Synchronized fun snapshot(): List<LearnedSkillProgram> = programs.values.toList()
+    /**
+     * Includes unfinished observations in the persisted view without closing or mutating
+     * the live sequence. A process restart can therefore recover progress without
+     * splitting a long route at every periodic checkpoint.
+     */
+    @Synchronized
+    fun snapshot(): List<LearnedSkillProgram> {
+        val persisted = programs.toMutableMap()
+        recent.forEach { (gameId, history) ->
+            if (history.isNotEmpty()) {
+                val pending = buildProgram(gameId, history)
+                val existing = persisted[pending.skillId]
+                persisted[pending.skillId] = if (existing == null) pending else existing.copy(
+                    accumulatedOutcome = existing.accumulatedOutcome + pending.accumulatedOutcome,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            }
+        }
+        return persisted.values.toList()
+    }
+
     @Synchronized fun size(): Int = programs.size
 
     @Synchronized
@@ -153,6 +173,16 @@ class LearnedSkillLibrary {
 
     private fun recordSequence(gameId: String, history: List<ObservedStep>) {
         if (history.isEmpty()) return
+        val learned = buildProgram(gameId, history)
+        val old = programs[learned.skillId]
+        programs[learned.skillId] = if (old == null) learned else old.copy(
+            steps = learned.steps,
+            accumulatedOutcome = old.accumulatedOutcome + learned.accumulatedOutcome,
+            updatedAtMs = System.currentTimeMillis()
+        )
+    }
+
+    private fun buildProgram(gameId: String, history: List<ObservedStep>): LearnedSkillProgram {
         val trigger = history.first().stateSignature
         val steps = history.map { it.step }
         val id = buildString {
@@ -167,16 +197,12 @@ class LearnedSkillLibrary {
                 "${step.action.index.toString(16)}[$controls]@${step.expectedStateSignature ?: 0L}"
             })
         }
-        val outcome = history.sumOf { it.outcome }
-        val old = programs[id]
-        programs[id] = if (old == null) {
-            LearnedSkillProgram(id, gameId, trigger, steps, outcome)
-        } else {
-            old.copy(
-                steps = steps,
-                accumulatedOutcome = old.accumulatedOutcome + outcome,
-                updatedAtMs = System.currentTimeMillis()
-            )
-        }
+        return LearnedSkillProgram(
+            skillId = id,
+            gameId = gameId,
+            triggerSignature = trigger,
+            steps = steps,
+            accumulatedOutcome = history.sumOf { it.outcome }
+        )
     }
 }
