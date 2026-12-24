@@ -798,7 +798,7 @@ object AmgaiRuntime {
                                 weightL2Delta = step.weightL2Delta,
                                 loss = step.trainLoss,
                                 reward = pendingSessionExt + pendingSessionInt,
-                                note = "online_actor_critic_batch;batch_size=${stepController.batchTrainingSizeForAudit()}"
+                                note = "online_actor_critic_batch;minimum_batch_size=16"
                             )
                         )
                     }
