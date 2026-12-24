@@ -23,6 +23,8 @@ import com.amgai.gamecore.GameEnvironment
 import com.amgai.gamecore.GameModSandbox
 import com.amgai.gamecore.GamePluginRegistry
 import com.amgai.gamecore.GameProfilePlugin
+import com.amgai.gamecore.GameplayGuidance
+import com.amgai.gamecore.ProgressionExplorationCoordinator
 import com.amgai.gamecore.HudTextTracker
 import com.amgai.gamecore.LearnedSkillLibrary
 import com.amgai.gamecore.OpenWorldArenaSim
@@ -492,6 +494,7 @@ object AmgaiRuntime {
             var lastSaveMs = System.currentTimeMillis()
             var pendingGameId = pendingSessionGameId.ifBlank { currentControlGameId }
             var episodeIdx = memoryStore.loadOrCreateProfile(pendingGameId).episodesPlayed + 1
+            val progressionCoordinators = linkedMapOf<String, ProgressionExplorationCoordinator>()
 
             while (isActive) {
                 val ocrFrameTimestamp = frameSource.latestFrameTimestampMs()
@@ -523,11 +526,26 @@ object AmgaiRuntime {
                     }
                 }
                 var activeGid = currentControlGameId
+                var stepCoordinator: ProgressionExplorationCoordinator? = null
+                var stepTextTimestampMs = 0L
+                var stepRecognizedText = emptyList<com.amgai.gamecore.RecognizedText>()
                 val tsAtStart = frameSource.latestFrameTimestampMs()
                 val stepContext = synchronized(networkLock) {
                     val stepGameId = currentControlGameId
                     val stepProfile = memoryStore.loadOrCreateProfile(stepGameId)
                     val stepController = realGameController
+                    val coordinator = progressionCoordinators.getOrPut(stepGameId) {
+                        ProgressionExplorationCoordinator().apply {
+                            restore(stepProfile.learnedStrategies, stepProfile.discoveredRoutes)
+                        }
+                    }
+                    stepCoordinator = coordinator
+                    val ocrSnapshot = latestRecognizedText.get()?.takeIf {
+                        it.second == stepGameId &&
+                            (frameSource.latestFrameTimestampMs() - it.first) in 0L..3000L
+                    }
+                    stepTextTimestampMs = ocrSnapshot?.first ?: 0L
+                    stepRecognizedText = ocrSnapshot?.third.orEmpty()
                     val measuredStep = stepController.stepOnce(
                         gameId = stepGameId,
                         selfPackageName = appContext.packageName,
@@ -535,6 +553,7 @@ object AmgaiRuntime {
                         frameSource = frameSource,
                         dispatcher = dispatcher,
                         actionBias = stepProfile.actionBias,
+                        gameplayGuidance = coordinator.guidance(),
                         trainWhilePlaying = realGameTrainEnabled,
                         waitAfterAction = {
                             // Poll up to ~400ms until a genuinely new post-action frame arrives
@@ -548,13 +567,7 @@ object AmgaiRuntime {
                             }
                         },
                         rng = Random,
-                        recognizedText = latestRecognizedText.get()
-                            ?.takeIf {
-                                it.second == stepGameId &&
-                                    (frameSource.latestFrameTimestampMs() - it.first) in 0L..3000L
-                            }
-                            ?.third
-                            .orEmpty()
+                        recognizedText = stepRecognizedText
                     )
                     Triple(stepGameId, measuredStep, stepController to controlTracker)
                 }
@@ -562,6 +575,30 @@ object AmgaiRuntime {
                 val step = stepContext.second
                 val stepController = stepContext.third.first
                 val stepTracker = stepContext.third.second
+
+                // Update progression from fresh OCR and the measured visual scene.
+                // OCR timestamps are consumed once, preventing a cached frame from
+                // falsely counting as repeated confirmation.
+                stepCoordinator?.observe(
+                    recognizedText = stepRecognizedText,
+                    textFrameTimestampMs = stepTextTimestampMs,
+                    scene = step.analysis,
+                    stateSignature = step.stateSignature
+                )
+                val newQuestMarkers = stepCoordinator?.drainNewQuestMarkers().orEmpty()
+                val newWorldMarkers = stepCoordinator?.drainNewWorldMarkers().orEmpty()
+                if (newQuestMarkers.isNotEmpty() || newWorldMarkers.isNotEmpty()) {
+                    val profile = memoryStore.loadOrCreateProfile(activeGid)
+                    newQuestMarkers.forEach { marker ->
+                        if (marker !in profile.learnedStrategies) profile.learnedStrategies.add(marker)
+                    }
+                    newWorldMarkers.forEach { marker ->
+                        if (marker !in profile.discoveredRoutes) profile.discoveredRoutes.add(marker)
+                    }
+                    while (profile.learnedStrategies.size > 64) profile.learnedStrategies.removeAt(0)
+                    while (profile.discoveredRoutes.size > 80) profile.discoveredRoutes.removeAt(0)
+                    memoryStore.saveProfile(profile)
+                }
 
                 // Attribute every measured step to the exact game/controller snapshot
                 // that produced it, even if the foreground game changed while waiting.
