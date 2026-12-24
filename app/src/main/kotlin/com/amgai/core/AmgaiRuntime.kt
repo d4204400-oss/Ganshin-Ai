@@ -582,7 +582,10 @@ object AmgaiRuntime {
                     recognizedText = stepRecognizedText,
                     textFrameTimestampMs = stepTextTimestampMs,
                     scene = step.analysis,
-                    stateSignature = step.stateSignature
+                    stateSignature = step.stateSignature,
+                    lastAction = step.action,
+                    actionDispatched = step.dispatched,
+                    outcomeMeasured = step.outcomeMeasured
                 )
                 val newQuestMarkers = stepCoordinator?.drainNewQuestMarkers().orEmpty()
                 val newWorldMarkers = stepCoordinator?.drainNewWorldMarkers().orEmpty()
