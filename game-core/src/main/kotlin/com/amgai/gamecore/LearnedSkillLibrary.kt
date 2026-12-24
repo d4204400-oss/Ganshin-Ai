@@ -912,25 +912,27 @@ class LearnedSkillLibrary {
         if (!parentScore.isFinite() || parentScore <= 0.0) return
 
         for (start in route.steps.indices) {
-            for (endExclusive in (start + 2)..route.steps.size) {
-                val fragment = route.steps.subList(start, endExclusive)
-                val trace = mutableListOf<Long>()
-                var connected = true
-                for (step in fragment) {
-                    val from = step.expectedStateSignature
-                    val to = step.nextStateSignature
-                    if (from == null || to == null ||
-                        (trace.isNotEmpty() && trace.last() != from) ||
-                        to in trace
-                    ) {
-                        connected = false
-                        break
-                    }
-                    if (trace.isEmpty()) trace += from
-                    trace += to
-                }
-                if (!connected) continue
+            val first = route.steps[start]
+            val firstFrom = first.expectedStateSignature ?: continue
+            val firstTo = first.nextStateSignature ?: continue
+            val visitedStates = mutableSetOf(firstFrom)
+            if (!visitedStates.add(firstTo)) continue
+            var expectedFrom = firstTo
 
+            // Extend each start position incrementally. Rechecking the entire prefix
+            // for every end made validation cubic in route length; each edge is now
+            // validated once per start while preserving the same contiguous fragments.
+            for (endExclusive in (start + 2)..route.steps.size) {
+                if (endExclusive > start + 2) {
+                    val edge = route.steps[endExclusive - 1]
+                    val from = edge.expectedStateSignature
+                    val to = edge.nextStateSignature
+                    if (from == null || to == null || from != expectedFrom ||
+                        !visitedStates.add(to)
+                    ) break
+                    expectedFrom = to
+                }
+                val fragment = route.steps.subList(start, endExclusive)
                 val history = fragment.map { step ->
                     ObservedStep(
                         stateSignature = step.expectedStateSignature!!,
