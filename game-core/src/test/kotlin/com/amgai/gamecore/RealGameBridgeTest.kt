@@ -519,6 +519,41 @@ class RealGameBridgeTest {
         })
     }
     @Test
+    fun `accepted gesture without Android completion is not measured or credited`() {
+        val env = OpenWorldArenaSim(maxSteps = 30)
+        var currentFrame = env.reset(16L).frame
+        var timestamp = 100L
+        val frameSource = object : RealGameFrameSource {
+            override fun isActive(): Boolean = true
+            override fun latestFrame(): FrameBuffer? = currentFrame
+            override fun latestFrameTimestampMs(): Long = timestamp
+        }
+        val dispatcher = object : RealGameActionDispatcher {
+            override fun isReady(): Boolean = true
+            override fun activePackageName(): String? = "com.miHoYo.GenshinImpact"
+            override fun dispatch(action: ActionType, binding: ControlBinding, continuousAction: FloatArray): Boolean {
+                currentFrame = env.step(action, continuousAction).frame
+                timestamp += 100L
+                return true // accepted by Android, but completion callback has not arrived
+            }
+            override fun isLastDispatchCompleted(): Boolean = false
+        }
+        val tracker = ControlEffectTracker(GenshinImpactPlugin().defaultControls)
+        val controller = RealGameController(controlTracker = tracker, batchTrainSize = 2)
+        val network = AmgaiNetwork(seed = 17L)
+        controller.resetSession(network)
+        val result = controller.stepOnce(
+            "genshin_impact", "com.amgai.core", network, frameSource, dispatcher,
+            waitAfterAction = {}
+        )
+        assertTrue(result.dispatched)
+        assertFalse(result.outcomeMeasured)
+        assertEquals(0, controller.pendingTransitionsCount())
+        assertTrue(result.skippedReason!!.contains("لم يؤكد Android"))
+        assertTrue(tracker.allBindings().values.all { it.trials == 0 })
+    }
+
+    @Test
     fun `fresh ambient frames are not credited as outcomes when no gesture was dispatched`() {
         assertFalse(hasMeasuredActionOutcome(dispatched = false, frameAdvanced = false))
         assertFalse(hasMeasuredActionOutcome(dispatched = false, frameAdvanced = true))
