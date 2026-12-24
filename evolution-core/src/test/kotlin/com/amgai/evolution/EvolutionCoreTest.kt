@@ -51,6 +51,49 @@ class EvolutionCoreTest {
         }
     }
 
+
+    @Test
+    fun `real gameplay curiosity adapts action priors without fixed task scoring`() {
+        val tmp = Files.createTempDirectory("amgai_live_evo_").toFile()
+        try {
+            val store = ExperienceMemoryStore(tmp.resolve("mem"))
+            val evolution = AutonomousEvolutionSystem(store, tmp.resolve("ckpts"))
+
+            repeat(7) {
+                assertEquals(
+                    0f,
+                    evolution.observeRealGameplay(
+                        "game_live", ActionType.MOVE_NORTH, 0.2f, 1f, true
+                    ),
+                    1e-6f
+                )
+            }
+            assertEquals(0f, store.loadOrCreateProfile("game_live").actionBias[ActionType.MOVE_NORTH.index], 1e-6f)
+
+            val positiveDelta = evolution.observeRealGameplay(
+                "game_live", ActionType.MOVE_NORTH, 0.2f, 1f, true
+            )
+            assertTrue(positiveDelta > 0f)
+            assertEquals(
+                positiveDelta,
+                ExperienceMemoryStore(tmp.resolve("mem"))
+                    .loadOrCreateProfile("game_live").actionBias[ActionType.MOVE_NORTH.index],
+                1e-6f
+            )
+
+            repeat(8) {
+                evolution.observeRealGameplay(
+                    "game_live", ActionType.MOVE_SOUTH, -1f, 0f, false
+                )
+            }
+            assertTrue(
+                store.loadOrCreateProfile("game_live").actionBias[ActionType.MOVE_SOUTH.index] < 0f
+            )
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
     @Test
     fun `persists learned skill programs across memory store reload`() {
         val tmp = Files.createTempDirectory("amgai_skills_").toFile()
