@@ -292,4 +292,34 @@ class ExperienceMemoryStoreTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `partially corrupt profile restores the previous complete profile snapshot`() {
+        val root = Files.createTempDirectory("amgai-profile-backup").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val profile = store.loadOrCreateProfile("genshin_impact")
+            profile.learnedStrategies.add("stable_strategy")
+            profile.discoveredRoutes.add("stable_route")
+            store.saveProfile(profile)
+
+            profile.learnedStrategies.add("new_strategy")
+            profile.discoveredRoutes.add("new_route")
+            store.saveProfile(profile)
+
+            val primary = root.resolve("games/genshin_impact/profile.properties")
+            primary.writeText("gameId=genshin_impact\nepisodesPlayed=broken\n")
+
+            val restored = ExperienceMemoryStore(root).loadOrCreateProfile("genshin_impact")
+            assertEquals(listOf("stable_strategy"), restored.learnedStrategies)
+            assertEquals(listOf("stable_route"), restored.discoveredRoutes)
+            assertEquals("stable_strategy", primary.readLines()
+                .first { it.startsWith("strategies=") }.substringAfter('='))
+
+            val reloaded = ExperienceMemoryStore(root).loadOrCreateProfile("genshin_impact")
+            assertEquals(listOf("stable_strategy"), reloaded.learnedStrategies)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
