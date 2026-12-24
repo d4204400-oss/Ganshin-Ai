@@ -13,6 +13,49 @@ import kotlin.random.Random
 class RealGameBridgeTest {
 
     @Test
+    fun `context discourages combat without a confirmed target and favors interaction cues softly`() {
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val scene = SceneAnalyzer().analyze(frame)
+        val prompt = RecognizedText(
+            "Talk",
+            NormalizedBox(0.55f, 0.50f, 0.20f, 0.05f, "recognized_text", 0.95f),
+            0.95f
+        )
+
+        val bias = contextualGameplayBias(scene, listOf(prompt))
+        assertTrue(bias[ActionType.ATTACK_NORMAL.index] < 0f)
+        assertTrue(bias[ActionType.ATTACK_SKILL.index] < 0f)
+        assertTrue(bias[ActionType.INTERACT.index] > 0f)
+        assertTrue(bias[ActionType.EXPLORE_BURST.index] > 0f)
+    }
+
+    @Test
+    fun `repeated hostile hypothesis and quest text influence policy without masking actions`() {
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val scene = SceneAnalyzer().analyze(frame).copy(
+            trackedEntities = listOf(
+                EntityTrack(
+                    id = 7L,
+                    box = NormalizedBox(0.62f, 0.42f, 0.12f, 0.16f, "enemy_or_hazard", 0.72f),
+                    ageFrames = 3,
+                    missedFrames = 0
+                )
+            )
+        )
+        val quest = RecognizedText(
+            "Quest: Go to the statue",
+            NormalizedBox(0.05f, 0.10f, 0.40f, 0.05f, "recognized_text", 0.92f),
+            0.92f
+        )
+
+        val bias = contextualGameplayBias(scene, listOf(quest))
+        assertTrue(bias[ActionType.ATTACK_NORMAL.index] > 0f)
+        assertTrue(bias[ActionType.MOVE_NORTH.index] > 0f)
+        // The contextual layer emits preferences only; no action is removed from the policy.
+        assertEquals(ActionType.COUNT, bias.size)
+    }
+
+    @Test
     fun `closed loop reads frames dispatches gestures updates weights and pauses on self package`() {
         val env = OpenWorldArenaSim(maxSteps = 80)
         val start = env.reset(31L)
