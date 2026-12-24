@@ -554,7 +554,16 @@ class ProgressionExplorationCoordinator(
             questMarkers.remove(questMarkers.firstOrNull() ?: break)
         }
         while (landmarkMarkers.size > maxRememberedSignatures * 2) {
-            landmarkMarkers.remove(landmarkMarkers.firstOrNull() ?: break)
+            val oldest = landmarkMarkers.firstOrNull() ?: break
+            landmarkMarkers.remove(oldest)
+            discoveredResourceMarkers.remove(oldest)
+            likelyCollectedResourceMarkers.remove(oldest)
+        }
+        while (discoveredResourceMarkers.size > maxRememberedSignatures * 2) {
+            discoveredResourceMarkers.remove(discoveredResourceMarkers.firstOrNull() ?: break)
+        }
+        while (likelyCollectedResourceMarkers.size > maxRememberedSignatures * 2) {
+            likelyCollectedResourceMarkers.remove(likelyCollectedResourceMarkers.firstOrNull() ?: break)
         }
     }
 
