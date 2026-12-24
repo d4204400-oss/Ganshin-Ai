@@ -413,10 +413,17 @@ class RealGameController(
         val isNovel = outcomeFrameFresh && visualDelta > 0.020f && visitedSignatures.add(sig)
         val noveltyScore = if (isNovel) 1.0f else 0.0f
 
-        val hpNow = afterPreliminary.estimatedHealthBarRatio
+        // Only let a candidate HUD bar influence reward when its visual confidence is
+        // sufficient; ambiguous colored scenery must not be learned as player health.
+        val measuredHp = afterPreliminary.estimatedHealthBarRatio
+        val hpNow = if (afterPreliminary.healthBarConfidence >= 0.45f) {
+            measuredHp
+        } else {
+            prevHealthRatio ?: measuredHp
+        }
         val hpPrev = prevHealthRatio ?: hpNow
-        prevHealthRatio = hpNow
-        val hpDelta = hpNow - hpPrev
+        if (afterPreliminary.healthBarConfidence >= 0.45f) prevHealthRatio = hpNow
+        val hpDelta = if (afterPreliminary.healthBarConfidence >= 0.45f) hpNow - hpPrev else 0f
 
         // Honest, strictly visual progress reward (never rewards merely dispatching a touch)
         var extReward = 0f
