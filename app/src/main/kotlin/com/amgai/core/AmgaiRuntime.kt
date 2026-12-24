@@ -23,7 +23,6 @@ import com.amgai.gamecore.GameEnvironment
 import com.amgai.gamecore.GameModSandbox
 import com.amgai.gamecore.GamePluginRegistry
 import com.amgai.gamecore.GameProfilePlugin
-import com.amgai.gamecore.GameplayGuidance
 import com.amgai.gamecore.ProgressionExplorationCoordinator
 import com.amgai.gamecore.HudTextTracker
 import com.amgai.gamecore.LearnedSkillLibrary
