@@ -288,7 +288,7 @@ object AmgaiRuntime {
 
     private fun persistLearnedSkillPrograms() {
         synchronized(learnedSkillPersistenceLock) {
-            persistLearnedSkillPrograms()
+            memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
         }
     }
 
