@@ -49,6 +49,22 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun rankLockedRegionBecomesPrerequisiteInsteadOfRepeatedInteraction() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val line = RecognizedText(
+            "Adventure Rank 20 required to unlock this region",
+            NormalizedBox(0.10f, 0.20f, 0.70f, 0.06f, "recognized_text", 0.95f),
+            0.95f
+        )
+        coordinator.observe(listOf(line), 1_000L, null, null)
+        val guidance = coordinator.observe(listOf(line), 2_200L, null, null)
+
+        assertEquals(QuestObjectiveKind.PREREQUISITE, guidance.activeObjective)
+        assertTrue(guidance.actionBias[ActionType.EXPLORE_BURST.index] > 0f)
+        assertEquals(0f, guidance.actionBias[ActionType.INTERACT.index], 1e-6f)
+    }
+
+    @Test
     fun confirmedQuestObjectiveCanResumeFromPersistentMarkers() {
         val first = ProgressionExplorationCoordinator()
         val line = RecognizedText(
