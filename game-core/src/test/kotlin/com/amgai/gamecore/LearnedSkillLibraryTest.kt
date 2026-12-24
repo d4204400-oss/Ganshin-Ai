@@ -1536,4 +1536,33 @@ class LearnedSkillLibraryTest {
         assertEquals(1.75, completed.accumulatedOutcome, 1e-9)
     }
 
+
+    @Test
+    fun `unfinished route snapshot restores each action outcome without recounting`() {
+        val original = LearnedSkillLibrary()
+        original.observe(
+            "game_pending_rewards", 10L, ActionType.MOVE_EAST,
+            floatArrayOf(0.2f), 0.4, true, nextStateSignature = 11L
+        )
+        original.observe(
+            "game_pending_rewards", 11L, ActionType.JUMP,
+            floatArrayOf(0.3f), 0.8, true, nextStateSignature = 12L
+        )
+
+        val checkpoint = original.snapshot()
+        assertTrue(checkpoint.any { it.skillId.startsWith("__pending_route__") })
+        val restored = LearnedSkillLibrary().apply { restore(checkpoint) }
+        restored.flushPending("game_pending_rewards")
+
+        val recovered = restored.snapshot().single {
+            !it.skillId.startsWith("__pending_route__") &&
+                !it.skillId.startsWith("__active_replay__")
+        }
+        assertEquals(1.2, recovered.accumulatedOutcome, 1e-6)
+        assertEquals(0.4, recovered.steps[0].measuredOutcomeSum, 1e-6)
+        assertEquals(1L, recovered.steps[0].measuredOutcomeSamples)
+        assertEquals(0.8, recovered.steps[1].measuredOutcomeSum, 1e-6)
+        assertEquals(1L, recovered.steps[1].measuredOutcomeSamples)
+    }
+
 }
