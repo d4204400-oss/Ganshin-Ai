@@ -753,6 +753,45 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun resourceDisappearanceDuringMultiObjectOcclusionIsNotCreditedAsCollection() {
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val resource = EntityTrack(
+            id = 713L,
+            box = NormalizedBox(0.44f, 0.44f, 0.12f, 0.12f, "resource_candidate", 0.78f),
+            ageFrames = 3,
+            missedFrames = 0
+        )
+        val coordinator = ProgressionExplorationCoordinator()
+        coordinator.observe(
+            emptyList(), 0L,
+            SceneAnalyzer().analyze(frame).copy(trackedEntities = listOf(resource)),
+            994L
+        )
+        coordinator.drainNewWorldMarkers()
+        coordinator.observe(
+            emptyList(), 0L,
+            SceneAnalyzer().analyze(frame).copy(
+                temporalEvents = listOf(
+                    SceneTemporalEvent(713L, "resource_candidate", "disappeared", resource.box, 0.78f),
+                    SceneTemporalEvent(
+                        714L, "salient_object", "disappeared",
+                        NormalizedBox(0.18f, 0.30f, 0.10f, 0.10f, "salient_object", 0.80f),
+                        0.80f
+                    )
+                )
+            ),
+            994L,
+            lastAction = ActionType.INTERACT,
+            actionDispatched = true,
+            outcomeMeasured = true
+        )
+
+        assertTrue(coordinator.drainNewWorldMarkers().none {
+            it.contains(":resource:likely_collected:")
+        })
+    }
+
+    @Test
     fun resourceDisappearanceWithoutMeasuredInteractionIsNotMarkedCollected() {
         val frame = FrameBuffer(24, 16, IntArray(24 * 16))
         val resource = EntityTrack(
