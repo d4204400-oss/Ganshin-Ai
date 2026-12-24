@@ -264,7 +264,12 @@ class LearnedSkillLibrary {
             .map { it.skillId }
 
         return sources.mapNotNull { sourceId ->
-            val before = programs.keys.toSet()
+            val sourceKey = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(sourceId.toByteArray(Charsets.UTF_8))
+                .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+            val targetId = "transfer_" + targetGameId + "_" +
+                sourceKey + "_" + targetTrigger.toULong().toString(16)
+            val existedBefore = programs.containsKey(targetId)
             val adapted = transferSkillToGame(
                 sourceSkillId = sourceId,
                 targetGameId = targetGameId,
@@ -275,7 +280,7 @@ class LearnedSkillLibrary {
                 calibrateTransferredSkill(adapted.skillId, targetObservedSteps)
             ) {
                 programs[adapted.skillId]
-            } else if (adapted.skillId !in before) {
+            } else if (!existedBefore) {
                 adapted
             } else null
         }
