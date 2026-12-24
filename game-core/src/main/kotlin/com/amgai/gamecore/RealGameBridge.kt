@@ -420,7 +420,7 @@ class RealGameController(
         val intrinsic = if (outcomeFrameFresh) {
             network.computeIntrinsicReward(
                 latent = policy.latent,
-                actionIndex = policy.actionIndex,
+                actionIndex = effectiveAction.index,
                 nextObs = obsAfter,
                 curiosityScale = curiosityScale
             )
