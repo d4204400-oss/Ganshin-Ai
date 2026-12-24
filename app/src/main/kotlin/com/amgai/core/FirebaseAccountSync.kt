@@ -225,6 +225,9 @@ class FirebaseAccountSync(private val context: Context) {
         private const val MAX_CLOUD_CHUNKS = 20
         private const val MAX_CLOUD_SNAPSHOT_BYTES = CHUNK_BYTES * MAX_CLOUD_CHUNKS.toLong()
         private const val SNAPSHOT_SCHEMA_VERSION = 2
+        private const val MAX_RESTORE_ENTRIES = 20_000
+        private const val MAX_RESTORE_FILE_BYTES = 32L * 1024L * 1024L
+        private const val MAX_RESTORE_TOTAL_BYTES = 128L * 1024L * 1024L
 
         private fun chunkDocumentId(versionId: String, index: Int) =
             "${versionId}_${index.toString().padStart(3, '0')}"
@@ -235,24 +238,59 @@ class FirebaseAccountSync(private val context: Context) {
             if (!pending.isFile || pending.length() <= 0L) return false
             val stage = File(context.cacheDir, "amgai-cloud-restore-stage")
             stage.deleteRecursively()
-            stage.mkdirs()
+            check(stage.mkdirs() || stage.isDirectory) { "تعذر إنشاء مساحة استعادة مؤقتة." }
+
+            val allowedRoots = setOf("experience_memory", "checkpoints")
+            val seenEntries = HashSet<String>()
+            var totalExpandedBytes = 0L
+            var entryCount = 0
+
             try {
                 ZipInputStream(FileInputStream(pending)).use { input ->
                     val buffer = ByteArray(16 * 1024)
                     while (true) {
                         val entry = input.nextEntry ?: break
-                        val output = File(stage, entry.name)
+                        entryCount++
+                        check(entryCount <= MAX_RESTORE_ENTRIES) {
+                            "تحتوي النسخة على عدد ملفات يتجاوز الحد الآمن."
+                        }
+                        val entryName = entry.name
+                        check(entryName.isNotBlank() && !entryName.startsWith("/") &&
+                            !entryName.startsWith("\\") && !entryName.contains('\\')) {
+                            "مسار غير صالح داخل النسخة الاحتياطية."
+                        }
+                        val segments = entryName.split('/')
+                        check(segments.none { it.isBlank() || it == "." || it == ".." }) {
+                            "مسار غير صالح داخل النسخة الاحتياطية."
+                        }
+                        check(segments.firstOrNull() in allowedRoots) {
+                            "تحتوي النسخة على مسار خارج مجلدات AMGAI المسموح بها."
+                        }
+                        check(seenEntries.add(entryName)) { "تحتوي النسخة على مسارات مكررة." }
+
+                        val output = File(stage, entryName)
                         val canonicalStage = stage.canonicalFile
                         val canonicalOutput = output.canonicalFile
                         check(canonicalOutput.path.startsWith(canonicalStage.path + File.separator)) {
                             "مسار غير صالح داخل النسخة الاحتياطية."
                         }
-                        if (entry.isDirectory) output.mkdirs() else {
-                            output.parentFile?.mkdirs()
+                        if (entry.isDirectory) {
+                            check(output.mkdirs() || output.isDirectory) { "تعذر إنشاء مجلد في النسخة." }
+                        } else {
+                            output.parentFile?.let { parent ->
+                                check(parent.mkdirs() || parent.isDirectory) { "تعذر إنشاء مجلد الاستعادة." }
+                            }
+                            var entryBytes = 0L
                             FileOutputStream(output).use { stream ->
                                 while (true) {
                                     val count = input.read(buffer)
                                     if (count < 0) break
+                                    entryBytes += count
+                                    totalExpandedBytes += count
+                                    check(entryBytes <= MAX_RESTORE_FILE_BYTES &&
+                                        totalExpandedBytes <= MAX_RESTORE_TOTAL_BYTES) {
+                                        "حجم النسخة بعد فك الضغط يتجاوز الحد الآمن."
+                                    }
                                     stream.write(buffer, 0, count)
                                 }
                             }
@@ -261,19 +299,41 @@ class FirebaseAccountSync(private val context: Context) {
                     }
                 }
 
-                listOf("experience_memory", "checkpoints").forEach { name ->
-                    val staged = File(stage, name)
-                    if (staged.exists()) {
+                check(entryCount > 0) { "النسخة الاحتياطية فارغة أو غير صالحة." }
+
+                // Install both data roots as one recoverable transaction.
+                val backups = linkedMapOf<String, File>()
+                val installed = mutableListOf<String>()
+                try {
+                    for (name in listOf("experience_memory", "checkpoints")) {
+                        val staged = File(stage, name)
+                        if (!staged.exists()) continue
                         val target = File(context.filesDir, name)
-                        val previous = File(context.filesDir, "${name}.pre-cloud-restore")
+                        val previous = File(context.filesDir, "$name.pre-cloud-restore")
                         previous.deleteRecursively()
-                        if (target.exists() && !target.renameTo(previous)) error("تعذر حفظ نسخة محلية احتياطية من $name.")
-                        if (!staged.renameTo(target)) {
-                            previous.renameTo(target)
-                            error("تعذر تثبيت بيانات $name المستعادة.")
+                        if (target.exists()) {
+                            check(target.renameTo(previous)) {
+                                "تعذر حفظ نسخة محلية احتياطية من $name."
+                            }
+                            backups[name] = previous
                         }
+                        check(staged.renameTo(target)) {
+                            "تعذر تثبيت بيانات $name المستعادة."
+                        }
+                        installed.add(name)
                     }
+                    backups.values.forEach { it.deleteRecursively() }
+                } catch (installError: Throwable) {
+                    installed.asReversed().forEach { name ->
+                        File(context.filesDir, name).deleteRecursively()
+                    }
+                    backups.entries.toList().asReversed().forEach { (name, previous) ->
+                        val target = File(context.filesDir, name)
+                        if (previous.exists()) previous.renameTo(target)
+                    }
+                    throw installError
                 }
+
                 pending.delete()
                 stage.deleteRecursively()
                 return true
