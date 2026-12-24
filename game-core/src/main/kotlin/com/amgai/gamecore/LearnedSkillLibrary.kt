@@ -566,6 +566,99 @@ class LearnedSkillLibrary {
         // Preserve useful continuations as independently replayable skills. This lets
         // later visits start from an intermediate state without replaying the old prefix.
         extractReusableSuffixes(gameId, learned)
+        deriveMeasuredStepAlternatives(gameId, learned)
+    }
+
+    /**
+     * Creates a local route alternative when a step has repeatedly measured
+     * negative outcomes and another directly observed step connects the exact
+     * same visual entry and exit states with a better measured result.
+     *
+     * The source route is never modified. Derived routes start without direct
+     * replay evidence and are eligible only in this game until replayed locally.
+     */
+    private fun deriveMeasuredStepAlternatives(
+        gameId: String,
+        route: LearnedSkillProgram
+    ) {
+        if (route.gameId != gameId || route.steps.isEmpty()) return
+        val observedAlternatives = programs.values
+            .filter { candidate ->
+                candidate.gameId == gameId &&
+                    candidate.skillId != route.skillId &&
+                    candidate.sourceSkillId == null &&
+                    !candidate.derivedFromComposition
+            }
+            .flatMap { candidate -> candidate.steps }
+            .filter { step ->
+                step.expectedStateSignature != null &&
+                    step.nextStateSignature != null &&
+                    step.measuredOutcomeSamples >= 2L &&
+                    step.measuredOutcomeSum.isFinite() &&
+                    step.measuredOutcomeSum / step.measuredOutcomeSamples.toDouble() > 0.0
+            }
+
+        route.steps.forEachIndexed { index, weakStep ->
+            if (weakStep.measuredOutcomeSamples < 2L ||
+                !weakStep.measuredOutcomeSum.isFinite() ||
+                weakStep.expectedStateSignature == null ||
+                weakStep.nextStateSignature == null
+            ) return@forEachIndexed
+            val weakMean = weakStep.measuredOutcomeSum / weakStep.measuredOutcomeSamples.toDouble()
+            if (weakMean >= 0.0) return@forEachIndexed
+
+            observedAlternatives
+                .asSequence()
+                .filter { alternative ->
+                    alternative.action != weakStep.action &&
+                        alternative.expectedStateSignature == weakStep.expectedStateSignature &&
+                        alternative.nextStateSignature == weakStep.nextStateSignature &&
+                        alternative.measuredOutcomeSum / alternative.measuredOutcomeSamples.toDouble() > weakMean
+                }
+                .sortedByDescending {
+                    it.measuredOutcomeSum / it.measuredOutcomeSamples.toDouble()
+                }
+                .forEach { alternative ->
+                    val replaced = route.steps.toMutableList()
+                    replaced[index] = alternative.copy(
+                        // Keep the alternative's own measured evidence for ranking,
+                        // while preserving the exact state-bound transition.
+                        expectedStateSignature = weakStep.expectedStateSignature,
+                        nextStateSignature = weakStep.nextStateSignature
+                    )
+                    var connected = true
+                    for (stepIndex in replaced.indices) {
+                        val step = replaced[stepIndex]
+                        if (step.expectedStateSignature == null || step.nextStateSignature == null ||
+                            (stepIndex > 0 && replaced[stepIndex - 1].nextStateSignature != step.expectedStateSignature)
+                        ) {
+                            connected = false
+                            break
+                        }
+                    }
+                    if (!connected) return@forEach
+
+                    val history = replaced.map { step ->
+                        ObservedStep(step.expectedStateSignature!!, step, 0.0)
+                    }
+                    val generated = buildProgram(gameId, history)
+                    val alternativeId = "repair_" + generated.skillId
+                    if (alternativeId == route.skillId || programs.containsKey(alternativeId)) {
+                        return@forEach
+                    }
+                    val alternativeMean = alternative.measuredOutcomeSum /
+                        alternative.measuredOutcomeSamples.toDouble()
+                    programs[alternativeId] = generated.copy(
+                        skillId = alternativeId,
+                        accumulatedOutcome = 0.0,
+                        evidenceCount = 0L,
+                        inheritedPriorOutcome = alternativeMean,
+                        localOutcomeSamples = 0L,
+                        derivedFromComposition = true,
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                }
+        }
     }
 
     /**

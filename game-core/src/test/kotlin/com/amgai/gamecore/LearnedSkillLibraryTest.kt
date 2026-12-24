@@ -1316,4 +1316,67 @@ class LearnedSkillLibraryTest {
         )
     }
 
+    @Test
+    fun `repeatedly weak step gains a state-matched alternative without changing source route`() {
+        val library = LearnedSkillLibrary()
+        val weak = LearnedSkillStep(
+            ActionType.MOVE_NORTH,
+            expectedStateSignature = 10L,
+            nextStateSignature = 11L,
+            measuredOutcomeSum = -2.0,
+            measuredOutcomeSamples = 2L
+        )
+        val measuredAlternative = LearnedSkillStep(
+            ActionType.MOVE_EAST,
+            expectedStateSignature = 10L,
+            nextStateSignature = 11L,
+            measuredOutcomeSum = 3.0,
+            measuredOutcomeSamples = 2L
+        )
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "weak_route",
+                gameId = "game_repair",
+                triggerSignature = 10L,
+                steps = listOf(weak, LearnedSkillStep(
+                    ActionType.JUMP,
+                    expectedStateSignature = 11L,
+                    nextStateSignature = 12L
+                )),
+                accumulatedOutcome = 1.0,
+                evidenceCount = 2L
+            ),
+            LearnedSkillProgram(
+                skillId = "observed_alternative",
+                gameId = "game_repair",
+                triggerSignature = 10L,
+                steps = listOf(measuredAlternative),
+                accumulatedOutcome = 1.0,
+                evidenceCount = 2L
+            )
+        ))
+
+        // A fresh observation closes a route and triggers local alternative derivation.
+        library.observe(
+            "game_repair", 20L, ActionType.INTERACT,
+            floatArrayOf(0.1f), 0.2, false, nextStateSignature = 21L
+        )
+        library.flushPending("game_repair")
+
+        val repaired = library.snapshot().firstOrNull {
+            it.skillId.startsWith("repair_") &&
+                it.steps.size == 2 &&
+                it.steps.first().action == ActionType.MOVE_EAST
+        }
+        assertNotNull(repaired)
+        assertEquals(0L, repaired!!.evidenceCount)
+        assertTrue(repaired.derivedFromComposition)
+        assertEquals(10L, repaired.steps.first().expectedStateSignature)
+        assertEquals(11L, repaired.steps.first().nextStateSignature)
+
+        val unchanged = library.snapshot().first { it.skillId == "weak_route" }
+        assertEquals(ActionType.MOVE_NORTH, unchanged.steps.first().action)
+        assertEquals(-2.0, unchanged.steps.first().measuredOutcomeSum, 1e-6)
+    }
+
 }
