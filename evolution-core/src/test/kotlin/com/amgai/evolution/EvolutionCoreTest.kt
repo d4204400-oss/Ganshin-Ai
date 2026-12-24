@@ -182,6 +182,56 @@ class EvolutionCoreTest {
     }
 
     @Test
+    fun `active replay cursor survives durable skill and session journal reload`() {
+        val tmp = Files.createTempDirectory("amgai_replay_recovery_").toFile()
+        try {
+            val library = LearnedSkillLibrary()
+            library.restore(listOf(
+                LearnedSkillProgram(
+                    skillId = "recovery_route",
+                    gameId = "game_recovery",
+                    triggerSignature = 10L,
+                    steps = listOf(
+                        LearnedSkillStep(ActionType.MOVE_EAST, expectedStateSignature = 10L, nextStateSignature = 11L),
+                        LearnedSkillStep(ActionType.JUMP, expectedStateSignature = 11L, nextStateSignature = 12L)
+                    ),
+                    accumulatedOutcome = 0.5
+                )
+            ))
+            assertEquals(ActionType.MOVE_EAST, library.nextStep("game_recovery", 10L)?.action)
+            library.recordReplayOutcome("game_recovery", 0.25, nextStateSignature = 11L)
+
+            val store = ExperienceMemoryStore(tmp)
+            store.saveLearnedSkillPrograms(library.snapshot())
+            val session = ActiveGameSessionSnapshot(
+                gameId = "game_recovery",
+                pendingExtrinsicReward = 0.4,
+                pendingIntrinsicReward = 0.1,
+                pendingSteps = 1,
+                pendingStuckEvents = 0,
+                sessionId = "recovery-session-1"
+            )
+            store.saveActiveSession(session)
+
+            val reloaded = ExperienceMemoryStore(tmp)
+            val recoveredSession = reloaded.loadActiveSession()
+            assertEquals("game_recovery", recoveredSession?.gameId)
+            assertEquals("recovery-session-1", recoveredSession?.sessionId)
+            assertEquals(1, recoveredSession?.pendingSteps)
+            val recoveredLibrary = LearnedSkillLibrary().apply {
+                restore(reloaded.loadLearnedSkillPrograms())
+            }
+            assertEquals(ActionType.JUMP, recoveredLibrary.nextStep("game_recovery", 11L)?.action)
+            recoveredLibrary.recordReplayOutcome("game_recovery", 0.3, nextStateSignature = 12L)
+            val completed = recoveredLibrary.snapshot().single { it.skillId == "recovery_route" }
+            assertEquals(1.0, completed.accumulatedOutcome, 1e-6)
+            assertEquals(1L, completed.uses)
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `learned skill persistence reads legacy seven column records`() {
         val tmp = Files.createTempDirectory("amgai_legacy_skill_").toFile()
         try {
