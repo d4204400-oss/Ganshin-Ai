@@ -120,14 +120,14 @@ data class AmgaiConfig(
         require(gridH >= 3 && gridW >= 3) {
             "Visual grid dimensions must be at least 3x3 for convolution and pooling."
         }
-        require(gridChannels > 0 && convOutChannels > 0) {
-            "Visual channel counts must be positive."
+        require(gridChannels == 6 && convOutChannels > 0) {
+            "The current scene encoder requires exactly six visual channels."
         }
-        require(telemetryDim > 0 && latentDim > 0 && hiddenDim > 0) {
-            "Telemetry, latent, and hidden dimensions must be positive."
+        require(telemetryDim == 16 && latentDim > 0 && hiddenDim > 0) {
+            "The current scene telemetry encoder requires 16 features."
         }
-        require(actionCount in 1..ActionType.COUNT && continuousActionDim >= 0) {
-            "Discrete action count must match the available action vocabulary."
+        require(actionCount in 1..ActionType.COUNT && continuousActionDim >= 4) {
+            "The current game controller requires supported discrete actions and four continuous controls."
         }
         require(version.isNotBlank()) { "Model version must not be blank." }
     }
