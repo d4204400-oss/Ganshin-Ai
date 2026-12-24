@@ -266,6 +266,8 @@ object AmgaiRuntime {
             val nextTracker = ControlEffectTracker(defaults)
             memoryStore.saveControlBindings(gid, nextTracker.allBindings())
             val previousDiscovered = previousController.exportDiscoveredSignatures()
+            // Resetting button calibration must not roll back the game's exploration memory.
+            memoryStore.saveDiscoveredStates(gid, previousDiscovered)
             val nextController = createRealGameController(nextTracker)
             nextController.restoreDiscoveredSignatures(previousDiscovered)
             controlTracker = nextTracker

@@ -232,6 +232,21 @@ class EvolutionCoreTest {
     }
 
     @Test
+    fun `discovered visual states survive experience memory reload`() {
+        val tmp = Files.createTempDirectory("amgai_discovered_states_").toFile()
+        try {
+            val store = ExperienceMemoryStore(tmp)
+            val expected = listOf(11L, 22L, 33L, 22L)
+            store.saveDiscoveredStates("game_exploration", expected)
+
+            val restored = ExperienceMemoryStore(tmp).loadDiscoveredStates("game_exploration")
+            assertEquals(listOf(11L, 22L, 33L), restored)
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `learned skill persistence reads legacy seven column records`() {
         val tmp = Files.createTempDirectory("amgai_legacy_skill_").toFile()
         try {
