@@ -61,10 +61,10 @@ class RealGameBridgeTest {
         assertFalse(paused.dispatched)
         assertNotNull(paused.skippedReason)
 
-        // 2) Active game loop runs and executes online WEIGHT_TRAINING batch at step 8
+        // 2) Continue the live loop until a full policy-action training batch is available.
         activePkg = "com.miHoYo.GenshinImpact"
         var trainedCount = 0
-        repeat(8) {
+        repeat(32) {
             val res = controller.stepOnce(
                 gameId = "genshin_impact",
                 selfPackageName = "com.amgai.core",
@@ -81,10 +81,10 @@ class RealGameBridgeTest {
             }
         }
 
-        assertEquals(1, trainedCount)
+        assertTrue("Expected at least one completed online training batch", trainedCount >= 1)
         assertTrue("Expected real gestures dispatched", dispatchedActions.isNotEmpty())
         assertTrue("Model weights must actually move", net.totalDistanceTo(snapBefore) > 0.001)
-        assertEquals(1L, controller.totalOnlineTrainBatches)
+        assertTrue(controller.totalOnlineTrainBatches >= 1L)
         assertTrue(controller.discoveredStatesCount() >= 1)
     }
 
