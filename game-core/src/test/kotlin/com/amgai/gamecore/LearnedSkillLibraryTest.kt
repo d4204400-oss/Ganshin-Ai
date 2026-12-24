@@ -1661,4 +1661,42 @@ class LearnedSkillLibraryTest {
         assertEquals("BB", second.sourceSkillId)
     }
 
+    @Test
+    fun `recovery direction evidence survives snapshot restore and ranks measured progress`() {
+        val original = LearnedSkillLibrary()
+        original.recordRecoveryOutcome("genshin_impact", 9876L, ActionType.MOVE_WEST, 0.05)
+        original.recordRecoveryOutcome("genshin_impact", 9876L, ActionType.MOVE_EAST, 0.80)
+        original.recordRecoveryOutcome("genshin_impact", 9876L, ActionType.MOVE_NORTH, -0.10)
+
+        val restored = LearnedSkillLibrary().apply { restore(original.snapshot()) }
+        assertEquals(ActionType.MOVE_EAST,
+            restored.chooseRecoveryDirection("genshin_impact", 9876L, 2))
+        assertEquals(ActionType.MOVE_NORTH,
+            restored.chooseRecoveryDirection("another_game", 9876L, 2))
+    }
+
+    @Test
+    fun `recovery evidence snapshots coexist with legacy skill program snapshots`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "legacy_route",
+                gameId = "genshin_impact",
+                triggerSignature = 12L,
+                steps = listOf(LearnedSkillStep(ActionType.MOVE_NORTH,
+                    expectedStateSignature = 12L, nextStateSignature = 13L)),
+                accumulatedOutcome = 1.0
+            )
+        ))
+        library.recordRecoveryOutcome("genshin_impact", 44L, ActionType.MOVE_WEST, 0.25)
+
+        val snapshot = library.snapshot()
+        assertTrue(snapshot.any { it.skillId == "legacy_route" })
+        assertTrue(snapshot.any { it.skillId.startsWith("__recovery_evidence__") })
+        val restored = LearnedSkillLibrary().apply { restore(snapshot) }
+        assertEquals(ActionType.MOVE_WEST,
+            restored.chooseRecoveryDirection("genshin_impact", 44L, 0))
+        assertEquals(ActionType.MOVE_NORTH, restored.nextStep("genshin_impact", 12L)?.action)
+    }
+
 }
