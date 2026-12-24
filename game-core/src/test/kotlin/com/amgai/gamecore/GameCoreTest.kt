@@ -56,6 +56,23 @@ class GameCoreTest {
     }
 
     @Test
+    fun `camera pan does not emit false entity disappearance events`() {
+        val tracker = SceneEntityTracker(maxMissedFrames = 0)
+        tracker.updateWithEvents(listOf(
+            NormalizedBox(0.20f, 0.30f, 0.10f, 0.10f, "enemy_or_hazard", 0.72f)
+        ))
+        val pannedOut = tracker.updateWithEvents(
+            emptyList(),
+            sceneMotionEnergy = 0.10f
+        )
+        assertTrue(pannedOut.tracks.isEmpty())
+        assertTrue(
+            "A camera pan must not be interpreted as an entity disappearing from the world",
+            pannedOut.events.none { it.transition == "disappeared" }
+        )
+    }
+
+    @Test
     fun `single cell color proposals stay weak until spatially supported`() {
         val single = SceneEntityTracker().update(listOf(
             NormalizedBox(0.20f, 0.30f, 0.05f, 0.05f, "enemy_or_hazard", 0.58f)
