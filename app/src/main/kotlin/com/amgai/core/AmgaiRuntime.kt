@@ -585,6 +585,16 @@ object AmgaiRuntime {
                     pendingSessionGameId = activeGid
                     episodeIdx = memoryStore.loadOrCreateProfile(activeGid).episodesPlayed + 1
                     lastSaveMs = System.currentTimeMillis()
+
+                    // OCR tracks and cached HUD events belong to the previous game.
+                    // Cancel its child task and clear all derived observations before
+                    // accepting text from the newly foregrounded game's screen.
+                    ocrJob?.cancel()
+                    ocrJob = null
+                    lastOcrFrameTimestampMs = 0L
+                    latestRecognizedText.set(null)
+                    latestHudEvents.set(emptyList())
+                    hudTextTracker.reset()
                 }
 
                 if (step.skippedReason != null) {
