@@ -304,32 +304,75 @@ class LearnedSkillLibrary {
             updatedAtMs = System.currentTimeMillis()
         )
 
-        // Compose independently learned routes only when the observed terminal visual
-        // signature of one route exactly matches the trigger of the other. The original
-        // component skills remain available; composites are additional reusable programs.
-        val existingPrograms = programs.values.filter { it.gameId == gameId && it.skillId != learned.skillId }
-        for (candidate in existingPrograms) {
-            val candidateEnd = candidate.steps.lastOrNull()?.nextStateSignature
-            val learnedEnd = learned.steps.lastOrNull()?.nextStateSignature
-            val joined = when {
-                candidateEnd != null && candidateEnd == learned.triggerSignature ->
-                    candidate.steps + learned.steps
-                learnedEnd != null && learnedEnd == candidate.triggerSignature ->
-                    learned.steps + candidate.steps
-                else -> null
-            } ?: continue
-            val first = joined.first()
-            val trigger = first.expectedStateSignature ?: continue
-            val compositeHistory = joined.map { step ->
+        // Recombine at any measured intermediate transition, not only at route ends.
+        // Generated composites are retained as alternatives but are not recursively used
+        // as ingredients; this keeps discovery productive without combinatorial growth.
+        val components = programs.values.filter {
+            it.gameId == gameId && it.skillId != learned.skillId &&
+                !it.skillId.startsWith("compose_") && it.steps.isNotEmpty() &&
+                skillScore(it).isFinite() && skillScore(it) > 0.0
+        }
+        for (candidate in components) {
+            composeAtMeasuredTransitions(gameId, candidate, learned)
+            composeAtMeasuredTransitions(gameId, learned, candidate)
+        }
+    }
+
+    /**
+     * Builds a new alternative from the prefix of one route and another route whose
+     * trigger matches a measured intermediate state. Every edge must be observed and
+     * the resulting state trace must be continuous and acyclic.
+     */
+    private fun composeAtMeasuredTransitions(
+        gameId: String,
+        prefixRoute: LearnedSkillProgram,
+        continuation: LearnedSkillProgram
+    ) {
+        val continuationScore = skillScore(continuation)
+        val prefixScore = skillScore(prefixRoute)
+        if (!continuationScore.isFinite() || !prefixScore.isFinite() ||
+            continuationScore <= 0.0 || prefixScore <= 0.0
+        ) return
+
+        for (index in prefixRoute.steps.indices) {
+            val edge = prefixRoute.steps[index]
+            if (edge.nextStateSignature != continuation.triggerSignature) continue
+            val joined = prefixRoute.steps.take(index + 1) + continuation.steps
+            if (joined.isEmpty()) continue
+            val trigger = joined.first().expectedStateSignature ?: continue
+            if (trigger != prefixRoute.triggerSignature) continue
+
+            val trace = mutableListOf<Long>()
+            var connected = true
+            for (step in joined) {
+                val from = step.expectedStateSignature
+                val to = step.nextStateSignature
+                if (from == null || to == null || (trace.isNotEmpty() && trace.last() != from)) {
+                    connected = false
+                    break
+                }
+                if (trace.isEmpty()) trace += from
+                if (to in trace) {
+                    connected = false
+                    break
+                }
+                trace += to
+            }
+            if (!connected) continue
+
+            val history = joined.map { step ->
                 ObservedStep(
-                    stateSignature = step.expectedStateSignature ?: trigger,
+                    stateSignature = step.expectedStateSignature!!,
                     step = step,
                     outcome = 0.0
                 )
             }
-            val composite = buildProgram(gameId, compositeHistory).copy(
+            val generated = buildProgram(gameId, history)
+            val composite = generated.copy(
+                skillId = "compose_" + generated.skillId,
                 triggerSignature = trigger,
-                accumulatedOutcome = candidate.accumulatedOutcome + learned.accumulatedOutcome,
+                // A conservative inherited estimate avoids inflating a new route's value.
+                accumulatedOutcome = minOf(prefixScore, continuationScore),
                 updatedAtMs = System.currentTimeMillis()
             )
             val previous = programs[composite.skillId]

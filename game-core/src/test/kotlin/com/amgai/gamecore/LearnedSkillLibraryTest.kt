@@ -99,6 +99,36 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `routes recombine at measured intermediate states without creating cycles`() {
+        val library = LearnedSkillLibrary()
+        library.observe(
+            "game_subpath", 10L, ActionType.MOVE_NORTH,
+            floatArrayOf(0.2f), 1.0, true, nextStateSignature = 20L
+        )
+        library.observe(
+            "game_subpath", 20L, ActionType.JUMP,
+            floatArrayOf(0.3f), 1.0, false, nextStateSignature = 30L
+        )
+        library.observe(
+            "game_subpath", 20L, ActionType.MOVE_EAST,
+            floatArrayOf(0.4f), 0.8, false, nextStateSignature = 40L
+        )
+        library.flushPending("game_subpath")
+
+        val alternative = library.snapshot().firstOrNull {
+            it.skillId.startsWith("compose_") &&
+                it.triggerSignature == 10L &&
+                it.steps.size == 2 &&
+                it.steps.last().action == ActionType.MOVE_EAST
+        }
+        assertNotNull(alternative)
+        assertEquals(ActionType.MOVE_NORTH, alternative!!.steps.first().action)
+        assertEquals(20L, alternative.steps.first().nextStateSignature)
+        assertEquals(20L, alternative.steps.last().expectedStateSignature)
+        assertTrue(alternative.accumulatedOutcome > 0.0)
+    }
+
+    @Test
     fun `successful skills transfer only across supported actions and reset game specific data`() {
         val library = LearnedSkillLibrary()
         library.restore(listOf(
