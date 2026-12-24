@@ -18,8 +18,19 @@ internal fun hudSemanticSignal(recognizedText: List<RecognizedText>): Float {
         "numeric_hud" to 0.75f,
         "numeric_percent" to 1.0f
     )
-    val signals = recognizedText.mapNotNull { categoryWeights[it.semanticTag] }.distinct()
-    return if (signals.isEmpty()) 0f else (signals.average().toFloat()).coerceIn(0f, 1f)
+    // Ignore weak OCR detections and let recognizer confidence scale each category.
+    // Multiple lines of the same category contribute only their strongest observation.
+    val signals = recognizedText
+        .filter { it.confidence >= 0.45f }
+        .mapNotNull { line ->
+            categoryWeights[line.semanticTag]?.let { weight ->
+                line.semanticTag to (weight * line.confidence.coerceIn(0f, 1f))
+            }
+        }
+        .groupBy({ it.first }, { it.second })
+        .values
+        .map { values -> values.maxOrNull() ?: 0f }
+    return if (signals.isEmpty()) 0f else signals.average().toFloat().coerceIn(0f, 1f)
 }
 
 /**
