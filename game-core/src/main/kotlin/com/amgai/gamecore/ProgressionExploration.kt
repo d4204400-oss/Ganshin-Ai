@@ -204,10 +204,10 @@ class ProgressionExplorationCoordinator(
                 }
             }
             if (marker.startsWith(WORLD_PREFIX + "scene:")) {
-                marker.substringAfterLast(':').toLongOrNull()?.let {
-                    seenSignatures.add(it)
-                    lastWorldSignature = it
-                }
+                // Restored discoveries are historical knowledge, not proof of the
+                // player's current location. The live frame must establish the route
+                // context before any location-specific preference is applied.
+                marker.substringAfterLast(':').toLongOrNull()?.let(seenSignatures::add)
             }
         }
         trimSignatures()
