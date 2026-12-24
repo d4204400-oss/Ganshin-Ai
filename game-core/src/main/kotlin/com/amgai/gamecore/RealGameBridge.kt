@@ -438,7 +438,7 @@ class RealGameController(
                 )
             }
             // Do not pair an overridden action with the sampled policy's log probability.
-            if (learnedStep == null && !climbAssistTriggered && effectiveAction == policy.action) {
+            if (trainWhilePlaying && learnedStep == null && !climbAssistTriggered && effectiveAction == policy.action) {
                 trajectoryBuffer.add(
                     Transition(
                         obs = obsBefore,
@@ -463,15 +463,13 @@ class RealGameController(
         var wDelta = 0.0
         var eventType = LearningEventType.EXPERIENCE_STORAGE
 
-        if (trajectoryBuffer.size >= batchTrainSize) {
-            if (trainWhilePlaying) {
-                val res = network.trainOnTrajectory(trajectoryBuffer.toList())
-                trainedNow = true
-                loss = res.totalLoss
-                wDelta = res.weightL2Delta
-                eventType = LearningEventType.WEIGHT_TRAINING
-                totalOnlineTrainBatches++
-            }
+        if (trajectoryBuffer.size >= batchTrainSize && trainWhilePlaying) {
+            val res = network.trainOnTrajectory(trajectoryBuffer.toList())
+            trainedNow = true
+            loss = res.totalLoss
+            wDelta = res.weightL2Delta
+            eventType = LearningEventType.WEIGHT_TRAINING
+            totalOnlineTrainBatches++
             trajectoryBuffer.clear()
         }
 
