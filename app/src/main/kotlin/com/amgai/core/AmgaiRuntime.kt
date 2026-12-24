@@ -510,6 +510,8 @@ object AmgaiRuntime {
                     saveActiveCheckpoint()
                     memoryStore.saveControlBindings(activeGid, stepTracker.allBindings())
                     memoryStore.saveDiscoveredStates(activeGid, stepController.exportDiscoveredSignatures())
+                    // Convert the in-memory observation tail into a durable program before snapshotting.
+                    learnedSkillLibrary.flushPending(activeGid)
                     memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
                     // Preserve the active observation sequence across periodic saves.
                     // Finalize it only at a game/session boundary.
@@ -518,6 +520,8 @@ object AmgaiRuntime {
                 } else if (System.currentTimeMillis() - lastSaveMs > 20_000L && pendingSessionSteps > 0) {
                     memoryStore.saveControlBindings(activeGid, stepTracker.allBindings())
                     memoryStore.saveDiscoveredStates(activeGid, stepController.exportDiscoveredSignatures())
+                    // Convert the in-memory observation tail into a durable program before snapshotting.
+                    learnedSkillLibrary.flushPending(activeGid)
                     memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
                     // Preserve the active observation sequence across periodic saves.
                     // Finalize it only at a game/session boundary.
