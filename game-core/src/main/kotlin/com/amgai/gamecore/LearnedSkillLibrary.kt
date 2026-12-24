@@ -813,7 +813,7 @@ class LearnedSkillLibrary {
         // Build the measured alternative pool once for this observation. Re-scanning
         // and flattening every direct route for each route made this pass quadratic in
         // the number of learned routes before any state matching was attempted.
-        val measuredAlternatives = programs.values.asSequence()
+        val measuredAlternativesByTransition = programs.values.asSequence()
             .filter {
                 it.gameId == gameId && it.sourceSkillId == null &&
                     !it.derivedFromComposition
@@ -826,11 +826,14 @@ class LearnedSkillLibrary {
                     step.measuredOutcomeSum.isFinite() &&
                     step.measuredOutcomeSum / step.measuredOutcomeSamples.toDouble() > 0.0
             }
-            .toList()
+            .groupBy { (_, step) ->
+                step.expectedStateSignature!! to step.nextStateSignature!!
+            }
+            .mapValues { (_, alternatives) -> alternatives }
         programs.values.toList()
             .filter { it.gameId == gameId && !it.derivedFromComposition }
             .forEach { route ->
-                deriveMeasuredStepAlternatives(gameId, route, measuredAlternatives)
+                deriveMeasuredStepAlternatives(gameId, route, measuredAlternativesByTransition)
             }
     }
 
@@ -845,7 +848,7 @@ class LearnedSkillLibrary {
     private fun deriveMeasuredStepAlternatives(
         gameId: String,
         route: LearnedSkillProgram,
-        measuredAlternatives: List<Pair<String, LearnedSkillStep>>
+        measuredAlternativesByTransition: Map<Pair<Long, Long>, List<Pair<String, LearnedSkillStep>>>
     ) {
         if (route.gameId != gameId || route.steps.isEmpty()) return
 
@@ -858,13 +861,13 @@ class LearnedSkillLibrary {
             val weakMean = weakStep.measuredOutcomeSum / weakStep.measuredOutcomeSamples.toDouble()
             if (weakMean >= 0.0) return@forEachIndexed
 
-            measuredAlternatives
+            measuredAlternativesByTransition[
+                weakStep.expectedStateSignature!! to weakStep.nextStateSignature!!
+            ].orEmpty()
                 .asSequence()
                 .filter { (sourceSkillId, alternative) ->
                     sourceSkillId != route.skillId &&
                         alternative.action != weakStep.action &&
-                        alternative.expectedStateSignature == weakStep.expectedStateSignature &&
-                        alternative.nextStateSignature == weakStep.nextStateSignature &&
                         alternative.measuredOutcomeSum / alternative.measuredOutcomeSamples.toDouble() > weakMean
                 }
                 .map { it.second }
