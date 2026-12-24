@@ -1118,4 +1118,48 @@ class LearnedSkillLibraryTest {
         assertEquals(ActionType.JUMP, library.nextStep("game_recovery", 42L)?.action)
     }
 
+    @Test
+    fun `composed routes can grow beyond two learned segments across later observations`() {
+        val library = LearnedSkillLibrary()
+
+        library.observe(
+            "game_chain", 10L, ActionType.MOVE_NORTH,
+            floatArrayOf(0.1f), 0.4, false, nextStateSignature = 20L
+        )
+        library.flushPending("game_chain")
+        library.observe(
+            "game_chain", 20L, ActionType.JUMP,
+            floatArrayOf(0.2f), 0.5, false, nextStateSignature = 30L
+        )
+        library.flushPending("game_chain")
+
+        val twoSegment = library.snapshot().firstOrNull {
+            it.skillId.startsWith("compose_") &&
+                it.triggerSignature == 10L &&
+                it.steps.size == 2
+        }
+        assertNotNull(twoSegment)
+
+        library.observe(
+            "game_chain", 30L, ActionType.INTERACT,
+            floatArrayOf(0.3f), 0.6, false, nextStateSignature = 40L
+        )
+        library.flushPending("game_chain")
+
+        val extended = library.snapshot().firstOrNull {
+            it.skillId.startsWith("compose_") &&
+                it.triggerSignature == 10L &&
+                it.steps.size == 3 &&
+                it.steps.map { step -> step.action } ==
+                    listOf(ActionType.MOVE_NORTH, ActionType.JUMP, ActionType.INTERACT)
+        }
+        assertNotNull(extended)
+        assertEquals(20L, extended!!.steps[0].nextStateSignature)
+        assertEquals(30L, extended.steps[1].nextStateSignature)
+        assertEquals(30L, extended.steps[2].expectedStateSignature)
+        assertTrue(extended.derivedFromComposition)
+        assertEquals(0L, extended.evidenceCount)
+        assertEquals(0L, extended.localOutcomeSamples)
+    }
+
 }

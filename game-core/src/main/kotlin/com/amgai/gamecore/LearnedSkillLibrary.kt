@@ -510,15 +510,15 @@ class LearnedSkillLibrary {
             transferSuccessfulSkillsToGame(gameId, learned.steps)
         }
 
-        // Recombine at any measured intermediate transition, not only at route ends.
-        // Generated composites are retained as alternatives but are not recursively used
-        // as ingredients; this keeps discovery productive without combinatorial growth.
-        // Index continuations by their measured entry state. This avoids scanning
-        // every possible pair as the open-ended skill library grows.
+        // Recombine at any measured intermediate transition, including a previously
+        // measured composite. This lets a route grow across later observations instead
+        // of stopping permanently at two source segments. The component snapshot is
+        // taken before generation, so composites created in this pass cannot recursively
+        // multiply within the same observation.
+        // Index continuations by their measured entry state to avoid all-pairs scanning.
         // Uncalibrated transfers are hypotheses, not valid composition ingredients.
         val components = programs.values.filter { program ->
             program.gameId == gameId &&
-                !program.skillId.startsWith("compose_") &&
                 program.steps.isNotEmpty() &&
                 (program.sourceSkillId == null || program.targetCalibrationSamples > 0L) &&
                 program.steps.all { it.expectedStateSignature != null && it.nextStateSignature != null } &&
