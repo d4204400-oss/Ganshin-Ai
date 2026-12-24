@@ -368,6 +368,7 @@ class RealGameBridgeTest {
         // Genshin starts climbing when forward movement is held against a climbable wall;
         // there is no separate climb-button action in this controller.
         assertTrue("Expected forward movement to remain active for native wall climbing", sawClimbAssist)
+        assertTrue("Wall obstruction should trigger the climb assist promptly", ctrl.totalClimbAssists >= 1)
         assertTrue(ctrl.totalClimbAssists >= 1)
         assertTrue(dispatched.any {
             it == ActionType.MOVE_NORTH || it == ActionType.EXPLORE_BURST
