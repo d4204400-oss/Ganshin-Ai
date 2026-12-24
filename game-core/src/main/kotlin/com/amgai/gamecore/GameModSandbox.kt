@@ -1,6 +1,7 @@
 package com.amgai.gamecore
 
 import com.amgai.aicore.ActionType
+import java.util.UUID
 
 /**
  * Result of applying and verifying a safe modification on a user-owned/sandbox game.
@@ -26,6 +27,7 @@ data class ModVerificationResult(
 class GameModSandbox(private val registry: GamePluginRegistry) {
     private val backups = linkedMapOf<String, GameModConfig>()
 
+    @Synchronized
     fun applyAndVerify(
         env: GameEnvironment,
         desired: GameModConfig
@@ -41,47 +43,66 @@ class GameModSandbox(private val registry: GamePluginRegistry) {
         }
 
         // Save backup snapshot prior to modification
-        val backupId = "${env.gameId}_${System.currentTimeMillis()}"
+        val backupId = "${env.gameId}_${UUID.randomUUID()}"
         val original = env.currentModConfig()
         backups[backupId] = original
-
-        // Verify baseline vs modified simulation deterministically
-        val baseOut = env.reset(1234L)
-        val baseAttack = env.step(ActionType.ATTACK_SKILL)
-        val beforeGems = baseAttack.info.gems
-        val beforeHealth = baseOut.info.maxHealth
-
-        env.applyModConfig(desired)
-        val modOut = env.reset(1234L)
-        val modAfter = env.step(ActionType.ATTACK_SKILL)
-        val afterGems = modAfter.info.gems
-        val afterHealth = modOut.info.maxHealth
-
-        val gemsOk = if (desired.infiniteResources) afterGems >= 9999 else afterGems >= desired.startingGems
-        val hpOk = afterHealth == desired.maxHealth
-        val verified = gemsOk && hpOk
-
-        val summary = buildString {
-            append("تم التحقق من التعديل في ${plugin.displayName}: ")
-            append("الجواهر $beforeGems ← $afterGems | ")
-            append("أقصى صحة $beforeHealth ← $afterHealth | ")
-            append("الضرر ${original.attackDamage} ← ${desired.attackDamage} | ")
-            append(if (desired.infiniteResources) "وضع الموارد غير المحدودة مفعّل" else "وضع الموارد القياسي")
+        while (backups.size > MAX_BACKUPS) {
+            backups.remove(backups.keys.first())
         }
 
-        return ModVerificationResult(
-            allowed = true,
-            verified = verified,
-            gameId = env.gameId,
-            summary = summary,
-            beforeGems = beforeGems,
-            afterGems = afterGems,
-            beforeHealth = beforeHealth,
-            afterHealth = afterHealth,
-            backupId = backupId
-        )
+        return try {
+            // Verify baseline vs modified simulation deterministically.
+            val baseOut = env.reset(1234L)
+            val baseAttack = env.step(ActionType.ATTACK_SKILL)
+            val beforeGems = baseAttack.info.gems
+            val beforeHealth = baseOut.info.maxHealth
+
+            env.applyModConfig(desired)
+            val modOut = env.reset(1234L)
+            val modAfter = env.step(ActionType.ATTACK_SKILL)
+            val afterGems = modAfter.info.gems
+            val afterHealth = modOut.info.maxHealth
+
+            val gemsOk = if (desired.infiniteResources) afterGems >= 9999 else afterGems >= desired.startingGems
+            val hpOk = afterHealth == desired.maxHealth
+            val verified = gemsOk && hpOk
+
+            val summary = buildString {
+                append("تم التحقق من التعديل في ${plugin.displayName}: ")
+                append("الجواهر $beforeGems ← $afterGems | ")
+                append("أقصى صحة $beforeHealth ← $afterHealth | ")
+                append("الضرر ${original.attackDamage} ← ${desired.attackDamage} | ")
+                append(if (desired.infiniteResources) "وضع الموارد غير المحدودة مفعّل" else "وضع الموارد القياسي")
+            }
+
+            ModVerificationResult(
+                allowed = true,
+                verified = verified,
+                gameId = env.gameId,
+                summary = summary,
+                beforeGems = beforeGems,
+                afterGems = afterGems,
+                beforeHealth = beforeHealth,
+                afterHealth = afterHealth,
+                backupId = backupId
+            )
+        } catch (error: Exception) {
+            val rollbackSucceeded = runCatching { env.applyModConfig(original) }.isSuccess
+            ModVerificationResult(
+                allowed = true,
+                verified = false,
+                gameId = env.gameId,
+                summary = buildString {
+                    append("تعذر التحقق من التعديل في ${plugin.displayName}: ")
+                    append(error.message ?: error.javaClass.simpleName)
+                    append(if (rollbackSucceeded) " — تمت استعادة الإعداد الأصلي." else " — تعذرت استعادة الإعداد الأصلي.")
+                },
+                backupId = backupId
+            )
+        }
     }
 
+    @Synchronized
     fun rollback(env: GameEnvironment, backupId: String): Boolean {
         val snap = backups[backupId] ?: return false
         if (snap.gameId != env.gameId) return false
@@ -89,5 +110,10 @@ class GameModSandbox(private val registry: GamePluginRegistry) {
         return true
     }
 
+    @Synchronized
     fun listBackups(): List<String> = backups.keys.toList()
+
+    private companion object {
+        const val MAX_BACKUPS = 32
+    }
 }
