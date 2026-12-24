@@ -1954,6 +1954,54 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `active replay recovery retries only the unmeasured dispatched step`() {
+        val source = LearnedSkillLibrary()
+        source.restore(listOf(LearnedSkillProgram(
+            skillId = "active_recovery_route",
+            gameId = "game_active_recovery",
+            triggerSignature = 10L,
+            steps = listOf(
+                LearnedSkillStep(ActionType.MOVE_EAST,
+                    expectedStateSignature = 10L, nextStateSignature = 20L),
+                LearnedSkillStep(ActionType.JUMP,
+                    expectedStateSignature = 20L, nextStateSignature = 30L),
+                LearnedSkillStep(ActionType.INTERACT,
+                    expectedStateSignature = 30L, nextStateSignature = 40L)
+            ),
+            accumulatedOutcome = 0.0,
+            uses = 0L,
+            evidenceCount = 0L
+        )))
+
+        assertEquals(ActionType.MOVE_EAST,
+            source.nextStep("game_active_recovery", 10L)?.action)
+        source.recordReplayOutcome("game_active_recovery", 0.2, nextStateSignature = 20L)
+        assertEquals(ActionType.JUMP,
+            source.nextStep("game_active_recovery", 20L)?.action)
+
+        // The second action was dispatched but had not yet received measured feedback.
+        val restored = LearnedSkillLibrary()
+        restored.restore(source.snapshot())
+        assertEquals(ActionType.JUMP,
+            restored.nextStep("game_active_recovery", 20L)?.action)
+        restored.recordReplayOutcome("game_active_recovery", 0.3, nextStateSignature = 30L)
+        assertEquals(ActionType.INTERACT,
+            restored.nextStep("game_active_recovery", 30L)?.action)
+        restored.recordReplayOutcome("game_active_recovery", 0.4, nextStateSignature = 40L)
+
+        val completed = restored.snapshot().single {
+            it.skillId == "active_recovery_route"
+        }
+        assertEquals(0.9, completed.accumulatedOutcome, 1e-6)
+        assertEquals(1L, completed.uses)
+        assertEquals(1L, completed.evidenceCount)
+        assertEquals(listOf(1L, 1L, 1L),
+            completed.steps.map { it.measuredOutcomeSamples })
+        assertEquals(listOf(0.2, 0.3, 0.4),
+            completed.steps.map { it.measuredOutcomeSum })
+    }
+
+    @Test
     fun `pending route recovery preserves immediate and delayed evidence without recounting`() {
         val source = LearnedSkillLibrary()
         source.observe("game_pending_evidence", 10L, ActionType.MOVE_NORTH,
