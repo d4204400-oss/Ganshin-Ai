@@ -134,8 +134,14 @@ class EvolutionCoreTest {
                 gameId = "game_x",
                 triggerSignature = 123L,
                 steps = listOf(
-                    LearnedSkillStep(ActionType.MOVE_NORTH, listOf(0.1f, 0.2f), 100L, 101L),
-                    LearnedSkillStep(ActionType.JUMP, listOf(0.3f, 0.4f), 101L, 102L),
+                    LearnedSkillStep(
+                        ActionType.MOVE_NORTH, listOf(0.1f, 0.2f), 100L, 101L,
+                        measuredOutcomeSum = -0.75, measuredOutcomeSamples = 3L
+                    ),
+                    LearnedSkillStep(
+                        ActionType.JUMP, listOf(0.3f, 0.4f), 101L, 102L,
+                        measuredOutcomeSum = 1.25, measuredOutcomeSamples = 5L
+                    ),
                     LearnedSkillStep(ActionType.INTERACT, listOf(0.5f), 102L, 103L)
                 ),
                 accumulatedOutcome = 1.25,
@@ -147,7 +153,9 @@ class EvolutionCoreTest {
                 localOutcomeSamples = 3L,
                 evidenceCount = 0L,
                 targetCalibrationSamples = 4L,
-                derivedFromComposition = true
+                derivedFromComposition = true,
+                derivedFromSkillId = "prefix_origin",
+                secondaryDerivedFromSkillId = "continuation_origin"
             )
             store.saveLearnedSkillPrograms(listOf(program))
 
@@ -165,6 +173,12 @@ class EvolutionCoreTest {
             assertEquals(program.evidenceCount, restored.single().evidenceCount)
             assertEquals(program.targetCalibrationSamples, restored.single().targetCalibrationSamples)
             assertEquals(program.derivedFromComposition, restored.single().derivedFromComposition)
+            assertEquals(program.derivedFromSkillId, restored.single().derivedFromSkillId)
+            assertEquals(program.secondaryDerivedFromSkillId, restored.single().secondaryDerivedFromSkillId)
+            assertEquals(-0.75, restored.single().steps[0].measuredOutcomeSum, 1e-6)
+            assertEquals(3L, restored.single().steps[0].measuredOutcomeSamples)
+            assertEquals(1.25, restored.single().steps[1].measuredOutcomeSum, 1e-6)
+            assertEquals(5L, restored.single().steps[1].measuredOutcomeSamples)
 
             // Exercise the full durable-store -> runtime-library recovery boundary.
             val recoveredLibrary = LearnedSkillLibrary().apply { restore(restored) }
@@ -439,6 +453,33 @@ class EvolutionCoreTest {
             // Zero is a meaningful direct-evidence count for a derived hypothesis.
             val rawLine = tmp.resolve("shared/learned_programs.tsv").readLines().single()
             assertEquals("0", rawLine.split('\t')[11])
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `legacy learned skill rows remain readable after persistence extensions`() {
+        val tmp = Files.createTempDirectory("amgai_legacy_skills_").toFile()
+        try {
+            val shared = tmp.resolve("shared")
+            shared.mkdirs()
+            // Historical 13-column row: no composition-lineage columns and no per-step
+            // measured-outcome suffix. The loader must retain its original defaults.
+            shared.resolve("learned_programs.tsv").writeText(
+                "legacy_skill\\tgame_legacy\\t9\\tMOVE_NORTH:0.1:9:10\\t1.0\\t2\\t123\\t\\t\\t0.0\\t0\\t3\\t4\\n"
+            )
+
+            val restored = ExperienceMemoryStore(tmp).loadLearnedSkillPrograms()
+            assertEquals(1, restored.size)
+            assertEquals("legacy_skill", restored.single().skillId)
+            assertEquals(ActionType.MOVE_NORTH, restored.single().steps.single().action)
+            assertEquals(0.0, restored.single().steps.single().measuredOutcomeSum, 1e-6)
+            assertEquals(0L, restored.single().steps.single().measuredOutcomeSamples)
+            assertEquals(3L, restored.single().evidenceCount)
+            assertEquals(4L, restored.single().targetCalibrationSamples)
+            assertEquals(null, restored.single().derivedFromSkillId)
+            assertEquals(null, restored.single().secondaryDerivedFromSkillId)
         } finally {
             tmp.deleteRecursively()
         }

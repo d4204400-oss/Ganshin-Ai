@@ -10,6 +10,7 @@ import java.io.FileOutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.util.Locale
 
 data class EpisodeRecord(
@@ -110,6 +111,14 @@ class ExperienceMemoryStore(val rootDir: File) {
                 Files.move(tmp, file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             } catch (_: AtomicMoveNotSupportedException) {
                 Files.move(tmp, file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            // The file contents are synced before rename. Best-effort syncing the parent
+            // directory also makes the replacement entry durable across abrupt power loss
+            // on filesystems that support opening directories as read-only channels.
+            runCatching {
+                java.nio.channels.FileChannel.open(parent.toPath(), StandardOpenOption.READ).use { channel ->
+                    channel.force(true)
+                }
             }
         } finally {
             Files.deleteIfExists(tmp)
