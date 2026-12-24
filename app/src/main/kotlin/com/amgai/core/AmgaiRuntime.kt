@@ -526,7 +526,20 @@ object AmgaiRuntime {
 
                 if (step.trainedNow) {
 
-                    saveActiveCheckpoint()
+                    if (!saveActiveCheckpoint()) {
+                        // Keep the active-session journal intact; never mark this trained
+                        // episode complete until its model weights are durably checkpointed.
+                        lastControlStopReason = "تعذر حفظ أوزان النموذج؛ بقي سجل الجلسة محفوظاً للاستعادة."
+                        updateStatus {
+                            it.copy(
+                                isRunning = false,
+                                isRealGameMode = false,
+                                isLearning = false,
+                                realLoopHint = lastControlStopReason ?: "تعذر حفظ نقطة استعادة النموذج."
+                            )
+                        }
+                        break
+                    }
                     memoryStore.saveControlBindings(activeGid, stepTracker.allBindings())
                     memoryStore.saveDiscoveredStates(activeGid, stepController.exportDiscoveredSignatures())
                     // Persist a non-destructive view of the unfinished observation tail.
@@ -752,10 +765,13 @@ object AmgaiRuntime {
         }
     }
 
-    fun saveActiveCheckpoint() {
-        val net = ModelEngineRegistry.getCoreNetworkIfLoaded() ?: return
-        synchronized(networkLock) {
-            runCatching { CheckpointIO.save(net, activeModelFile) }
+    fun saveActiveCheckpoint(): Boolean {
+        val net = ModelEngineRegistry.getCoreNetworkIfLoaded() ?: return false
+        return synchronized(networkLock) {
+            runCatching {
+                CheckpointIO.save(net, activeModelFile)
+                true
+            }.getOrDefault(false)
         }
     }
 
