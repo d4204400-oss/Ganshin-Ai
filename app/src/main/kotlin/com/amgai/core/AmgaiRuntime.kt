@@ -596,7 +596,12 @@ object AmgaiRuntime {
                     }
                     while (profile.learnedStrategies.size > 64) profile.learnedStrategies.removeAt(0)
                     while (profile.discoveredRoutes.size > 80) profile.discoveredRoutes.removeAt(0)
-                    memoryStore.saveProfile(profile)
+                    // A measured dispatched step is persisted moments later by
+                    // recordActionOutcome(); save immediately only when that path
+                    // will be skipped, avoiding a second disk write per gameplay tick.
+                    if (!step.dispatched || !step.outcomeMeasured || step.skippedReason != null) {
+                        memoryStore.saveProfile(profile)
+                    }
                 }
 
                 // Attribute every measured step to the exact game/controller snapshot
