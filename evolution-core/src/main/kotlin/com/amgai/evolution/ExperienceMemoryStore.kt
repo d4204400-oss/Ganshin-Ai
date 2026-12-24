@@ -89,6 +89,7 @@ class ExperienceMemoryStore(val rootDir: File) {
     private val activeSessionFile = File(sharedDir, "active_session.tsv")
 
     private val profileCache = linkedMapOf<String, GameProfileMemory>()
+    private val profileBackupName = "profile.properties.bak"
 
     private companion object {
         const val POLICY_BIAS_RETENTION = 0.92f
@@ -161,12 +162,16 @@ class ExperienceMemoryStore(val rootDir: File) {
     @Synchronized
     fun loadOrCreateProfile(gameId: String): GameProfileMemory {
         profileCache[gameId]?.let { return it }
-        val file = File(gameDir(gameId), "profile.properties")
+        val profileFile = File(gameDir(gameId), "profile.properties")
+        val backupFile = File(profileFile.parentFile, profileBackupName)
+        val primaryProps = readCompleteProfileProperties(profileFile)
+        val backupProps = if (primaryProps == null) readCompleteProfileProperties(backupFile) else null
+        val props = primaryProps ?: backupProps
+        if (backupProps != null) {
+            runCatching { atomicWriteText(profileFile, backupFile.readText(Charsets.UTF_8)) }
+        }
         val mem = GameProfileMemory(gameId)
-        if (file.exists()) {
-            val props = file.readLines()
-                .filter { it.contains('=') }
-                .associate { it.substringBefore('=') to it.substringAfter('=') }
+        if (props != null) {
             mem.episodesPlayed = props["episodesPlayed"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
             val rawBest = props["bestReward"]
             mem.bestReward = if (rawBest.isNullOrBlank() || rawBest == "NONE") {
@@ -239,7 +244,35 @@ class ExperienceMemoryStore(val rootDir: File) {
             appendLine("actionOutcomeStateChanges=${mem.actionOutcomeStateChanges.entries.joinToString(",") { "${it.key}:${it.value.coerceAtLeast(0L)}" }}")
             appendLine("actionSceneTransitions=${mem.actionSceneTransitions.entries.joinToString(",") { "${it.key}:${it.value.coerceAtLeast(0L)}" }}")
         }
+        val backup = File(dir, profileBackupName)
+        if (file.exists()) {
+            val previous = runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+            if (previous != null && readCompleteProfileProperties(file) != null) {
+                atomicWriteText(backup, previous)
+            }
+        }
         atomicWriteText(file, text)
+    }
+
+    private fun readCompleteProfileProperties(file: File): Map<String, String>? {
+        if (!file.isFile) return null
+        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return null
+        val props = raw.lineSequence().filter { it.contains('=') }
+            .associate { it.substringBefore('=') to it.substringAfter('=') }
+        val required = setOf(
+            "gameId", "episodesPlayed", "bestReward", "avgReward", "bestExploration",
+            "totalEnemiesDefeated", "totalPuzzlesSolved", "totalItemsCollected",
+            "actionBias", "strategies", "mistakes", "routes"
+        )
+        if (!props.keys.containsAll(required)) return null
+        if (props["episodesPlayed"]?.toIntOrNull()?.let { it >= 0 } != true) return null
+        if (props["bestReward"] != "NONE" && props["bestReward"]?.toDoubleOrNull()?.isFinite() != true) return null
+        if (props["avgReward"]?.toDoubleOrNull()?.isFinite() != true) return null
+        if (props["bestExploration"]?.toFloatOrNull()?.isFinite() != true) return null
+        for (key in listOf("totalEnemiesDefeated", "totalPuzzlesSolved", "totalItemsCollected")) {
+            if (props[key]?.toIntOrNull()?.let { it >= 0 } != true) return null
+        }
+        return props
     }
 
     /**
