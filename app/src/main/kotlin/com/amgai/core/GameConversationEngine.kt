@@ -28,10 +28,17 @@ class GameConversationEngine {
     fun interpret(raw: String): ConversationIntent {
         val text = normalize(raw)
         val intent = when {
-            containsAny(text, "genshin", "جينشن", "قنشن", "اللعبة الحقيقية", "تحكم حقيقي", "حقيقي", "real game") ->
-                ConversationIntent.START_REAL_GAME
+            // Explicit negation must be resolved before broad "start/play" and game-name matches.
+            // A declined start is informational, never an instruction to launch a game.
+            containsAny(text, "لا توقف", "لا توقفه", "لا توقفها", "don't stop", "do not stop") ->
+                ConversationIntent.STATUS
+            containsAny(text, "لا تشغل", "لا تبدا", "لا تلعب", "don't start", "do not start", "don't play", "do not play") ->
+                ConversationIntent.STATUS
+            // Stop has priority over game-name and generic play words in mixed utterances.
             containsAny(text, "توقف", "ايقاف", "وقف", "stop", "pause") ->
                 ConversationIntent.STOP
+            containsAny(text, "genshin", "جينشن", "قنشن", "اللعبة الحقيقية", "تحكم حقيقي", "حقيقي", "real game") ->
+                ConversationIntent.START_REAL_GAME
             containsAny(text, "تشخيص", "فحص", "diagnostic", "scan") ->
                 ConversationIntent.DIAGNOSTICS
             containsAny(text, "تطور", "الذاكرة", "تعلم", "evolution", "memory", "learning") ->
