@@ -283,9 +283,15 @@ class LearnedSkillLibrary {
         if (index > 0) activeStepByGame[gameId] = index - 1
     }
 
-    /** Discards an in-flight replay after a technical interruption without scoring it. */
+    /**
+     * Closes an interrupted replay using only outcomes that were already measured.
+     * The unmeasured final action contributes nothing; earlier measured steps remain
+     * useful evidence instead of being discarded with the technical interruption.
+     */
     @Synchronized
     fun abandonReplay(gameId: String) {
+        val skillId = activeSkillByGame[gameId]
+        if (skillId != null) finishMeasuredReplay(gameId, skillId)
         clearActiveReplay(gameId)
     }
 

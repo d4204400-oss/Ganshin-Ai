@@ -831,7 +831,7 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
-    fun `technical replay interruption discards pending outcome without penalizing skill`() {
+    fun `technical replay interruption preserves only outcomes measured before interruption`() {
         val library = LearnedSkillLibrary()
         library.restore(listOf(LearnedSkillProgram(
             skillId = "interrupted", gameId = "game_interrupted", triggerSignature = 20L,
@@ -841,10 +841,12 @@ class LearnedSkillLibraryTest {
         assertEquals(ActionType.MOVE_EAST, library.nextStep("game_interrupted", 20L)?.action)
         library.recordReplayOutcome("game_interrupted", -0.5)
         library.abandonReplay("game_interrupted")
-        val unchanged = library.snapshot().single()
-        assertEquals(0L, unchanged.uses)
-        assertEquals(1L, unchanged.evidenceCount)
-        assertEquals(3.0, unchanged.accumulatedOutcome, 1e-6)
+        val retained = library.snapshot().single()
+        assertEquals(1L, retained.uses)
+        assertEquals(2L, retained.evidenceCount)
+        assertEquals(2.5, retained.accumulatedOutcome, 1e-6)
+        // The interrupted skill is eligible for a later retry; the missing frame did not
+        // add an outcome or mark the trigger as completed.
         assertEquals(ActionType.MOVE_EAST, library.nextStep("game_interrupted", 20L)?.action)
     }
 
