@@ -138,6 +138,31 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun visibleLandmarkProducesVerticalCameraGuidance() {
+        fun guidanceFor(centerY: Float): GameplayGuidance {
+            val coordinator = ProgressionExplorationCoordinator()
+            val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+            val scene = SceneAnalyzer().analyze(frame).copy(
+                trackedEntities = listOf(
+                    EntityTrack(
+                        id = 31L,
+                        box = NormalizedBox(0.44f, centerY, 0.12f, 0.12f, "chest_or_reward", 0.72f),
+                        ageFrames = 3,
+                        missedFrames = 0
+                    )
+                )
+            )
+            coordinator.observe(emptyList(), 0L, scene, null)
+            return coordinator.guidance()
+        }
+
+        val lowerTarget = guidanceFor(0.74f)
+        val upperTarget = guidanceFor(0.18f)
+        assertTrue(lowerTarget.actionBias[ActionType.CAM_DOWN.index] > 0f)
+        assertTrue(upperTarget.actionBias[ActionType.CAM_UP.index] > 0f)
+    }
+
+    @Test
     fun resourceGatheringPhrasesBecomeCollectionObjectivesAfterRepeatedFrames() {
         val coordinator = ProgressionExplorationCoordinator()
         val line = RecognizedText(
