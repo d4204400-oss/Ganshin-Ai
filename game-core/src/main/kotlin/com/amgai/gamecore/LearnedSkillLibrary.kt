@@ -40,12 +40,20 @@ class LearnedSkillLibrary {
     private companion object {
         const val PENDING_SNAPSHOT_PREFIX = "__pending_route__"
         const val ACTIVE_REPLAY_SNAPSHOT_PREFIX = "__active_replay__"
+        const val RECOVERY_EVIDENCE_PREFIX = "__recovery_evidence__"
+        val RECOVERY_ACTIONS = listOf(ActionType.MOVE_WEST, ActionType.MOVE_EAST, ActionType.MOVE_NORTH)
+        const val MAX_RECOVERY_SIGNATURES = 256
+    }
+
+    private data class RecoveryEvidence(var rewardSum: Double = 0.0, var samples: Long = 0L) {
+        fun mean(): Double = if (samples <= 0L) 0.0 else rewardSum / samples
     }
 
     private data class ObservedStep(val stateSignature: Long, val step: LearnedSkillStep, val outcome: Double)
     private data class TriggerKey(val gameId: String, val signature: Long)
 
     private val programs = linkedMapOf<String, LearnedSkillProgram>()
+    private val recoveryEvidence = linkedMapOf<Pair<String, Long>, MutableMap<ActionType, RecoveryEvidence>>()
     private val recent = linkedMapOf<String, MutableList<ObservedStep>>()
     private val activeSkillByGame = mutableMapOf<String, String>()
     private val activeStepByGame = mutableMapOf<String, Int>()
@@ -59,6 +67,7 @@ class LearnedSkillLibrary {
     @Synchronized
     fun restore(items: Collection<LearnedSkillProgram>) {
         programs.clear()
+        recoveryEvidence.clear()
         recent.clear()
         activeSkillByGame.clear()
         activeStepByGame.clear()
@@ -70,7 +79,23 @@ class LearnedSkillLibrary {
         pendingReplayDispatchByGame.clear()
         val activeReplaySnapshots = mutableListOf<LearnedSkillProgram>()
         items.forEach { item ->
-            if (item.skillId.startsWith(ACTIVE_REPLAY_SNAPSHOT_PREFIX)) {
+            if (item.skillId.startsWith(RECOVERY_EVIDENCE_PREFIX)) {
+                val actionName = item.sourceSkillId ?: return@forEach
+                val action = runCatching { ActionType.valueOf(actionName) }.getOrNull()
+                    ?: return@forEach
+                if (action !in RECOVERY_ACTIONS || item.uses <= 0L ||
+                    !item.accumulatedOutcome.isFinite()
+                ) return@forEach
+                val key = item.gameId to item.triggerSignature
+                val byAction = recoveryEvidence.getOrPut(key) { linkedMapOf() }
+                byAction[action] = RecoveryEvidence(
+                    rewardSum = item.accumulatedOutcome.coerceIn(-2.0 * item.uses, 2.0 * item.uses),
+                    samples = item.uses.coerceAtMost(1_000_000L)
+                )
+                while (recoveryEvidence.size > MAX_RECOVERY_SIGNATURES) {
+                    recoveryEvidence.remove(recoveryEvidence.keys.first())
+                }
+            } else if (item.skillId.startsWith(ACTIVE_REPLAY_SNAPSHOT_PREFIX)) {
                 activeReplaySnapshots += item
             } else if (item.skillId.startsWith(PENDING_SNAPSHOT_PREFIX)) {
                 // Restore the unfinished route as observations, not as a completed skill.
@@ -142,6 +167,24 @@ class LearnedSkillLibrary {
     @Synchronized
     fun snapshot(): List<LearnedSkillProgram> {
         val persisted = programs.values.toMutableList()
+        recoveryEvidence.forEach { (key, byAction) ->
+            val (gameId, signature) = key
+            byAction.forEach { (action, evidence) ->
+                if (evidence.samples > 0L && evidence.rewardSum.isFinite()) {
+                    persisted += LearnedSkillProgram(
+                        skillId = "${RECOVERY_EVIDENCE_PREFIX}${signature}_${action.name}",
+                        gameId = gameId,
+                        triggerSignature = signature,
+                        steps = emptyList(),
+                        accumulatedOutcome = evidence.rewardSum,
+                        uses = evidence.samples,
+                        sourceSkillId = action.name,
+                        evidenceCount = 0L,
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                }
+            }
+        }
         activeSkillByGame.forEach { (gameId, skillId) ->
             val active = programs[skillId] ?: return@forEach
             persisted += LearnedSkillProgram(
@@ -250,6 +293,35 @@ class LearnedSkillLibrary {
             updatedAtMs = System.currentTimeMillis()
         )
         return true
+    }
+
+
+    /** Records a measured recovery outcome so direction preferences survive process restarts. */
+    @Synchronized
+    fun recordRecoveryOutcome(gameId: String, signature: Long, action: ActionType, reward: Double) {
+        if (gameId.isBlank() || action !in RECOVERY_ACTIONS || !reward.isFinite()) return
+        val key = gameId to signature
+        val byAction = recoveryEvidence.getOrPut(key) { linkedMapOf() }
+        val item = byAction.getOrPut(action) { RecoveryEvidence() }
+        val nextSamples = (item.samples + 1L).coerceAtMost(1_000_000L)
+        item.rewardSum = (item.rewardSum + reward.coerceIn(-2.0, 2.0))
+            .coerceIn(-2.0 * nextSamples, 2.0 * nextSamples)
+        item.samples = nextSamples
+        while (recoveryEvidence.size > MAX_RECOVERY_SIGNATURES) {
+            recoveryEvidence.remove(recoveryEvidence.keys.first())
+        }
+    }
+
+    /** Tries unobserved escape directions first, then ranks measured outcomes with mild exploration. */
+    @Synchronized
+    fun chooseRecoveryDirection(gameId: String, signature: Long, attempt: Int): ActionType {
+        val evidence = recoveryEvidence[gameId to signature].orEmpty()
+        val unexplored = RECOVERY_ACTIONS.filter { (evidence[it]?.samples ?: 0L) == 0L }
+        if (unexplored.isNotEmpty()) return unexplored[Math.floorMod(attempt, unexplored.size)]
+        return RECOVERY_ACTIONS.maxByOrNull { action ->
+            val item = evidence[action] ?: RecoveryEvidence()
+            item.mean() + 0.08 / (1.0 + item.samples)
+        } ?: RECOVERY_ACTIONS[Math.floorMod(attempt, RECOVERY_ACTIONS.size)]
     }
 
     @Synchronized fun size(): Int = programs.size
