@@ -63,9 +63,16 @@ class LearnedSkillLibrary {
                 // Restore the unfinished route as observations, not as a completed skill.
                 // Per-step rewards are not encoded in the legacy skill format, so recovered
                 // observations carry zero outcome until fresh measured evidence arrives.
-                val history = item.steps.mapNotNull { step ->
+                val restoredSteps = item.steps.mapNotNull { step ->
                     val signature = step.expectedStateSignature ?: return@mapNotNull null
                     ObservedStep(signature, step, 0.0)
+                }
+                // Preserve the measured route reward as one aggregate observation.
+                // The legacy skill format has no per-step reward column.
+                val history = restoredSteps.mapIndexed { index, observed ->
+                    if (index == restoredSteps.lastIndex) {
+                        observed.copy(outcome = item.accumulatedOutcome.takeIf { it.isFinite() } ?: 0.0)
+                    } else observed
                 }.toMutableList()
                 if (history.isNotEmpty()) recent[item.gameId] = history
             } else {
@@ -89,7 +96,7 @@ class LearnedSkillLibrary {
                 // completed skill with the same deterministic route identifier.
                 persisted += pending.copy(
                     skillId = PENDING_SNAPSHOT_PREFIX + pending.skillId,
-                    accumulatedOutcome = 0.0,
+                    accumulatedOutcome = pending.accumulatedOutcome.takeIf { it.isFinite() } ?: 0.0,
                     evidenceCount = 0L,
                     localOutcomeSamples = 0L,
                     updatedAtMs = System.currentTimeMillis()
