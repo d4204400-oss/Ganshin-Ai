@@ -60,6 +60,7 @@ data class RobotStatus(
     val lastFrameAgeMs: Long = 0L,
     val realGesturesDispatched: Long = 0L,
     val realOnlineTrainBatches: Long = 0L,
+    val learnedSkillCount: Int = 0,
     val climbAssistsCount: Int = 0,
     val lastLoss: Double = 0.0,
     val totalTrainSteps: Long = 0L,
@@ -149,6 +150,7 @@ object AmgaiRuntime {
         learnedSkillLibrary = LearnedSkillLibrary().apply {
             restore(memoryStore.loadLearnedSkillPrograms())
         }
+        updateStatus { it.copy(learnedSkillCount = learnedSkillLibrary.size()) }
         evolutionSystem = AutonomousEvolutionSystem(memoryStore, checkpointsDir)
         pluginRegistry = GamePluginRegistry()
         modSandbox = GameModSandbox(pluginRegistry)
@@ -426,6 +428,7 @@ object AmgaiRuntime {
                         lastFrameAgeMs = step.frameAgeMs,
                         realGesturesDispatched = realGameController.totalDispatchedGestures,
                         realOnlineTrainBatches = realGameController.totalOnlineTrainBatches,
+                        learnedSkillCount = learnedSkillLibrary.size(),
                         climbAssistsCount = realGameController.totalClimbAssists,
                         explorationPct = ((realGameController.discoveredStatesCount() / 64f).coerceIn(0f, 1f) * 100).toInt(),
                         totalTrainSteps = net.totalTrainSteps,

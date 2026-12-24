@@ -108,7 +108,7 @@ class MainActivity : AppCompatActivity() {
         appendLine("الحزمة المكتشفة: ${st.detectedPackage.ifBlank { "—" }} | ملف التحكم: ${AmgaiRuntime.currentControlGameId}")
         appendLine("الإيماءات المُرسلة: ${st.realGesturesDispatched} | دفعات التدريب الحي: ${st.realOnlineTrainBatches} | Δ: ${"%.3f".format(Locale.US, st.lastVisualDelta)} | إطار: ${st.lastFrameAgeMs}ms")
         appendLine("تكيفات الأزرار: ${AmgaiRuntime.realGameController.totalAdaptations} | تسلق تلقائي: ${st.climbAssistsCount} | إطارات مهملة: ${AmgaiRuntime.realGameController.totalStaleOutcomesSkipped}")
-        appendLine("حالات جديدة مكتشفة: ${AmgaiRuntime.realGameController.discoveredStatesCount()}")
+        appendLine("حالات جديدة مكتشفة: ${AmgaiRuntime.realGameController.discoveredStatesCount()} | مهارات متعلمة: ${st.learnedSkillCount}")
         append(st.realLoopHint)
     }
 

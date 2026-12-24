@@ -240,7 +240,7 @@ class RobotOverlayService : Service() {
         statusText?.text = buildString {
             appendLine("اللعبة: ${st.activeGameName}")
             appendLine("شاشة: ${if (AmgaiRuntime.screenCaptureActive) "✓" else "✗"} | تحكم: ${if (AmgaiRuntime.accessibilityConnected) "✓" else "✗"} | إطار: ${st.lastFrameAgeMs}ms")
-            appendLine("إيماءات: ${st.realGesturesDispatched} | دفعات: ${st.realOnlineTrainBatches} | تسلق: ${st.climbAssistsCount}")
+            appendLine("إيماءات: ${st.realGesturesDispatched} | دفعات: ${st.realOnlineTrainBatches} | مهارات: ${st.learnedSkillCount} | تسلق: ${st.climbAssistsCount}")
             appendLine("آخر فعل: ${st.lastActionAr} | Δ: ${"%.3f".format(Locale.US, st.lastVisualDelta)}")
             when {
                 activeTransient != null -> append(activeTransient)
