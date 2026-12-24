@@ -810,9 +810,28 @@ class LearnedSkillLibrary {
         // A newly measured route can provide the missing state-matched alternative
         // for an older weak route. Revisit direct routes, but never recursively derive
         // from hypotheses generated in this same pass.
+        // Build the measured alternative pool once for this observation. Re-scanning
+        // and flattening every direct route for each route made this pass quadratic in
+        // the number of learned routes before any state matching was attempted.
+        val measuredAlternatives = programs.values.asSequence()
+            .filter {
+                it.gameId == gameId && it.sourceSkillId == null &&
+                    !it.derivedFromComposition
+            }
+            .flatMap { candidate -> candidate.steps.asSequence().map { candidate.skillId to it } }
+            .filter { (_, step) ->
+                step.expectedStateSignature != null &&
+                    step.nextStateSignature != null &&
+                    step.measuredOutcomeSamples >= 2L &&
+                    step.measuredOutcomeSum.isFinite() &&
+                    step.measuredOutcomeSum / step.measuredOutcomeSamples.toDouble() > 0.0
+            }
+            .toList()
         programs.values.toList()
             .filter { it.gameId == gameId && !it.derivedFromComposition }
-            .forEach { route -> deriveMeasuredStepAlternatives(gameId, route) }
+            .forEach { route ->
+                deriveMeasuredStepAlternatives(gameId, route, measuredAlternatives)
+            }
     }
 
     /**
@@ -825,24 +844,10 @@ class LearnedSkillLibrary {
      */
     private fun deriveMeasuredStepAlternatives(
         gameId: String,
-        route: LearnedSkillProgram
+        route: LearnedSkillProgram,
+        measuredAlternatives: List<Pair<String, LearnedSkillStep>>
     ) {
         if (route.gameId != gameId || route.steps.isEmpty()) return
-        val observedAlternatives = programs.values
-            .filter { candidate ->
-                candidate.gameId == gameId &&
-                    candidate.skillId != route.skillId &&
-                    candidate.sourceSkillId == null &&
-                    !candidate.derivedFromComposition
-            }
-            .flatMap { candidate -> candidate.steps }
-            .filter { step ->
-                step.expectedStateSignature != null &&
-                    step.nextStateSignature != null &&
-                    step.measuredOutcomeSamples >= 2L &&
-                    step.measuredOutcomeSum.isFinite() &&
-                    step.measuredOutcomeSum / step.measuredOutcomeSamples.toDouble() > 0.0
-            }
 
         route.steps.forEachIndexed { index, weakStep ->
             if (weakStep.measuredOutcomeSamples < 2L ||
@@ -853,14 +858,16 @@ class LearnedSkillLibrary {
             val weakMean = weakStep.measuredOutcomeSum / weakStep.measuredOutcomeSamples.toDouble()
             if (weakMean >= 0.0) return@forEachIndexed
 
-            observedAlternatives
+            measuredAlternatives
                 .asSequence()
-                .filter { alternative ->
-                    alternative.action != weakStep.action &&
+                .filter { (sourceSkillId, alternative) ->
+                    sourceSkillId != route.skillId &&
+                        alternative.action != weakStep.action &&
                         alternative.expectedStateSignature == weakStep.expectedStateSignature &&
                         alternative.nextStateSignature == weakStep.nextStateSignature &&
                         alternative.measuredOutcomeSum / alternative.measuredOutcomeSamples.toDouble() > weakMean
                 }
+                .map { it.second }
                 .sortedByDescending {
                     it.measuredOutcomeSum / it.measuredOutcomeSamples.toDouble()
                 }
