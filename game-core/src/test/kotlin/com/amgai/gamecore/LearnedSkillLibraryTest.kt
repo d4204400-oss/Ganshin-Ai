@@ -797,7 +797,7 @@ class LearnedSkillLibraryTest {
             floatArrayOf(0.2f), 1.0, true, nextStateSignature = 3L
         )
         library.observe(
-            "game_fragment_provenance", 3L, ActionType.ATTACK,
+            "game_fragment_provenance", 3L, ActionType.ATTACK_SKILL,
             floatArrayOf(0.3f), 1.0, false, nextStateSignature = 4L
         )
 
