@@ -27,6 +27,17 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun stalledApproachPreferenceWaitsForRepeatedEvidenceAndThenGrowsSoftly() {
+        assertEquals(0f, stalledApproachPreference(0), 0.0001f)
+        assertEquals(0f, stalledApproachPreference(2), 0.0001f)
+        val initial = stalledApproachPreference(3)
+        val sustained = stalledApproachPreference(6)
+        assertTrue(initial > 0f)
+        assertTrue(sustained > initial)
+        assertTrue(sustained <= 0.12f)
+    }
+
+    @Test
     fun lateralAlignmentPreferenceFavorsTargetSideAndFadesNearRange() {
         val left = lateralAlignmentPreference(-0.30f, 0.001f, 0.02f)
         val right = lateralAlignmentPreference(0.30f, 0.001f, 0.02f)
