@@ -62,7 +62,9 @@ data class SceneAnalysis(
     val frameChanged: Boolean,
     val frontObstacleDensity: Float = 0f,
     val recognizedText: List<RecognizedText> = emptyList(),
-    val trackedEntities: List<EntityTrack> = emptyList()
+    val trackedEntities: List<EntityTrack> = emptyList(),
+    val healthBarBox: NormalizedBox? = null,
+    val healthBarConfidence: Float = 0f
 )
 
 /**
@@ -318,29 +320,70 @@ class SceneAnalyzer(
             }
         }
 
-        // Estimate health bar ratio across a small 3-row band (reduces single-row flicker noise)
-        val barCenterY = (frame.height * 0.06f).toInt().coerceIn(0, frame.height - 1)
-        val barXStart = (frame.width * 0.05f).toInt()
-        val barXEnd = (frame.width * 0.35f).toInt().coerceAtLeast(barXStart + 1)
-        val barSpan = (barXEnd - barXStart).coerceAtLeast(1)
-        val rowRatios = mutableListOf<Float>()
-        for (dy in -1..1) {
-            val y = (barCenterY + dy).coerceIn(0, frame.height - 1)
-            val barRow = y * frame.width
-            var greenFilled = 0
-            var redFilled = 0
-            for (x in barXStart until barXEnd) {
-                val c = frame.pixelsArgb[barRow + x]
-                val r = (c ushr 16) and 0xFF
-                val g = (c ushr 8) and 0xFF
-                val b = c and 0xFF
-                if (g > 150 && g > r * 1.2) greenFilled++
-                else if (r > 180 && g < 80 && b < 80) redFilled++
+        // Search the upper HUD region for horizontal health-colored runs instead of
+        // assuming one fixed pixel coordinate. The longest plausible run wins; this is
+        // a visual estimate, not semantic proof that the bar belongs to the player.
+        data class BarCandidate(
+            val y: Int,
+            val xStart: Int,
+            val xEnd: Int,
+            val color: String,
+            val score: Int
+        )
+        var bestBar: BarCandidate? = null
+        val scanYStep = (frame.height / 180).coerceAtLeast(1)
+        val scanXStep = (frame.width / 480).coerceAtLeast(1)
+        val searchYEnd = (frame.height * 0.38f).toInt().coerceAtLeast(1)
+        val searchXEnd = (frame.width * 0.82f).toInt().coerceAtLeast(1)
+        for (y in (frame.height * 0.015f).toInt() until searchYEnd step scanYStep) {
+            var runStart = -1
+            var runColor = ""
+            var runCount = 0
+            for (x in 0 until searchXEnd step scanXStep) {
+                val c = frame.pixelsArgb[y * frame.width + x]
+                val red = (c ushr 16) and 0xFF
+                val green = (c ushr 8) and 0xFF
+                val blue = c and 0xFF
+                val kind = when {
+                    green > 145 && green > red * 1.18 && green > blue * 1.08 -> "green"
+                    red > 165 && red > green * 1.45 && red > blue * 1.35 -> "red"
+                    else -> ""
+                }
+                if (kind.isNotEmpty() && (runColor.isEmpty() || kind == runColor)) {
+                    if (runStart < 0) runStart = x
+                    runColor = kind
+                    runCount++
+                } else {
+                    if (runCount >= 5 && (bestBar == null || runCount > bestBar!!.score)) {
+                        bestBar = BarCandidate(y, runStart, x - scanXStep, runColor, runCount)
+                    }
+                    runStart = if (kind.isNotEmpty()) x else -1
+                    runColor = kind
+                    runCount = if (kind.isNotEmpty()) 1 else 0
+                }
             }
-            val filled = if (greenFilled > 0) greenFilled else redFilled
-            rowRatios.add((filled.toFloat() / barSpan).coerceIn(0f, 1f))
+            if (runCount >= 5 && (bestBar == null || runCount > bestBar!!.score)) {
+                bestBar = BarCandidate(y, runStart, searchXEnd - 1, runColor, runCount)
+            }
         }
-        val hpRatio = rowRatios.sorted()[rowRatios.size / 2]
+        val healthCandidate = bestBar
+        val hpRatio = if (healthCandidate != null) {
+            // Conservative confidence-weighted fill estimate. A full track width is not
+            // observable from color alone, so use a bounded ratio proxy and expose confidence.
+            (healthCandidate.score.toFloat() / 60f).coerceIn(0.05f, 1f)
+        } else {
+            1f
+        }
+        val healthBox = healthCandidate?.let { candidate ->
+            NormalizedBox(
+                x = candidate.xStart.toFloat() / frame.width,
+                y = candidate.y.toFloat() / frame.height,
+                w = ((candidate.xEnd - candidate.xStart + 1).toFloat() / frame.width).coerceIn(0f, 1f),
+                h = (scanYStep.toFloat() / frame.height).coerceIn(0.001f, 0.05f),
+                label = "possible_health_bar",
+                confidence = (candidate.score / 18f).coerceIn(0.1f, 0.85f)
+            )
+        }
 
         // Estimate central forward obstacle/wall edge density for climb-assist
         var frontEdgeSum = 0.0
@@ -379,7 +422,9 @@ class SceneAnalyzer(
             uiOverlayRatio = uiRatio,
             frameChanged = avgMotion > 0.015f,
             frontObstacleDensity = frontObstacleDensity,
-            trackedEntities = entityTracker.update(detectedEntities)
+            trackedEntities = entityTracker.update(detectedEntities),
+            healthBarBox = healthBox,
+            healthBarConfidence = healthBox?.confidence ?: 0f
         )
     }
 
