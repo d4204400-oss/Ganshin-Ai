@@ -143,8 +143,14 @@ internal fun combatEngagementBias(hostiles: List<EntityTrack>): FloatArray {
     // Proximity alone must not turn a weak color proposal into a strong combat cue.
     // Keep attack actions available to the learned policy, but scale their preference
     // by confidence, persistence, and independently observed target motion.
-    bias[ActionType.ATTACK_NORMAL.index] += (0.08f + 0.62f * approach) * evidenceStrength
-    bias[ActionType.ATTACK_SKILL.index] += (0.03f + 0.28f * approach) * evidenceStrength
+    // A persistent red effect can look like a hostile even when the scene is empty.
+    // Require at least one independently observed target-motion step before adding
+    // combat preference. This is a soft bias only: the neural policy still retains
+    // every action and may learn other valid evidence for stationary encounters.
+    val combatMotionConfidence = (target.motionEvidence / 2f).coerceIn(0f, 1f)
+    val attackEvidence = evidenceStrength * combatMotionConfidence
+    bias[ActionType.ATTACK_NORMAL.index] += (0.08f + 0.62f * approach) * attackEvidence
+    bias[ActionType.ATTACK_SKILL.index] += (0.03f + 0.28f * approach) * attackEvidence
     return bias
 }
 
