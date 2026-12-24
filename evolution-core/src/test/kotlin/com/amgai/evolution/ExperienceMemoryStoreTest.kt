@@ -8,6 +8,82 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ExperienceMemoryStoreTest {
+
+    @Test
+    fun `pending policy journal round trips a complete batch and checkpoint marker`() {
+        val root = Files.createTempDirectory("amgai-pending-policy-batch").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val gameId = "genshin_impact"
+            val transitions = (0 until 16).map { index ->
+                Transition(
+                    obs = NetworkObservation(
+                        visualGrid = floatArrayOf(index.toFloat(), 0.25f),
+                        telemetry = floatArrayOf(0.5f, index / 16f)
+                    ),
+                    actionIndex = index % ActionType.COUNT,
+                    logProb = -0.25f,
+                    continuousAction = floatArrayOf(0.1f, -0.2f),
+                    value = 0.3f,
+                    extrinsicReward = index / 100f,
+                    intrinsicReward = 0.02f,
+                    done = index == 15,
+                    nextObs = NetworkObservation(
+                        visualGrid = floatArrayOf(index + 1f, 0.5f),
+                        telemetry = floatArrayOf(0.6f, 0.7f)
+                    ),
+                    hiddenIn = floatArrayOf(0.01f, 0.02f),
+                    behaviorProbs = FloatArray(ActionType.COUNT) { 1f / ActionType.COUNT },
+                    policyTemperature = 0.9f,
+                    continuousControlActive = index % 2 == 0
+                )
+            }
+
+            store.savePendingTransitions(gameId, 42L, transitions)
+            val restored = ExperienceMemoryStore(root).loadPendingTransitions(gameId)
+
+            assertEquals(42L, restored?.baseTrainSteps)
+            assertEquals(16, restored?.transitions?.size)
+            transitions.zip(restored!!.transitions).forEach { (expected, actual) ->
+                assertEquals(expected.actionIndex, actual.actionIndex)
+                assertEquals(true, expected.obs.visualGrid.contentEquals(actual.obs.visualGrid))
+                assertEquals(true, expected.obs.telemetry.contentEquals(actual.obs.telemetry))
+                assertEquals(true, expected.nextObs.visualGrid.contentEquals(actual.nextObs.visualGrid))
+                assertEquals(true, expected.hiddenIn.contentEquals(actual.hiddenIn))
+                assertEquals(true, expected.behaviorProbs.contentEquals(actual.behaviorProbs))
+                assertEquals(expected.done, actual.done)
+                assertEquals(expected.continuousControlActive, actual.continuousControlActive)
+            }
+
+            store.savePendingTransitions(gameId, 43L, emptyList())
+            assertEquals(null, ExperienceMemoryStore(root).loadPendingTransitions(gameId))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `malformed pending policy journal is rejected`() {
+        val root = Files.createTempDirectory("amgai-corrupt-pending-policy").toFile()
+        try {
+            val journal = root.resolve("games/genshin_impact/pending_policy_batch.bin")
+            journal.parentFile.mkdirs()
+            java.io.DataOutputStream(journal.outputStream()).use { out ->
+                out.writeInt(0x414D4754)
+                out.writeInt(2)
+                out.writeLong(7L)
+                out.writeInt(0) // Empty batches are represented by an empty file, not a row count.
+            }
+
+            val loaded = runCatching {
+                ExperienceMemoryStore(root).loadPendingTransitions("genshin_impact")
+            }
+            assertEquals(true, loaded.isFailure)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test
     fun `shared fragment contributor identities survive durable snapshots`() {
         val root = Files.createTempDirectory("amgai-skill-memory").toFile()
