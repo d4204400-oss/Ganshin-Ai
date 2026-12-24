@@ -54,7 +54,13 @@ data class GameProfileMemory(
     val actionBias: FloatArray = FloatArray(ActionType.COUNT),
     val learnedStrategies: MutableList<String> = mutableListOf(),
     val recordedMistakes: MutableList<String> = mutableListOf(),
-    val discoveredRoutes: MutableList<String> = mutableListOf()
+    val discoveredRoutes: MutableList<String> = mutableListOf(),
+    /** Durable measured outcomes grouped by the action actually dispatched. */
+    val actionOutcomeSamples: MutableMap<String, Long> = linkedMapOf(),
+    val actionOutcomeRewardSum: MutableMap<String, Double> = linkedMapOf(),
+    val actionOutcomeStateChanges: MutableMap<String, Long> = linkedMapOf(),
+    /** Counts of coarse scene transitions observed after each dispatched action. */
+    val actionSceneTransitions: MutableMap<String, Long> = linkedMapOf()
 )
 
 data class SharedSkillDescriptor(
@@ -156,6 +162,30 @@ class ExperienceMemoryStore(val rootDir: File) {
             props["strategies"]?.split('|')?.filter { it.isNotBlank() }?.let { mem.learnedStrategies.addAll(it) }
             props["mistakes"]?.split('|')?.filter { it.isNotBlank() }?.let { mem.recordedMistakes.addAll(it) }
             props["routes"]?.split('|')?.filter { it.isNotBlank() }?.let { mem.discoveredRoutes.addAll(it) }
+            props["actionOutcomeSamples"]?.split(',')?.forEach { entry ->
+                val fields = entry.split(':')
+                val key = fields.getOrNull(0)?.takeIf { it.matches(Regex("[A-Z0-9_]{1,64}")) }
+                val count = fields.getOrNull(1)?.toLongOrNull()?.coerceAtLeast(0L)
+                if (key != null && count != null) mem.actionOutcomeSamples[key] = count
+            }
+            props["actionOutcomeRewardSum"]?.split(',')?.forEach { entry ->
+                val fields = entry.split(':')
+                val key = fields.getOrNull(0)?.takeIf { it.matches(Regex("[A-Z0-9_]{1,64}")) }
+                val sum = fields.getOrNull(1)?.toDoubleOrNull()?.takeIf { it.isFinite() }
+                if (key != null && sum != null) mem.actionOutcomeRewardSum[key] = sum
+            }
+            props["actionOutcomeStateChanges"]?.split(',')?.forEach { entry ->
+                val fields = entry.split(':')
+                val key = fields.getOrNull(0)?.takeIf { it.matches(Regex("[A-Z0-9_]{1,64}")) }
+                val count = fields.getOrNull(1)?.toLongOrNull()?.coerceAtLeast(0L)
+                if (key != null && count != null) mem.actionOutcomeStateChanges[key] = count
+            }
+            props["actionSceneTransitions"]?.split(',')?.forEach { entry ->
+                val fields = entry.split(':')
+                val key = fields.getOrNull(0)?.takeIf { it.matches(Regex("[A-Z0-9_]{1,64}\\.[a-z_]{1,32}\\.[a-z_]{1,32}")) }
+                val count = fields.getOrNull(1)?.toLongOrNull()?.coerceAtLeast(0L)
+                if (key != null && count != null) mem.actionSceneTransitions[key] = count
+            }
         }
         profileCache[gameId] = mem
         return mem
@@ -179,8 +209,67 @@ class ExperienceMemoryStore(val rootDir: File) {
             appendLine("strategies=${mem.learnedStrategies.takeLast(MAX_RECENT_STRATEGIES).joinToString("|") { sanitizeField(it) }}")
             appendLine("mistakes=${mem.recordedMistakes.takeLast(MAX_RECENT_MISTAKES).joinToString("|") { sanitizeField(it) }}")
             appendLine("routes=${mem.discoveredRoutes.takeLast(MAX_RECENT_ROUTES).joinToString("|") { sanitizeField(it) }}")
+            appendLine("actionOutcomeSamples=${mem.actionOutcomeSamples.entries.joinToString(",") { "${it.key}:${it.value.coerceAtLeast(0L)}" }}")
+            appendLine("actionOutcomeRewardSum=${mem.actionOutcomeRewardSum.entries.joinToString(",") { "${it.key}:${if (it.value.isFinite()) it.value else 0.0}" }}")
+            appendLine("actionOutcomeStateChanges=${mem.actionOutcomeStateChanges.entries.joinToString(",") { "${it.key}:${it.value.coerceAtLeast(0L)}" }}")
+            appendLine("actionSceneTransitions=${mem.actionSceneTransitions.entries.joinToString(",") { "${it.key}:${it.value.coerceAtLeast(0L)}" }}")
         }
         atomicWriteText(file, text)
+    }
+
+    /**
+     * Stores durable action-to-outcome evidence for reuse across gameplay sessions.
+     * Only call after a dispatched action has a measured visual outcome.
+     */
+    @Synchronized
+    fun recordActionOutcome(
+        gameId: String,
+        actionName: String,
+        measuredReward: Double,
+        stateChanged: Boolean,
+        sceneTransitions: List<Pair<String, String>> = emptyList()
+    ) {
+        val action = actionName.takeIf { it.matches(Regex("[A-Z0-9_]{1,64}")) } ?: return
+        if (!measuredReward.isFinite()) return
+        val mem = loadOrCreateProfile(gameId)
+        mem.actionOutcomeSamples[action] = (mem.actionOutcomeSamples[action] ?: 0L) + 1L
+        mem.actionOutcomeRewardSum[action] =
+            ((mem.actionOutcomeRewardSum[action] ?: 0.0) + measuredReward).takeIf { it.isFinite() } ?: 0.0
+        if (stateChanged) {
+            mem.actionOutcomeStateChanges[action] = (mem.actionOutcomeStateChanges[action] ?: 0L) + 1L
+        }
+        sceneTransitions.forEach { (label, transition) ->
+            val safeLabel = label.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9_]+"), "_").take(32)
+            val safeTransition = transition.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9_]+"), "_").take(32)
+            if (safeLabel.isNotBlank() && safeTransition.isNotBlank()) {
+                val key = "$action.$safeLabel.$safeTransition"
+                mem.actionSceneTransitions[key] = (mem.actionSceneTransitions[key] ?: 0L) + 1L
+            }
+        }
+        // Keep the durable model compact if future action vocabularies grow.
+        while (mem.actionOutcomeSamples.size > 64) {
+            val oldest = mem.actionOutcomeSamples.keys.first()
+            mem.actionOutcomeSamples.remove(oldest)
+            mem.actionOutcomeRewardSum.remove(oldest)
+            mem.actionOutcomeStateChanges.remove(oldest)
+            mem.actionSceneTransitions.keys.removeAll { it.startsWith("$oldest.") }
+        }
+        while (mem.actionSceneTransitions.size > 256) {
+            mem.actionSceneTransitions.remove(mem.actionSceneTransitions.keys.first())
+        }
+        saveProfile(mem)
+        recordAudit(
+            LearningAuditRecord(
+                timestampMs = System.currentTimeMillis(),
+                type = LearningEventType.EXPERIENCE_STORAGE,
+                gameId = gameId,
+                step = mem.actionOutcomeSamples[action] ?: 0L,
+                weightL2Delta = 0.0,
+                loss = 0.0,
+                reward = measuredReward,
+                note = "action_outcome:$action:stateChanged=$stateChanged"
+            )
+        )
     }
 
     /**
