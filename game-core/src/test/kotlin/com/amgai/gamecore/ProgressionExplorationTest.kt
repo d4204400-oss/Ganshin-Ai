@@ -180,6 +180,48 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun collectionObjectiveDoesNotInteractWithoutAVisibleReliableTarget() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val line = RecognizedText(
+            "Collect the crystal chunks",
+            NormalizedBox(0.04f, 0.12f, 0.72f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        coordinator.observe(listOf(line), 1_000L, null, null)
+        val guidance = coordinator.observe(listOf(line), 2_200L, null, null)
+
+        assertEquals(QuestObjectiveKind.COLLECT, guidance.activeObjective)
+        assertEquals(0f, guidance.actionBias[ActionType.INTERACT.index], 1e-6f)
+        assertTrue(guidance.actionBias[ActionType.MOVE_NORTH.index] > 0f)
+    }
+
+    @Test
+    fun collectionObjectiveInteractsOnlyWhenReliableTargetIsCentered() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val line = RecognizedText(
+            "Collect the crystal chunks",
+            NormalizedBox(0.04f, 0.12f, 0.72f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        coordinator.observe(listOf(line), 1_000L, null, null)
+        coordinator.observe(listOf(line), 2_200L, null, null)
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val scene = SceneAnalyzer().analyze(frame).copy(
+            trackedEntities = listOf(
+                EntityTrack(
+                    id = 51L,
+                    box = NormalizedBox(0.44f, 0.44f, 0.12f, 0.12f, "resource_candidate", 0.78f),
+                    ageFrames = 3,
+                    missedFrames = 0
+                )
+            )
+        )
+
+        val guidance = coordinator.observe(emptyList(), 0L, scene, null)
+        assertTrue(guidance.actionBias[ActionType.INTERACT.index] > 0f)
+    }
+
+    @Test
     fun followAndInvestigateObjectivesAreRecognizedFromEnglishHudText() {
         val follow = ProgressionExplorationCoordinator()
         val followLine = RecognizedText(
