@@ -551,7 +551,9 @@ class RealGameController(
                         intrinsicReward = intrinsic,
                         done = false,
                         nextObs = obsAfter,
-                        hiddenIn = curHidden
+                        hiddenIn = curHidden,
+                        behaviorProbs = policy.probs.copyOf(),
+                        policyTemperature = policy.temperature
                     )
                 )
             }
