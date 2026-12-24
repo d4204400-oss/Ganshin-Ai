@@ -186,4 +186,22 @@ class LearnedSkillLibraryTest {
         library.cancelPendingStep("game_a")
         assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_a", 1L)?.action)
     }
+
+    @Test
+    fun `snapshot persists an unfinished route without closing the live sequence`() {
+        val library = LearnedSkillLibrary()
+        library.observe("game_pending", 30L, ActionType.MOVE_NORTH, floatArrayOf(0.2f), 0.3, true)
+
+        val checkpoint = library.snapshot()
+        assertEquals(1, checkpoint.size)
+        assertEquals(1, checkpoint.single().steps.size)
+
+        // The live sequence remains open and can still grow after the checkpoint.
+        library.observe("game_pending", 31L, ActionType.JUMP, floatArrayOf(0.4f), 0.5, false)
+        assertEquals(1, library.size())
+        assertEquals(2, library.snapshot().single().steps.size)
+
+        val restored = LearnedSkillLibrary().apply { restore(checkpoint) }
+        assertEquals(ActionType.MOVE_NORTH, restored.nextStep("game_pending", 30L)?.action)
+    }
 }
