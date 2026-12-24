@@ -33,6 +33,22 @@ internal fun sceneTemporalSignal(events: List<SceneTemporalEvent>): Float {
     return if (signals.isEmpty()) 0f else signals.average().toFloat().coerceIn(0f, 1f)
 }
 
+/**
+ * Recovery memory is updated only when the forward obstacle field measurably clears.
+ * Whole-frame pixel changes are intentionally excluded because camera rotation alone
+ * can create a large visual delta without moving the character around the obstacle.
+ */
+internal fun recoveryProgressReward(
+    frontObstacleBefore: Float,
+    frontObstacleAfter: Float
+): Float? {
+    if (!frontObstacleBefore.isFinite() || !frontObstacleAfter.isFinite()) return null
+    if (frontObstacleBefore < 0.20f) return null
+    val obstacleRelief = frontObstacleBefore - frontObstacleAfter
+    if (obstacleRelief < 0.025f) return null
+    return (obstacleRelief * 4.0f).coerceIn(0.0f, 0.8f)
+}
+
 internal fun hudSemanticSignal(recognizedText: List<RecognizedText>): Float {
     val categoryWeights = mapOf(
         "interaction_prompt" to 0.25f,
@@ -551,12 +567,21 @@ class RealGameController(
                     ActionType.MOVE_WEST, ActionType.MOVE_EAST, ActionType.MOVE_NORTH
                 )
             ) {
-                learnedSkillLibrary.recordRecoveryOutcome(
-                    gameId = gameId,
-                    signature = beforeSignature,
-                    action = effectiveAction,
-                    reward = (visualDelta - if (stateChanged) 0f else 0.04f).toDouble()
+                // Reward only a measured reduction in the forward obstruction field.
+                // Camera pans and unrelated animation can change the RGB signature,
+                // but cannot by themselves teach this recovery-direction preference.
+                val recoveryReward = recoveryProgressReward(
+                    preliminary.frontObstacleDensity,
+                    afterPreliminary.frontObstacleDensity
                 )
+                if (recoveryReward != null) {
+                    learnedSkillLibrary.recordRecoveryOutcome(
+                        gameId = gameId,
+                        signature = beforeSignature,
+                        action = effectiveAction,
+                        reward = recoveryReward.toDouble()
+                    )
+                }
             }
             if (stateChanged) {
                 consecutiveStuckCount = 0
