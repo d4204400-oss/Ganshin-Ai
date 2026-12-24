@@ -201,8 +201,10 @@ class SceneEntityTracker(
     private data class MutableTrack(
         val id: Long,
         var box: NormalizedBox,
+        val detectionLabel: String = box.label,
         var ageFrames: Int = 1,
-        var missedFrames: Int = 0
+        var missedFrames: Int = 0,
+        var motionEvidence: Int = 0
     )
 
     private val tracks = linkedMapOf<Long, MutableTrack>()
@@ -236,7 +238,7 @@ class SceneEntityTracker(
         for (region in regions.sortedByDescending { it.confidence }) {
             val candidate = unmatched
                 .asSequence()
-                .filter { it.box.label == region.label }
+                .filter { it.detectionLabel == region.label }
                 .map { track ->
                     track to kotlin.math.hypot(
                         (track.box.centerX - region.centerX).toDouble(),
@@ -257,13 +259,25 @@ class SceneEntityTracker(
                     (previousBox.centerX - region.centerX).toDouble(),
                     (previousBox.centerY - region.centerY).toDouble()
                 ).toFloat()
-                candidate.box = region
+                if (candidate.detectionLabel == "blue_actor_candidate" && displacement >= 0.025f) {
+                    candidate.motionEvidence++
+                }
+                val semanticRegion = if (
+                    candidate.detectionLabel == "blue_actor_candidate" &&
+                    candidate.motionEvidence >= 2
+                ) {
+                    region.copy(
+                        label = "enemy_candidate",
+                        confidence = maxOf(region.confidence, 0.54f).coerceAtMost(0.58f)
+                    )
+                } else region
+                candidate.box = semanticRegion
                 candidate.ageFrames++
                 candidate.missedFrames = 0
                 unmatched.remove(candidate)
                 if (candidate.ageFrames >= 2 && displacement >= 0.035f) {
                     events.add(SceneTemporalEvent(
-                        candidate.id, region.label, "moved", region, region.confidence
+                        candidate.id, semanticRegion.label, "moved", semanticRegion, semanticRegion.confidence
                     ))
                 }
             }
@@ -462,6 +476,7 @@ class SceneAnalyzer(
                         r > 0.65f && g < 0.35f && b < 0.35f -> "enemy_or_hazard"
                         r > 0.7f && g > 0.6f && b < 0.3f -> "chest_or_reward"
                         g > 0.6f && r < 0.35f -> "player_or_safe"
+                        b > 0.6f && r < 0.35f && g < 0.55f -> "blue_actor_candidate"
                         b > 0.6f && r < 0.35f -> "energy_or_portal"
                         else -> "salient_object"
                     }
