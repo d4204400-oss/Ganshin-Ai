@@ -323,7 +323,7 @@ class ProgressionExplorationCoordinator(
         private const val QUEST_PREFIX = "amgai:quest:"
         private const val WORLD_PREFIX = "amgai:world:"
         private val KNOWN_LANDMARK_LABELS = setOf(
-            "chest_or_reward", "energy_or_portal", "salient_object", "player_or_safe"
+            "chest_or_reward", "energy_or_portal", "salient_object"
         )
     }
 }
