@@ -74,6 +74,24 @@ internal fun approachMovementPreference(
     return (0.06f + 0.22f * progressScale * rangeScale).coerceIn(0.06f, 0.28f)
 }
 
+/**
+ * Lateral movement preference for bringing an off-center target toward the
+ * useful view area. It fades near the target to avoid circling at close range.
+ */
+internal fun lateralAlignmentPreference(
+    horizontalOffset: Float,
+    apparentArea: Float,
+    nearArea: Float
+): Float {
+    if (!horizontalOffset.isFinite()) return 0f
+    val offsetStrength = ((kotlin.math.abs(horizontalOffset) - 0.08f) / 0.32f)
+        .coerceIn(0f, 1f)
+    val area = apparentArea.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
+    val near = nearArea.takeIf { it.isFinite() && it > 0f } ?: return 0f
+    val distanceScale = (1f - area / near).coerceIn(0f, 1f)
+    return (0.12f * offsetStrength * distanceScale).coerceIn(0f, 0.12f)
+}
+
 /** Soft preferences and descriptive state supplied to the gameplay policy. */
 data class GameplayGuidance(
     val actionBias: FloatArray = FloatArray(ActionType.COUNT),
@@ -259,14 +277,18 @@ class ProgressionExplorationCoordinator(
         targetHorizontalOffset?.let { offset ->
             when {
                 offset > 0.12f -> {
-                    // Camera alignment and lateral movement work together: turning
-                    // alone can center a landmark while leaving the character stationary.
+                    // Camera alignment and lateral movement work together. Fade
+                    // strafing as the target grows near to avoid circling around it.
                     bias[ActionType.CAM_RIGHT.index] += 0.10f
-                    bias[ActionType.MOVE_EAST.index] += 0.08f
+                    bias[ActionType.MOVE_EAST.index] += lateralAlignmentPreference(
+                        offset, targetApparentArea, INTERACTION_READY_AREA
+                    )
                 }
                 offset < -0.12f -> {
                     bias[ActionType.CAM_LEFT.index] += 0.10f
-                    bias[ActionType.MOVE_WEST.index] += 0.08f
+                    bias[ActionType.MOVE_WEST.index] += lateralAlignmentPreference(
+                        offset, targetApparentArea, INTERACTION_READY_AREA
+                    )
                 }
                 else -> bias[ActionType.MOVE_NORTH.index] += 0.04f
             }
