@@ -257,7 +257,7 @@ class LearnedSkillLibrary {
             // so a session ending immediately afterward cannot leave its use uncounted.
             programs[skillId] = updated.copy(
                 uses = updated.uses + 1,
-                evidenceCount = updated.evidenceCount + 1L,
+                evidenceCount = if (updated.derivedFromComposition) updated.evidenceCount else updated.evidenceCount + 1L,
                 localOutcomeSamples = if (updated.sourceSkillId != null || updated.derivedFromComposition) updated.localOutcomeSamples + 1 else updated.localOutcomeSamples
             )
             val trigger = activeTriggerByGame[gameId] ?: active.triggerSignature
