@@ -447,7 +447,10 @@ class ProgressionExplorationCoordinator(
         routeOutcome: Float
     ) {
         pendingResourceInteractionAge++
-        if (stateSignature == null || !actionDispatched || !outcomeMeasured || lastAction == null) {
+        val routeObservationReliable = scene?.cameraMotionLikely != true
+        if (stateSignature == null || !routeObservationReliable ||
+            !actionDispatched || !outcomeMeasured || lastAction == null
+        ) {
             previousMeasuredRouteStep = null
         }
         targetInteractionAligned = false
@@ -464,7 +467,7 @@ class ProgressionExplorationCoordinator(
             if (previous != null && previous != stateSignature) {
                 val edge = WORLD_PREFIX + "edge:" + previous + ">" + stateSignature
                 if (landmarkMarkers.add(edge)) pendingWorldMarkers.add(edge)
-                if (actionDispatched && outcomeMeasured && lastAction != null) {
+                if (routeObservationReliable && actionDispatched && outcomeMeasured && lastAction != null) {
                     recordRouteEvidence(
                         previous, lastAction, stateSignature,
                         routeOutcome, stateChanged
@@ -477,7 +480,7 @@ class ProgressionExplorationCoordinator(
                 // signature remains unchanged. Keep this evidence tied to the action
                 // actually dispatched and its measured outcome; no visual change alone
                 // is never treated as a failure.
-                if (actionDispatched && outcomeMeasured && lastAction != null) {
+                if (routeObservationReliable && actionDispatched && outcomeMeasured && lastAction != null) {
                     recordRouteEvidence(
                         previous, lastAction, stateSignature,
                         routeOutcome, stateChanged
