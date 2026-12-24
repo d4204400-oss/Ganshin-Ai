@@ -362,7 +362,10 @@ class ProgressionExplorationCoordinator(
             it.missedFrames == 0 && it.ageFrames >= 2 && it.box.confidence >= 0.54f
         }
         val hostileEntities = reliable.filter {
-            it.box.label == "enemy_or_hazard" || it.box.label == "enemy_candidate"
+            // Match the live combat policy: color/label proposals without independent
+            // temporal motion evidence must not trigger target-approach guidance.
+            it.motionEvidence > 0 &&
+                (it.box.label == "enemy_or_hazard" || it.box.label == "enemy_candidate")
         }
         combatTargetVisible = hostileEntities.isNotEmpty()
         val desiredLabels = when (activeObjective) {
