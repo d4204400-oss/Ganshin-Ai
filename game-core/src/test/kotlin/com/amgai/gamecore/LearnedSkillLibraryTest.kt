@@ -479,6 +479,44 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `repeated route evidence counters saturate without corrupting totals`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(LearnedSkillProgram(
+            skillId = "saturated_repeat_route",
+            gameId = "game_saturated_repeat",
+            triggerSignature = 10L,
+            steps = listOf(LearnedSkillStep(
+                ActionType.MOVE_EAST,
+                expectedStateSignature = 10L,
+                nextStateSignature = 20L,
+                measuredOutcomeSum = Double.MAX_VALUE,
+                measuredOutcomeSamples = Long.MAX_VALUE,
+                delayedOutcomeSum = Double.MAX_VALUE,
+                delayedOutcomeSamples = Long.MAX_VALUE
+            )),
+            accumulatedOutcome = Double.MAX_VALUE,
+            uses = 0L,
+            evidenceCount = Long.MAX_VALUE
+        )))
+
+        library.observe("game_saturated_repeat", 10L, ActionType.MOVE_EAST,
+            floatArrayOf(0.1f), 1.0, false, nextStateSignature = 20L)
+        library.flushPending("game_saturated_repeat")
+
+        val saved = library.snapshot().single {
+            it.skillId == "saturated_repeat_route"
+        }
+        val step = saved.steps.single()
+        assertEquals(Long.MAX_VALUE, saved.evidenceCount)
+        assertEquals(Long.MAX_VALUE, step.measuredOutcomeSamples)
+        assertEquals(Long.MAX_VALUE, step.delayedOutcomeSamples)
+        assertEquals(Double.MAX_VALUE, saved.accumulatedOutcome)
+        assertTrue(saved.accumulatedOutcome.isFinite())
+        assertEquals(Double.MAX_VALUE, step.measuredOutcomeSum)
+        assertEquals(Double.MAX_VALUE, step.delayedOutcomeSum)
+    }
+
+    @Test
     fun `replay evidence counters saturate instead of wrapping`() {
         val library = LearnedSkillLibrary()
         library.restore(listOf(LearnedSkillProgram(
