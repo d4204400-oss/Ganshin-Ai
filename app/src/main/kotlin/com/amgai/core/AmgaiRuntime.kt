@@ -390,20 +390,30 @@ object AmgaiRuntime {
 
         realGameJob = runtimeScope.launch {
             var lastOcrFrameTimestampMs = 0L
-            var latestRecognizedText = emptyList<com.amgai.gamecore.RecognizedText>()
+            @Volatile var latestRecognizedText = emptyList<com.amgai.gamecore.RecognizedText>()
+            var ocrJob: Job? = null
             var lastSaveMs = System.currentTimeMillis()
             var pendingGameId = pendingSessionGameId.ifBlank { currentControlGameId }
             var episodeIdx = memoryStore.loadOrCreateProfile(pendingGameId).episodesPlayed + 1
 
             while (isActive) {
                 val ocrFrameTimestamp = frameSource.latestFrameTimestampMs()
-                if (ocrFrameTimestamp > 0L && ocrFrameTimestamp - lastOcrFrameTimestampMs >= 1200L) {
+                if (
+                    ocrFrameTimestamp > 0L &&
+                    ocrFrameTimestamp - lastOcrFrameTimestampMs >= 1200L &&
+                    (ocrJob == null || ocrJob?.isActive == false)
+                ) {
                     val ocrFrame = frameSource.latestFrame()
                     if (ocrFrame != null) {
-                        latestRecognizedText = runCatching {
-                            OnDeviceTextRecognizer.recognize(ocrFrame)
-                        }.getOrDefault(latestRecognizedText)
                         lastOcrFrameTimestampMs = ocrFrameTimestamp
+                        // OCR runs as a single child task; the gameplay loop consumes the
+                        // latest completed result and never waits for ML Kit inference.
+                        ocrJob = launch(Dispatchers.Default) {
+                            val recognized = runCatching {
+                                OnDeviceTextRecognizer.recognize(ocrFrame)
+                            }.getOrNull()
+                            if (recognized != null) latestRecognizedText = recognized
+                        }
                     }
                 }
                 var activeGid = currentControlGameId
