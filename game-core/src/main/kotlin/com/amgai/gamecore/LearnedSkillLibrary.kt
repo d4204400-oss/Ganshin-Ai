@@ -835,10 +835,19 @@ class LearnedSkillLibrary {
         val steps = history.map { observed ->
             val previousSamples = observed.step.measuredOutcomeSamples.coerceAtLeast(0L)
             val previousSum = observed.step.measuredOutcomeSum.takeIf { it.isFinite() } ?: 0.0
-            observed.step.copy(
-                measuredOutcomeSum = previousSum + observed.outcome,
-                measuredOutcomeSamples = previousSamples + 1L
-            )
+            if (previousSamples > 0L) {
+                // A restored pending snapshot already contains this observation.
+                // Do not count it again when the unfinished route is finalized.
+                observed.step.copy(
+                    measuredOutcomeSum = previousSum,
+                    measuredOutcomeSamples = previousSamples
+                )
+            } else {
+                observed.step.copy(
+                    measuredOutcomeSum = previousSum + observed.outcome,
+                    measuredOutcomeSamples = 1L
+                )
+            }
         }
         val id = buildString {
             append(gameId)
