@@ -104,7 +104,14 @@ internal fun combatEngagementBias(hostiles: List<EntityTrack>): FloatArray {
             it.ageFrames >= 2 && it.missedFrames == 0 && it.box.confidence >= 0.54f &&
                 (it.box.label == "enemy_or_hazard" || it.box.label == "enemy_candidate")
         }
-        .maxByOrNull { (it.box.w * it.box.h).coerceAtLeast(0f) }
+        .maxByOrNull {
+            val area = (it.box.w * it.box.h).coerceAtLeast(0f)
+            val approach = ((area - 0.0025f) / 0.0155f).coerceIn(0f, 1f)
+            // Select by corroborated evidence first, while allowing proximity to
+            // break ties. A large color-like false positive must not eclipse a
+            // smaller, persistent and independently moving hostile track.
+            combatEvidenceStrength(it) * (0.35f + 0.65f * approach)
+        }
         ?: return bias
 
     val area = (target.box.w * target.box.h).coerceAtLeast(0f)
