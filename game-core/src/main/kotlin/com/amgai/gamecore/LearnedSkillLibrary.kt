@@ -368,14 +368,26 @@ class LearnedSkillLibrary {
         // Recombine at any measured intermediate transition, not only at route ends.
         // Generated composites are retained as alternatives but are not recursively used
         // as ingredients; this keeps discovery productive without combinatorial growth.
-        val components = programs.values.filter {
-            it.gameId == gameId && it.skillId != learned.skillId &&
-                !it.skillId.startsWith("compose_") && it.steps.isNotEmpty() &&
-                skillScore(it).isFinite() && skillScore(it) > 0.0
+        // Index continuations by their measured entry state. This avoids scanning
+        // every possible pair as the open-ended skill library grows.
+        // Uncalibrated transfers are hypotheses, not valid composition ingredients.
+        val components = programs.values.filter { program ->
+            program.gameId == gameId &&
+                !program.skillId.startsWith("compose_") &&
+                program.steps.isNotEmpty() &&
+                (program.sourceSkillId == null || program.targetCalibrationSamples > 0L) &&
+                program.steps.all { it.expectedStateSignature != null && it.nextStateSignature != null } &&
+                skillScore(program).isFinite() && skillScore(program) > 0.0
         }
-        for (candidate in components) {
-            composeAtMeasuredTransitions(gameId, candidate, learned)
-            composeAtMeasuredTransitions(gameId, learned, candidate)
+        val continuationsByTrigger = components.groupBy { it.triggerSignature }
+        for (prefix in components) {
+            for (edge in prefix.steps) {
+                val nextState = edge.nextStateSignature ?: continue
+                for (continuation in continuationsByTrigger[nextState].orEmpty()) {
+                    if (continuation.skillId == prefix.skillId) continue
+                    composeAtMeasuredTransitions(gameId, prefix, continuation)
+                }
+            }
         }
         // Preserve useful continuations as independently replayable skills. This lets
         // later visits start from an intermediate state without replaying the old prefix.
@@ -448,6 +460,10 @@ class LearnedSkillLibrary {
         prefixRoute: LearnedSkillProgram,
         continuation: LearnedSkillProgram
     ) {
+        if (prefixRoute.gameId != gameId || continuation.gameId != gameId ||
+            prefixRoute.sourceSkillId?.let { prefixRoute.targetCalibrationSamples == 0L } == true ||
+            continuation.sourceSkillId?.let { continuation.targetCalibrationSamples == 0L } == true
+        ) return
         val continuationScore = skillScore(continuation)
         val prefixScore = skillScore(prefixRoute)
         if (!continuationScore.isFinite() || !prefixScore.isFinite() ||

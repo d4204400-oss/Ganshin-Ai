@@ -2,6 +2,7 @@ package com.amgai.gamecore
 
 import com.amgai.aicore.ActionType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -680,5 +681,40 @@ class LearnedSkillLibraryTest {
         ))
         assertEquals(0L, gapLibrary.snapshot().first { it.skillId == gap.skillId }.targetCalibrationSamples)
         assertNull(gapLibrary.nextStep("target_gap", 70L))
+    }
+    
+    @Test
+    fun `uncalibrated transferred hypotheses are not used as composition ingredients`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "unverified_transfer",
+                gameId = "target_composition",
+                triggerSignature = 20L,
+                steps = listOf(
+                    LearnedSkillStep(
+                        ActionType.JUMP,
+                        expectedStateSignature = 20L,
+                        nextStateSignature = 30L
+                    )
+                ),
+                accumulatedOutcome = 0.0,
+                sourceSkillId = "source_skill",
+                sourceGameId = "source_game",
+                inheritedPriorOutcome = 3.0,
+                targetCalibrationSamples = 0L
+            )
+        ))
+
+        library.observe(
+            "target_composition", 10L, ActionType.MOVE_EAST,
+            floatArrayOf(0.2f), 1.0, false, nextStateSignature = 20L
+        )
+
+        assertTrue(library.snapshot().none {
+            it.skillId.startsWith("compose_") &&
+                it.triggerSignature == 10L
+        })
+        assertNull(library.nextStep("target_composition", 10L))
     }
 }
