@@ -214,4 +214,48 @@ class ExperienceMemoryStoreTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `episode retry with the same id commits metrics and ledger exactly once`() {
+        val root = Files.createTempDirectory("amgai-episode-idempotency").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val record = EpisodeRecord(
+                timestampMs = 1_735_000_000_000L,
+                gameId = "genshin_impact",
+                episodeIndex = 7,
+                totalReward = 2.5,
+                extrinsicReward = 1.5,
+                intrinsicReward = 1.0,
+                explorationCoverage = 0.4f,
+                enemiesDefeated = 2,
+                itemsCollected = 3,
+                puzzlesSolved = 1,
+                stuckEvents = 0,
+                steps = 12,
+                loss = 0.02,
+                weightDelta = 0.001,
+                learningType = LearningEventType.EXPERIENCE_STORAGE,
+                episodeId = "stable_episode_retry_7"
+            )
+
+            assertEquals(true, store.recordEpisode(record))
+            assertEquals(true, store.recordEpisode(record))
+
+            val restored = ExperienceMemoryStore(root).loadOrCreateProfile("genshin_impact")
+            assertEquals(1, restored.episodesPlayed)
+            assertEquals(2, restored.totalEnemiesDefeated)
+            assertEquals(3, restored.totalItemsCollected)
+            assertEquals(1, restored.totalPuzzlesSolved)
+            assertEquals(2.5, restored.avgReward, 1e-9)
+
+            val ledger = root.resolve("games/genshin_impact/episodes.tsv")
+            assertEquals(2, ledger.readLines().size)
+            assertEquals(1, ledger.readLines().count { it.endsWith("stable_episode_retry_7") })
+            val audit = root.resolve("shared/audit.tsv")
+            assertEquals(1, audit.readLines().count { it.contains("episode_7_stable_episode_retry_7") })
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
