@@ -1959,4 +1959,39 @@ class LearnedSkillLibraryTest {
         assertTrue(fragments.any { it.steps.size == 2 })
     }
 
+
+    @Test
+    fun `delayed-only step evidence contributes to skill selection`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "route_a_without_step_feedback",
+                gameId = "game_delayed_selection",
+                triggerSignature = 88L,
+                steps = listOf(LearnedSkillStep(ActionType.MOVE_EAST)),
+                accumulatedOutcome = 0.0,
+                evidenceCount = 1L,
+                uses = 1L
+            ),
+            LearnedSkillProgram(
+                skillId = "route_z_with_delayed_feedback",
+                gameId = "game_delayed_selection",
+                triggerSignature = 88L,
+                steps = listOf(LearnedSkillStep(
+                    ActionType.MOVE_NORTH,
+                    delayedOutcomeSum = 8.0,
+                    delayedOutcomeSamples = 4L
+                )),
+                accumulatedOutcome = 0.0,
+                evidenceCount = 1L,
+                uses = 1L
+            )
+        ))
+
+        assertEquals(
+            ActionType.MOVE_NORTH,
+            library.nextStep("game_delayed_selection", 88L)?.action
+        )
+    }
+
 }
