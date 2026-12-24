@@ -25,6 +25,34 @@ class GameCoreTest {
     }
 
     @Test
+    fun `action effect ignores HUD and virtual control corner changes`() {
+        val env = OpenWorldArenaSim()
+        val analyzer = SceneAnalyzer()
+        val initial = analyzer.analyze(env.reset(21L).frame).observation
+        val width = AmgaiConfig().gridW
+        val height = AmgaiConfig().gridH
+        val plane = width * height
+        val hudOnly = initial.visualGrid.copyOf()
+        for (channel in 0 until 3) {
+            for (x in 0 until width) {
+                hudOnly[channel * plane + x] = (hudOnly[channel * plane + x] + 0.4f).coerceAtMost(1f)
+            }
+        }
+        assertEquals(0f, analyzer.measureActionEffect(initial, initial.copy(visualGrid = hudOnly)), 0.0001f)
+
+        val worldChanged = initial.visualGrid.copyOf()
+        val centerCell = (height / 2) * width + width / 2
+        for (channel in 0 until 3) {
+            val index = channel * plane + centerCell
+            worldChanged[index] = if (worldChanged[index] > 0.5f) 0.05f else 0.95f
+        }
+        assertTrue(
+            "Changes in the central world view should remain measurable",
+            analyzer.measureActionEffect(initial, initial.copy(visualGrid = worldChanged)) > 0f
+        )
+    }
+
+    @Test
     fun `entity tracker merges adjacent detections and preserves identity across frames`() {
         val tracker = SceneEntityTracker()
         val first = tracker.update(listOf(
