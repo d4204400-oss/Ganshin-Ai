@@ -7,6 +7,7 @@ import android.os.StatFs
 import com.amgai.aicore.ActionType
 import com.amgai.aicore.AmgaiNetwork
 import com.amgai.aicore.CheckpointIO
+import com.amgai.aicore.LearningAuditRecord
 import com.amgai.aicore.LearningEventType
 import com.amgai.aicore.ModelEngineRegistry
 import com.amgai.devengine.AutonomousDevEngine
