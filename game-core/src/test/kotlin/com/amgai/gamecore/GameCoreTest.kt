@@ -84,6 +84,26 @@ class GameCoreTest {
     }
 
     @Test
+    fun `coherent landmark translation is treated as camera motion without pixel energy cue`() {
+        val tracker = SceneEntityTracker()
+        val before = listOf(
+            NormalizedBox(0.10f, 0.20f, 0.06f, 0.06f, "landmark", 0.90f),
+            NormalizedBox(0.42f, 0.30f, 0.06f, 0.06f, "landmark", 0.90f),
+            NormalizedBox(0.72f, 0.62f, 0.06f, 0.06f, "landmark", 0.90f)
+        )
+        tracker.updateWithEvents(before)
+        val after = before.map {
+            it.copy(x = it.x + 0.04f, y = it.y + 0.01f)
+        }
+        val shifted = tracker.updateWithEvents(after, sceneMotionEnergy = 0f)
+        assertTrue(
+            "A shared landmark shift should not be counted as independent actor motion",
+            shifted.tracks.all { it.motionEvidence == 0 }
+        )
+        assertTrue(shifted.events.none { it.transition == "moved" })
+    }
+
+    @Test
     fun `camera pan does not emit false entity disappearance events`() {
         val tracker = SceneEntityTracker(maxMissedFrames = 0)
         tracker.updateWithEvents(listOf(
