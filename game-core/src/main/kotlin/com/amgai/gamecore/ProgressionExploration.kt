@@ -8,7 +8,7 @@ import java.util.Locale
  * These are hints for the learned policy, never a fixed route or action mask.
  */
 enum class QuestObjectiveKind {
-    NAVIGATE, DEFEAT, INTERACT, COLLECT, INVESTIGATE, UNLOCK, EXPLORE
+    NAVIGATE, DEFEAT, INTERACT, COLLECT, INVESTIGATE, UNLOCK, PREREQUISITE, EXPLORE
 }
 
 /** Soft preferences and descriptive state supplied to the gameplay policy. */
@@ -127,6 +127,12 @@ class ProgressionExplorationCoordinator(
             QuestObjectiveKind.INVESTIGATE -> {
                 bias[ActionType.EXPLORE_BURST.index] += 0.18f
                 bias[ActionType.INTERACT.index] += 0.14f
+            }
+            QuestObjectiveKind.PREREQUISITE -> {
+                // A locked area or rank gate is remembered as a blocker; favor
+                // finding an available prerequisite rather than repeating interaction.
+                bias[ActionType.EXPLORE_BURST.index] += 0.22f
+                bias[ActionType.MOVE_WEST.index] += 0.05f
             }
             QuestObjectiveKind.EXPLORE, null -> {
                 bias[ActionType.EXPLORE_BURST.index] += 0.14f
@@ -275,6 +281,7 @@ class ProgressionExplorationCoordinator(
     private fun objectiveFrom(text: String): QuestObjectiveKind? {
         val t = text
         return when {
+            containsAny(t, "adventure rank", "rank required", "required to unlock", "locked until", "area is locked", "region is locked", "متطلبات الفتح", "رتبة المغامرة") -> QuestObjectiveKind.PREREQUISITE
             containsAny(t, "defeat", "slay", "eliminate", "اهزم", "اقض على") -> QuestObjectiveKind.DEFEAT
             containsAny(t, "talk to", "speak to", "interact", "talk with", "accept", "confirm", "select", "continue", "تحدث إلى", "تفاعل") -> QuestObjectiveKind.INTERACT
             containsAny(t, "collect", "gather", "obtain", "pick up", "اجمع", "احصل على") -> QuestObjectiveKind.COLLECT
