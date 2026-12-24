@@ -3,6 +3,7 @@ package com.amgai.gamecore
 import com.amgai.aicore.ActionType
 import com.amgai.aicore.AmgaiNetwork
 import com.amgai.aicore.LearningEventType
+import com.amgai.aicore.AmgaiConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -753,4 +754,55 @@ class RealGameBridgeTest {
         assertTrue(result.all { it.isFinite() })
         assertEquals(base[ActionType.IDLE.index], result[ActionType.IDLE.index], 1e-6f)
     }
+    @Test
+    fun `spatial scene signature ignores temporal and salience channels`() {
+        val config = AmgaiConfig()
+        val plane = config.gridW * config.gridH
+        val analyzer = SceneAnalyzer()
+        val first = FloatArray(config.gridChannels * plane)
+        val second = FloatArray(config.gridChannels * plane)
+        for (y in 0 until config.gridH) {
+            for (x in 0 until config.gridW) {
+                val index = y * config.gridW + x
+                val value = x.toFloat() / (config.gridW - 1).coerceAtLeast(1)
+                for (channel in 0 until 3) {
+                    first[channel * plane + index] = value
+                    second[channel * plane + index] = value
+                }
+                second[3 * plane + index] = 1f - value
+                second[4 * plane + index] = (index % 3) / 2f
+                second[5 * plane + index] = 1f
+            }
+        }
+        assertEquals(
+            "Animation, edge, and salience channels must not redefine scene identity",
+            analyzer.visualStateSignature(first),
+            analyzer.visualStateSignature(second)
+        )
+    }
+
+    @Test
+    fun `spatial scene signature distinguishes reversed visual structure`() {
+        val config = AmgaiConfig()
+        val plane = config.gridW * config.gridH
+        val analyzer = SceneAnalyzer()
+        val leftToRight = FloatArray(config.gridChannels * plane)
+        val rightToLeft = FloatArray(config.gridChannels * plane)
+        for (y in 0 until config.gridH) {
+            for (x in 0 until config.gridW) {
+                val index = y * config.gridW + x
+                val value = x.toFloat() / (config.gridW - 1).coerceAtLeast(1)
+                for (channel in 0 until 3) {
+                    leftToRight[channel * plane + index] = value
+                    rightToLeft[channel * plane + index] = 1f - value
+                }
+            }
+        }
+        assertTrue(
+            "Spatially reversed scenes should not share the same signature",
+            analyzer.visualStateSignature(leftToRight) !=
+                analyzer.visualStateSignature(rightToLeft)
+        )
+    }
+
 }
