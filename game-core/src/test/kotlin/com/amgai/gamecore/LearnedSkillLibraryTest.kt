@@ -64,7 +64,7 @@ class LearnedSkillLibraryTest {
     @Test
     fun `flush preserves a partial sequence before a state transition`() {
         val library = LearnedSkillLibrary()
-        library.observe("game_c", 77L, ActionType.MOVE_NORTH, floatArrayOf(0.2f), 0.15, false)
+        library.observe("game_c", 77L, ActionType.MOVE_NORTH, floatArrayOf(0.2f), 0.15, true)
         library.observe("game_c", 78L, ActionType.JUMP, floatArrayOf(0.4f), 0.10, false)
 
         assertEquals(1, library.flushPending("game_c"))
@@ -151,7 +151,8 @@ class LearnedSkillLibraryTest {
         assertEquals(ActionType.MOVE_NORTH, alternative!!.steps.first().action)
         assertEquals(20L, alternative.steps.first().nextStateSignature)
         assertEquals(20L, alternative.steps.last().expectedStateSignature)
-        assertTrue(alternative.accumulatedOutcome > 0.0)
+        assertEquals(0.0, alternative.accumulatedOutcome, 1e-6)
+        assertTrue(alternative.inheritedPriorOutcome > 0.0)
     }
 
     @Test
@@ -179,8 +180,9 @@ class LearnedSkillLibraryTest {
         assertNotNull(suffix)
         assertEquals(ActionType.JUMP, suffix!!.steps.first().action)
         assertEquals(ActionType.INTERACT, suffix.steps.last().action)
-        assertTrue(suffix.accumulatedOutcome > 0.0)
-        assertTrue(suffix.accumulatedOutcome < 1.5)
+        assertEquals(0.0, suffix.accumulatedOutcome, 1e-6)
+        assertTrue(suffix.inheritedPriorOutcome > 0.0)
+        assertTrue(suffix.inheritedPriorOutcome < 1.5)
 
         assertEquals(ActionType.JUMP, library.nextStep("game_suffix", 110L)?.action)
         assertEquals(ActionType.INTERACT, library.nextStep("game_suffix", 120L)?.action)
@@ -325,7 +327,7 @@ class LearnedSkillLibraryTest {
         library.restore(listOf(LearnedSkillProgram(
             skillId = "origin_skill", gameId = "origin", triggerSignature = 1L,
             steps = listOf(LearnedSkillStep(ActionType.MOVE_EAST)),
-            accumulatedOutcome = 8.0, uses = 3L
+            accumulatedOutcome = 8.0, uses = 3L, evidenceCount = 4L
         )))
         val firstTransfer = library.transferSkillToGame(
             "origin_skill", "middle", 10L, setOf(ActionType.MOVE_EAST)
@@ -360,6 +362,9 @@ class LearnedSkillLibraryTest {
         val target = library.transferSkillToGame(
             "source_lineage", "new_game", 90L, setOf(ActionType.MOVE_EAST)
         )!!
+        assertTrue(library.calibrateTransferredSkill(target.skillId, listOf(
+            LearnedSkillStep(ActionType.MOVE_EAST, expectedStateSignature = 90L, nextStateSignature = 91L)
+        )))
         assertEquals("source_lineage", target.sourceSkillId)
         assertEquals("origin_game", target.sourceGameId)
         assertEquals(0.0, target.accumulatedOutcome, 1e-9)
@@ -381,11 +386,14 @@ class LearnedSkillLibraryTest {
         library.restore(listOf(LearnedSkillProgram(
             skillId = "source_prior", gameId = "origin", triggerSignature = 2L,
             steps = listOf(LearnedSkillStep(ActionType.JUMP)),
-            accumulatedOutcome = 12.0, uses = 2L
+            accumulatedOutcome = 12.0, uses = 2L, evidenceCount = 3L
         )))
         val target = library.transferSkillToGame(
             "source_prior", "target", 22L, setOf(ActionType.JUMP)
         )!!
+        assertTrue(library.calibrateTransferredSkill(target.skillId, listOf(
+            LearnedSkillStep(ActionType.JUMP, expectedStateSignature = 22L, nextStateSignature = 23L)
+        )))
         val initialPrior = target.inheritedPriorOutcome
         repeat(2) {
             assertEquals(ActionType.JUMP, library.nextStep("target", 22L)?.action)
@@ -417,6 +425,10 @@ class LearnedSkillLibraryTest {
             "source_route", "target_world", 90L,
             setOf(ActionType.MOVE_EAST, ActionType.JUMP)
         )!!
+        assertTrue(library.calibrateTransferredSkill(transferred.skillId, listOf(
+            LearnedSkillStep(ActionType.MOVE_EAST, expectedStateSignature = 90L, nextStateSignature = 91L),
+            LearnedSkillStep(ActionType.JUMP, expectedStateSignature = 91L, nextStateSignature = 92L)
+        )))
 
         assertEquals(ActionType.MOVE_EAST, library.nextStep("target_world", 90L)?.action)
         library.recordReplayOutcome("target_world", 0.2, nextStateSignature = 91L)
@@ -492,7 +504,7 @@ class LearnedSkillLibraryTest {
         library.flushPending("game_negative")
 
         assertEquals(1, library.size())
-        assertNull(library.nextStep("game_negative", 12L))
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_negative", 12L)?.action)
     }
     @Test
     fun `active learned sequences are independent between games`() {
@@ -570,7 +582,7 @@ class LearnedSkillLibraryTest {
         // The live sequence remains open and can still grow after the checkpoint.
         library.observe("game_pending", 31L, ActionType.JUMP, floatArrayOf(0.4f), 0.5, false)
         assertEquals(1, library.size())
-        assertEquals(2, library.snapshot().single().steps.size)
+        assertEquals(2, library.snapshot().first { it.gameId == "game_pending" && !it.derivedFromComposition }.steps.size)
 
         val restored = LearnedSkillLibrary().apply { restore(checkpoint) }
         assertEquals(ActionType.MOVE_NORTH, restored.nextStep("game_pending", 30L)?.action)
@@ -782,7 +794,7 @@ class LearnedSkillLibraryTest {
             it.skillId.startsWith("compose_") &&
                 it.triggerSignature == 10L
         })
-        assertNull(library.nextStep("target_composition", 10L))
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("target_composition", 10L)?.action)
     }
 
 
@@ -1122,7 +1134,7 @@ class LearnedSkillLibraryTest {
 
         val completed = restored.snapshot().single { it.skillId == "resume_route" }
         assertEquals(1L, completed.uses)
-        assertEquals(1L, completed.evidenceCount)
+        assertEquals(2L, completed.evidenceCount)
         assertEquals(1.0, completed.accumulatedOutcome, 1e-6)
         assertTrue(restored.snapshot().none { it.skillId.startsWith("__active_replay__") })
     }
@@ -1323,7 +1335,7 @@ class LearnedSkillLibraryTest {
                 triggerSignature = 55L,
                 steps = listOf(LearnedSkillStep(
                     ActionType.MOVE_NORTH,
-                    measuredOutcomeSum = -2.0,
+                    measuredOutcomeSum = -8.0,
                     measuredOutcomeSamples = 1L
                 )),
                 accumulatedOutcome = 10.0,
