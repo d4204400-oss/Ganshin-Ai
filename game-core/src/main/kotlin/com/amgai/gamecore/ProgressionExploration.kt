@@ -107,7 +107,6 @@ class ProgressionExplorationCoordinator(
     @Synchronized
     fun guidance(): GameplayGuidance {
         val bias = FloatArray(ActionType.COUNT)
-        targetInteractionAligned = false
         when (activeObjective) {
             QuestObjectiveKind.NAVIGATE -> {
                 bias[ActionType.MOVE_NORTH.index] += 0.18f
@@ -242,6 +241,7 @@ class ProgressionExplorationCoordinator(
     }
 
     private fun observeWorld(scene: SceneAnalysis?, stateSignature: Long?) {
+        targetInteractionAligned = false
         if (stateSignature != null) {
             val previous = lastWorldSignature
             if (seenSignatures.add(stateSignature)) {
