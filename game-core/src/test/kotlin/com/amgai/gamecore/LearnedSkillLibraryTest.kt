@@ -1961,6 +1961,46 @@ class LearnedSkillLibraryTest {
 
 
     @Test
+    fun `route confidence accounts for unmeasured steps`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "a_long_sparse_route",
+                gameId = "game_route_coverage",
+                triggerSignature = 77L,
+                steps = listOf(
+                    LearnedSkillStep(ActionType.MOVE_NORTH,
+                        delayedOutcomeSum = 8.0, delayedOutcomeSamples = 4L),
+                    LearnedSkillStep(ActionType.JUMP),
+                    LearnedSkillStep(ActionType.INTERACT),
+                    LearnedSkillStep(ActionType.MOVE_EAST)
+                ),
+                accumulatedOutcome = 0.0,
+                evidenceCount = 1L
+            ),
+            LearnedSkillProgram(
+                skillId = "z_short_supported_route",
+                gameId = "game_route_coverage",
+                triggerSignature = 77L,
+                steps = listOf(LearnedSkillStep(
+                    ActionType.MOVE_WEST,
+                    delayedOutcomeSum = 8.0,
+                    delayedOutcomeSamples = 4L
+                )),
+                accumulatedOutcome = 0.0,
+                evidenceCount = 1L
+            )
+        ))
+
+        // Equal evidence on one step is stronger coverage of a one-step route
+        // than of a four-step route whose remaining transitions are unmeasured.
+        assertEquals(
+            ActionType.MOVE_WEST,
+            library.nextStep("game_route_coverage", 77L)?.action
+        )
+    }
+
+    @Test
     fun `delayed-only step evidence contributes to skill selection`() {
         val library = LearnedSkillLibrary()
         library.restore(listOf(
