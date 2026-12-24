@@ -829,7 +829,13 @@ class LearnedSkillLibrary {
             .groupBy { (_, step) ->
                 step.expectedStateSignature!! to step.nextStateSignature!!
             }
-            .mapValues { (_, alternatives) -> alternatives }
+            .mapValues { (_, alternatives) ->
+                // Sort each exact-transition bucket once; every weak route can reuse
+                // this order instead of sorting the same candidate set repeatedly.
+                alternatives.sortedByDescending { (_, step) ->
+                    step.measuredOutcomeSum / step.measuredOutcomeSamples.toDouble()
+                }
+            }
         programs.values.toList()
             .filter { it.gameId == gameId && !it.derivedFromComposition }
             .forEach { route ->
@@ -871,9 +877,6 @@ class LearnedSkillLibrary {
                         alternative.measuredOutcomeSum / alternative.measuredOutcomeSamples.toDouble() > weakMean
                 }
                 .map { it.second }
-                .sortedByDescending {
-                    it.measuredOutcomeSum / it.measuredOutcomeSamples.toDouble()
-                }
                 .forEach { alternative ->
                     val replaced = route.steps.toMutableList()
                     replaced[index] = alternative.copy(
