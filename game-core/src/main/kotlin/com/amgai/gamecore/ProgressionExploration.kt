@@ -123,9 +123,10 @@ class ProgressionExplorationCoordinator(
                 // an enemy. Search/approach until a reliable hostile candidate is visible.
                 bias[ActionType.EXPLORE_BURST.index] += 0.10f
                 bias[ActionType.MOVE_NORTH.index] += 0.06f
-                if (combatTargetVisible) {
-                    bias[ActionType.ATTACK_NORMAL.index] += 0.20f
-                    bias[ActionType.ATTACK_SKILL.index] += 0.12f
+                if (combatTargetVisible && targetApparentArea < COMBAT_APPROACH_AREA) {
+                    // Move into a useful engagement range before preferring attacks.
+                    // The live controller scales attack bias using the same visual target.
+                    bias[ActionType.MOVE_NORTH.index] += 0.16f
                 }
             }
             QuestObjectiveKind.INTERACT, QuestObjectiveKind.UNLOCK -> {
@@ -440,6 +441,7 @@ class ProgressionExplorationCoordinator(
 
     companion object {
         private const val INTERACTION_READY_AREA = 0.035f
+        private const val COMBAT_APPROACH_AREA = 0.030f
         private const val MIN_TARGET_AREA = 0.0001f
         private const val APPROACH_PROGRESS_EPSILON = 0.08f
         private const val MIN_TEXT_CONFIDENCE = 0.68f
