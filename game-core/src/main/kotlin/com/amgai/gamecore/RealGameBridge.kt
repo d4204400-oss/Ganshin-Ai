@@ -163,7 +163,9 @@ class RealGameController(
         out[1] = analysis.motionEnergy.coerceIn(0f, 1f)
         out[2] = analysis.edgeDensity.coerceIn(0f, 1f)
         out[3] = analysis.brightness.coerceIn(0f, 1f)
-        out[4] = analysis.uiOverlayRatio.coerceIn(0f, 1f)
+        // OCR line density augments the visual HUD estimate without changing network dimensions.
+        val textUiDensity = (analysis.recognizedText.size / 12f).coerceIn(0f, 1f)
+        out[4] = maxOf(analysis.uiOverlayRatio, textUiDensity).coerceIn(0f, 1f)
         out[5] = (enemyCount / totalCells).coerceIn(0f, 1f)
         out[6] = (rewardCount / totalCells).coerceIn(0f, 1f)
         out[7] = (portalCount / totalCells).coerceIn(0f, 1f)
