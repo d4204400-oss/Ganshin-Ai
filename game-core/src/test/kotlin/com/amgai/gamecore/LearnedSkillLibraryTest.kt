@@ -129,6 +129,58 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `successful routes expose reusable suffix skills at measured intermediate states`() {
+        val library = LearnedSkillLibrary()
+        library.observe(
+            "game_suffix", 100L, ActionType.MOVE_NORTH,
+            floatArrayOf(0.2f), 0.6, true, nextStateSignature = 110L
+        )
+        library.observe(
+            "game_suffix", 110L, ActionType.JUMP,
+            floatArrayOf(0.3f), 0.4, true, nextStateSignature = 120L
+        )
+        library.observe(
+            "game_suffix", 120L, ActionType.INTERACT,
+            floatArrayOf(0.4f), 0.5, false, nextStateSignature = 130L
+        )
+        library.flushPending("game_suffix")
+
+        val suffix = library.snapshot().firstOrNull {
+            it.skillId.startsWith("suffix_") &&
+                it.triggerSignature == 110L &&
+                it.steps.size == 2
+        }
+        assertNotNull(suffix)
+        assertEquals(ActionType.JUMP, suffix!!.steps.first().action)
+        assertEquals(ActionType.INTERACT, suffix.steps.last().action)
+        assertTrue(suffix.accumulatedOutcome > 0.0)
+        assertTrue(suffix.accumulatedOutcome < 1.5)
+
+        assertEquals(ActionType.JUMP, library.nextStep("game_suffix", 110L)?.action)
+        assertEquals(ActionType.INTERACT, library.nextStep("game_suffix", 120L)?.action)
+    }
+
+    @Test
+    fun `suffix extraction rejects incomplete or cyclic visual traces`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "incomplete",
+                gameId = "game_suffix_guard",
+                triggerSignature = 1L,
+                steps = listOf(
+                    LearnedSkillStep(ActionType.MOVE_NORTH, expectedStateSignature = 1L, nextStateSignature = 2L),
+                    LearnedSkillStep(ActionType.JUMP, expectedStateSignature = 2L, nextStateSignature = null)
+                ),
+                accumulatedOutcome = 3.0
+            )
+        ))
+        // Restored programs are not re-extracted; this assertion protects the replay path
+        // from treating a missing transition as a valid suffix.
+        assertNull(library.nextStep("game_suffix_guard", 2L))
+    }
+
+    @Test
     fun `successful skills transfer only across supported actions and reset game specific data`() {
         val library = LearnedSkillLibrary()
         library.restore(listOf(

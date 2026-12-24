@@ -316,6 +316,61 @@ class LearnedSkillLibrary {
             composeAtMeasuredTransitions(gameId, candidate, learned)
             composeAtMeasuredTransitions(gameId, learned, candidate)
         }
+        // Preserve useful continuations as independently replayable skills. This lets
+        // later visits start from an intermediate state without replaying the old prefix.
+        extractReusableSuffixes(gameId, learned)
+    }
+
+    /**
+     * Extracts observed suffixes from a successful route. Each suffix starts at a
+     * measured state and retains only its own observed transitions. Its initial score
+     * is prorated by route coverage, so a short fragment cannot inherit the full route
+     * reward. Original routes remain untouched.
+     */
+    private fun extractReusableSuffixes(gameId: String, route: LearnedSkillProgram) {
+        if (route.steps.size < 2) return
+        val parentScore = skillScore(route)
+        if (!parentScore.isFinite() || parentScore <= 0.0) return
+
+        for (start in 1 until route.steps.size) {
+            val suffix = route.steps.drop(start)
+            val trace = mutableListOf<Long>()
+            var connected = true
+            for (step in suffix) {
+                val from = step.expectedStateSignature
+                val to = step.nextStateSignature
+                if (from == null || to == null ||
+                    (trace.isNotEmpty() && trace.last() != from) ||
+                    to in trace
+                ) {
+                    connected = false
+                    break
+                }
+                if (trace.isEmpty()) trace += from
+                trace += to
+            }
+            if (!connected) continue
+
+            val history = suffix.map { step ->
+                ObservedStep(
+                    stateSignature = step.expectedStateSignature!!,
+                    step = step,
+                    outcome = 0.0
+                )
+            }
+            val generated = buildProgram(gameId, history)
+            val suffixProgram = generated.copy(
+                skillId = "suffix_" + generated.skillId,
+                accumulatedOutcome = parentScore * suffix.size.toDouble() / route.steps.size.toDouble(),
+                updatedAtMs = System.currentTimeMillis()
+            )
+            val previous = programs[suffixProgram.skillId]
+            programs[suffixProgram.skillId] = if (previous == null) suffixProgram else previous.copy(
+                steps = suffixProgram.steps,
+                accumulatedOutcome = maxOf(previous.accumulatedOutcome, suffixProgram.accumulatedOutcome),
+                updatedAtMs = suffixProgram.updatedAtMs
+            )
+        }
     }
 
     /**
