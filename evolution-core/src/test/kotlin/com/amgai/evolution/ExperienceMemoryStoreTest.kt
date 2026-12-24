@@ -260,6 +260,52 @@ class ExperienceMemoryStoreTest {
     }
 
     @Test
+    fun `malformed episode rows do not block retries or inflate reconciled metrics`() {
+        val root = Files.createTempDirectory("amgai-malformed-episode-ledger").toFile()
+        try {
+            val gameId = "genshin_impact"
+            val episodeId = "stable_episode_after_torn_row"
+            val ledger = root.resolve("games/$gameId/episodes.tsv")
+            ledger.parentFile.mkdirs()
+            ledger.writeText(
+                "ts\tep\ttotalReward\textrinsic\tintrinsic\texplore\tenemies\titems\tpuzzles\tstuck\tsteps\tloss\twDelta\ttype\tepisodeId\n" +
+                    "1735000000000\t7\tnot-a-number\t1.0\t0.5\t0.4\t2\t3\t1\t0\t12\t0.02\t0.001\tEXPERIENCE_STORAGE\t$episodeId\n"
+            )
+            val store = ExperienceMemoryStore(root)
+            assertEquals(false, store.hasRecordedEpisode(gameId, episodeId))
+            val record = EpisodeRecord(
+                timestampMs = 1_735_000_000_001L,
+                gameId = gameId,
+                episodeIndex = 8,
+                totalReward = 2.5,
+                extrinsicReward = 1.5,
+                intrinsicReward = 1.0,
+                explorationCoverage = 0.4f,
+                enemiesDefeated = 2,
+                itemsCollected = 3,
+                puzzlesSolved = 1,
+                stuckEvents = 0,
+                steps = 12,
+                loss = 0.02,
+                weightDelta = 0.001,
+                learningType = LearningEventType.EXPERIENCE_STORAGE,
+                episodeId = episodeId
+            )
+
+            assertEquals(true, store.recordEpisode(record))
+            assertEquals(true, store.hasRecordedEpisode(gameId, episodeId))
+            val restored = ExperienceMemoryStore(root).loadOrCreateProfile(gameId)
+            assertEquals(1, restored.episodesPlayed)
+            assertEquals(2.5, restored.avgReward, 1e-9)
+            assertEquals(2, restored.totalEnemiesDefeated)
+            assertEquals(3, restored.totalItemsCollected)
+            assertEquals(1, restored.totalPuzzlesSolved)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `partially corrupt learned skill snapshot restores the complete backup generation`() {
         val root = Files.createTempDirectory("amgai-partial-skill-snapshot").toFile()
         try {
