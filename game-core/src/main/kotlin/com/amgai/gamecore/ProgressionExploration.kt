@@ -121,8 +121,15 @@ class ProgressionExplorationCoordinator(
     private val discoveredResourceMarkers = linkedSetOf<String>()
     private val likelyCollectedResourceMarkers = linkedSetOf<String>()
     private data class RouteKey(val from: Long, val action: ActionType, val to: Long)
+    private data class SequenceKey(
+        val from: Long, val firstAction: ActionType, val middle: Long,
+        val secondAction: ActionType, val to: Long
+    )
     private data class RouteEvidence(var samples: Int = 0, var rewardSum: Double = 0.0)
+    private data class MeasuredRouteStep(val from: Long, val action: ActionType, val to: Long, val reward: Float)
     private val routeEvidence = linkedMapOf<RouteKey, RouteEvidence>()
+    private val sequenceEvidence = linkedMapOf<SequenceKey, RouteEvidence>()
+    private var previousMeasuredRouteStep: MeasuredRouteStep? = null
     private val candidateFrames = linkedMapOf<String, Int>()
     private var lastTextFrameTimestamp = Long.MIN_VALUE
     private var lastWorldSignature: Long? = null
@@ -182,8 +189,9 @@ class ProgressionExplorationCoordinator(
         }
         worldHistory.filter { it.startsWith(WORLD_PREFIX) }.forEach { marker ->
             landmarkMarkers.add(marker)
-            if (marker.startsWith(WORLD_PREFIX + "path_edge:")) {
-                restoreRouteEvidence(marker)
+            when {
+                marker.startsWith(WORLD_PREFIX + "path_edge:") -> restoreRouteEvidence(marker)
+                marker.startsWith(WORLD_PREFIX + "path_sequence:") -> restoreSequenceEvidence(marker)
             }
             when {
                 marker.startsWith(WORLD_PREFIX + "resource:seen:") ->
@@ -439,6 +447,9 @@ class ProgressionExplorationCoordinator(
         routeOutcome: Float
     ) {
         pendingResourceInteractionAge++
+        if (!actionDispatched || !outcomeMeasured || lastAction == null) {
+            previousMeasuredRouteStep = null
+        }
         targetInteractionAligned = false
         combatTargetVisible = false
         targetApparentArea = 0f
@@ -656,7 +667,27 @@ class ProgressionExplorationCoordinator(
         val marker = WORLD_PREFIX + "path_edge:" + from + ":" + action.index + ":" +
             to + ":" + cumulativeBucket + ":" + evidence.samples
         if (landmarkMarkers.add(marker)) pendingWorldMarkers.add(marker)
+        val prior = previousMeasuredRouteStep
+        if (prior != null && prior.to == from) {
+            recordSequenceEvidence(
+                SequenceKey(prior.from, prior.action, from, action, to),
+                ((prior.reward + adjustedReward) * 0.5f).coerceIn(-1f, 1f)
+            )
+        }
+        previousMeasuredRouteStep = MeasuredRouteStep(from, action, to, adjustedReward)
         trimRouteEvidence()
+    }
+
+    private fun recordSequenceEvidence(key: SequenceKey, reward: Float) {
+        val evidence = sequenceEvidence.getOrPut(key) { RouteEvidence() }
+        evidence.samples += 1
+        evidence.rewardSum += reward.toDouble()
+        val bucket = (evidence.rewardSum * ROUTE_REWARD_SCALE).toInt()
+        val marker = WORLD_PREFIX + "path_sequence:" + key.from + ":" +
+            key.firstAction.index + ":" + key.middle + ":" + key.secondAction.index + ":" +
+            key.to + ":" + bucket + ":" + evidence.samples + ":v1
+        if (landmarkMarkers.add(marker)) pendingWorldMarkers.add(marker)
+        trimSequenceEvidence()
     }
 
     private fun restoreRouteEvidence(marker: String) {
@@ -675,10 +706,38 @@ class ProgressionExplorationCoordinator(
         }
     }
 
+    private fun restoreSequenceEvidence(marker: String) {
+        val parts = marker.removePrefix(WORLD_PREFIX + "path_sequence:").split(':')
+        if (parts.size != 8) return
+        val from = parts[0].toLongOrNull() ?: return
+        val firstAction = parts[1].toIntOrNull()?.let { ActionType.values().getOrNull(it) } ?: return
+        val middle = parts[2].toLongOrNull() ?: return
+        val secondAction = parts[3].toIntOrNull()?.let { ActionType.values().getOrNull(it) } ?: return
+        val to = parts[4].toLongOrNull() ?: return
+        val bucket = parts[5].toIntOrNull() ?: return
+        val samples = parts[6].toIntOrNull()?.takeIf { it > 0 } ?: return
+        // The final field is reserved for format validation and must be zero.
+        if (parts[7] != "v1") return
+        val key = SequenceKey(from, firstAction, middle, secondAction, to)
+        val evidence = sequenceEvidence.getOrPut(key) { RouteEvidence() }
+        if (samples > evidence.samples) {
+            evidence.samples = samples
+            evidence.rewardSum = bucket.toDouble() / ROUTE_REWARD_SCALE
+        }
+    }
+
+    private fun trimSequenceEvidence() {
+        while (sequenceEvidence.size > maxRememberedSignatures) {
+            val oldest = sequenceEvidence.keys.firstOrNull() ?: break
+            sequenceEvidence.remove(oldest)
+        }
+    }
+
     private fun applyRememberedRouteBias(bias: FloatArray) {
         val signature = lastWorldSignature ?: return
         val candidates = routeEvidence.filterKeys { it.from == signature }
-        if (candidates.isEmpty()) return
+        val sequences = sequenceEvidence.filterKeys { it.from == signature }
+        if (candidates.isEmpty() && sequences.isEmpty()) return
         candidates.forEach { (key, evidence) ->
             val mean = (evidence.rewardSum / evidence.samples.coerceAtLeast(1)).toFloat()
                 .coerceIn(-1f, 1f)
@@ -690,6 +749,17 @@ class ProgressionExplorationCoordinator(
                     (ROUTE_MAX_ACTION_PENALTY * confidence * -mean)
                         .coerceIn(0f, ROUTE_MAX_ACTION_PENALTY)
             }
+        }
+        val bestSequence = sequences.filterValues { it.rewardSum > 0.0 }.maxByOrNull { (_, evidence) ->
+            val mean = evidence.rewardSum / evidence.samples.coerceAtLeast(1)
+            val confidence = evidence.samples.toDouble() / (evidence.samples + ROUTE_CONFIDENCE_PRIOR)
+            mean * confidence
+        }
+        bestSequence?.let { (key, evidence) ->
+            val mean = (evidence.rewardSum / evidence.samples.coerceAtLeast(1)).toFloat().coerceIn(0f, 1f)
+            val confidence = evidence.samples.toFloat() / (evidence.samples + ROUTE_CONFIDENCE_PRIOR)
+            bias[key.firstAction.index] += (ROUTE_SEQUENCE_MAX_BIAS * mean * confidence)
+                .coerceIn(0f, ROUTE_SEQUENCE_MAX_BIAS)
         }
         val best = candidates.filterValues { it.rewardSum >= 0.0 }.maxByOrNull { (_, evidence) ->
             val mean = evidence.rewardSum / evidence.samples.coerceAtLeast(1)
@@ -836,6 +906,7 @@ class ProgressionExplorationCoordinator(
         private const val ROUTE_CONFIDENCE_PRIOR = 3f
         private const val ROUTE_MAX_ACTION_BIAS = 0.14f
         private const val ROUTE_MAX_ACTION_PENALTY = 0.08f
+        private const val ROUTE_SEQUENCE_MAX_BIAS = 0.10f
         private const val MIN_TARGET_AREA = 0.0001f
         private const val MAX_TARGET_STALL_FRAMES = 12
         private const val APPROACH_PROGRESS_EPSILON = 0.08f
