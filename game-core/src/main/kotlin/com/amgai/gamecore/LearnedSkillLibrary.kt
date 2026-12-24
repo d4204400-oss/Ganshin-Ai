@@ -3,6 +3,12 @@ package com.amgai.gamecore
 import com.amgai.aicore.ActionType
 import kotlin.math.roundToInt
 
+/** Hamming distance for the compact perceptual signatures emitted by RealGameBridge. */
+internal fun visualSignatureDistance(first: Long, second: Long): Int =
+    java.lang.Long.bitCount(first xor second)
+
+private const val MAX_FUZZY_SIGNATURE_DISTANCE = 8
+
 data class LearnedSkillStep(
     val action: ActionType,
     val continuousAction: List<Float> = emptyList(),
@@ -399,9 +405,14 @@ class LearnedSkillLibrary {
         if (active != null) {
             val index = activeStepByGame[gameId] ?: 0
             val next = active.steps.getOrNull(index)
+            val expectedDistance = next?.expectedStateSignature?.let {
+                visualSignatureDistance(it, stateSignature)
+            }
             if (next != null && (next.expectedStateSignature == null ||
-                    next.expectedStateSignature == stateSignature)) {
+                    expectedDistance == 0 || expectedDistance!! <= MAX_FUZZY_SIGNATURE_DISTANCE)) {
                 val steps = active.steps.toMutableList()
+                // Re-anchor this step to the current perceptual signature so
+                // subsequent replay checks follow the observed scene, not an old near-match.
                 steps[index] = next.copy(expectedStateSignature = stateSignature)
                 programs[active.skillId] = active.copy(steps = steps)
                 activeStepByGame[gameId] = index + 1
@@ -417,7 +428,8 @@ class LearnedSkillLibrary {
         val key = TriggerKey(gameId, stateSignature)
         val completed = completedByTrigger[key].orEmpty()
         val candidate = programs.values.asSequence().filter {
-            it.gameId == gameId && it.triggerSignature == stateSignature &&
+            it.gameId == gameId &&
+                visualSignatureDistance(it.triggerSignature, stateSignature) <= MAX_FUZZY_SIGNATURE_DISTANCE &&
                 it.steps.isNotEmpty() && it.skillId !in completed &&
                 (it.sourceSkillId == null || it.targetCalibrationSamples > 0L) &&
                 // Negative or uncertain outcomes remain informative hypotheses.
@@ -428,7 +440,9 @@ class LearnedSkillLibrary {
             // Give under-explored alternatives a turn before repeatedly exploiting
             // the current leader. Once candidates have equal replay counts, prefer
             // the strongest measured/inherited score.
-            compareBy<LearnedSkillProgram> { it.uses }
+            compareBy<LearnedSkillProgram> {
+                visualSignatureDistance(it.triggerSignature, stateSignature)
+            }.thenBy { it.uses }
                 .thenByDescending(::selectionScore)
                 .thenBy { it.skillId }
         ).firstOrNull() ?: return null
