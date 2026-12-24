@@ -320,20 +320,75 @@ object AmgaiRuntime {
         }
     }
 
-    fun resetControlBindingsForActiveGame() {
+    fun resetControlBindingsForActiveGame(): Boolean {
         synchronized(networkLock) {
             val gid = currentControlGameId
-            val defaults = pluginRegistry.getById(gid)?.defaultControls ?: emptyMap()
             val previousController = realGameController
+            val activeNetwork = ModelEngineRegistry.getCoreNetworkIfLoaded()
+            if (previousController.pendingTransitionsCount() > 0 && activeNetwork == null) {
+                updateStatus {
+                    it.copy(
+                        hasProblem = true,
+                        problemMessage = "تعذر إعادة معايرة الأزرار لأن دفعة التعلم السابقة لا تملك نموذجًا نشطًا لحفظها."
+                    )
+                }
+                return false
+            }
+            if (activeNetwork != null) {
+                // Calibration replaces the controller. Commit its partial trajectory first
+                // so the replacement cannot silently discard transitions from this game.
+                val flushAttempt = runCatching {
+                    previousController.flushTrainingBatch(activeNetwork, realGameTrainEnabled)
+                }
+                if (flushAttempt.isFailure) {
+                    updateStatus {
+                        it.copy(
+                            hasProblem = true,
+                            problemMessage = "تعذر إنهاء دفعة التعلم؛ لم تُغيّر معايرة الأزرار."
+                        )
+                    }
+                    return false
+                }
+                val flushed = flushAttempt.getOrThrow()
+                val checkpointSaved = saveActiveCheckpoint()
+                if (!checkpointSaved) {
+                    updateStatus {
+                        it.copy(
+                            hasProblem = true,
+                            problemMessage = "تعذر حفظ النموذج؛ أُلغيت إعادة المعايرة للحفاظ على دفعة التعلم."
+                        )
+                    }
+                    return false
+                }
+                if (flushed.first) {
+                    runCatching {
+                        memoryStore.recordAudit(
+                            LearningAuditRecord(
+                                timestampMs = System.currentTimeMillis(),
+                                type = LearningEventType.WEIGHT_TRAINING,
+                                gameId = gid,
+                                step = activeNetwork.totalTrainSteps,
+                                weightL2Delta = flushed.third,
+                                loss = flushed.second,
+                                reward = 0.0,
+                                note = "control_calibration_reset_batch_flush;checkpoint_saved=true"
+                            )
+                        )
+                    }
+                }
+            }
+
+            val defaults = pluginRegistry.getById(gid)?.defaultControls ?: emptyMap()
             val nextTracker = ControlEffectTracker(defaults)
-            memoryStore.saveControlBindings(gid, nextTracker.allBindings())
             val previousDiscovered = previousController.exportDiscoveredSignatures()
+            memoryStore.saveControlBindings(gid, nextTracker.allBindings())
             // Resetting button calibration must not roll back the game's exploration memory.
             memoryStore.saveDiscoveredStates(gid, previousDiscovered)
             val nextController = createRealGameController(nextTracker)
             nextController.restoreDiscoveredSignatures(previousDiscovered)
             controlTracker = nextTracker
             realGameController = nextController
+            return true
         }
     }
 
