@@ -1876,4 +1876,48 @@ class LearnedSkillLibraryTest {
             fragmentAfterRepeat.inheritedPriorOutcome, 1e-6)
     }
 
+
+    @Test
+    fun `downstream measured rewards flow backward through a decaying action trace`() {
+        val library = LearnedSkillLibrary()
+        library.observe("game_delayed_credit", 10L, ActionType.MOVE_NORTH,
+            floatArrayOf(0.1f), 0.0, true, nextStateSignature = 20L)
+        library.observe("game_delayed_credit", 20L, ActionType.JUMP,
+            floatArrayOf(0.2f), 1.0, true, nextStateSignature = 30L)
+        library.observe("game_delayed_credit", 30L, ActionType.INTERACT,
+            floatArrayOf(0.3f), 1.0, true, nextStateSignature = 40L)
+        library.flushPending("game_delayed_credit")
+
+        val route = library.snapshot().first {
+            it.gameId == "game_delayed_credit" && it.steps.size == 3
+        }
+        assertEquals(1L, route.steps[0].measuredOutcomeSamples)
+        assertEquals(0.0, route.steps[0].measuredOutcomeSum, 1e-6)
+        assertEquals(2L, route.steps[0].delayedOutcomeSamples)
+        assertEquals(0.8525, route.steps[0].delayedOutcomeSum, 1e-6)
+        assertEquals(1L, route.steps[1].delayedOutcomeSamples)
+        assertEquals(0.55, route.steps[1].delayedOutcomeSum, 1e-6)
+        assertEquals(0L, route.steps[2].delayedOutcomeSamples)
+    }
+
+    @Test
+    fun `delayed outcome credit is limited to the recent four action eligibility window`() {
+        val library = LearnedSkillLibrary()
+        repeat(6) { index ->
+            library.observe("game_trace_window", (index + 1).toLong(),
+                ActionType.MOVE_NORTH, floatArrayOf(0.1f), 0.0, true,
+                nextStateSignature = (index + 2).toLong())
+        }
+        library.observe("game_trace_window", 7L, ActionType.JUMP,
+            floatArrayOf(0.2f), 1.0, false, nextStateSignature = 8L)
+        library.flushPending("game_trace_window")
+
+        val route = library.snapshot().first {
+            it.gameId == "game_trace_window" && it.steps.size == 7
+        }
+        assertEquals(0L, route.steps[0].delayedOutcomeSamples)
+        assertEquals(1L, route.steps[2].delayedOutcomeSamples)
+        assertEquals(1L, route.steps[5].delayedOutcomeSamples)
+    }
+
 }
