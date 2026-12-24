@@ -191,6 +191,54 @@ class RealGameBridgeTest {
     }
 
     @Test
+    fun `journal callback failure keeps the transition and prevents optimizer update`() {
+        val env = OpenWorldArenaSim(maxSteps = 100)
+        var currentFrame = env.reset(913L).frame
+        var timestamp = 100L
+        val frameSource = object : RealGameFrameSource {
+            override fun isActive(): Boolean = true
+            override fun latestFrame(): FrameBuffer? = currentFrame
+            override fun latestFrameTimestampMs(): Long = timestamp
+        }
+        val dispatcher = object : RealGameActionDispatcher {
+            override fun isReady(): Boolean = true
+            override fun activePackageName(): String? = "com.miHoYo.GenshinImpact"
+            override fun dispatch(action: ActionType, binding: ControlBinding, continuousAction: FloatArray): Boolean {
+                currentFrame = env.step(action, continuousAction).frame
+                timestamp += 100L
+                return true
+            }
+        }
+        val network = AmgaiNetwork(seed = 914L)
+        val controller = RealGameController(batchTrainSize = 64)
+        controller.resetSession(network)
+        var journalAttempts = 0
+        val result = runCatching {
+            repeat(40) { index ->
+                controller.stepOnce(
+                    gameId = "genshin_impact",
+                    selfPackageName = "com.amgai.core",
+                    network = network,
+                    frameSource = frameSource,
+                    dispatcher = dispatcher,
+                    trainWhilePlaying = true,
+                    rng = Random(915L + index),
+                    onPendingTransitionsChanged = { _, _ ->
+                        journalAttempts++
+                        error("simulated durable journal write failure")
+                    }
+                )
+            }
+        }
+
+        assertTrue("A measured policy transition should exercise the journal callback", result.isFailure)
+        assertEquals(1, journalAttempts)
+        assertEquals(1, controller.pendingTransitionsCount())
+        assertEquals(0L, network.totalTrainSteps)
+        assertEquals(1, controller.exportPendingTransitions().size)
+    }
+
+    @Test
     fun `disabling training logs storage only and does not modify weights`() {
         val env = PlatformPuzzleSim(maxSteps = 40)
         var currentFrame = env.reset(12L).frame
