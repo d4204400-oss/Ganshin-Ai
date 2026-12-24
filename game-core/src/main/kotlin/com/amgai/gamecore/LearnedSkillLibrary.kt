@@ -465,17 +465,17 @@ class LearnedSkillLibrary {
                 // Explore them when they have fewer trials instead of permanently
                 // deleting a route after one disappointing measurement.
                 skillScore(it).isFinite()
-        }.sortedWith(
-            // Give under-explored alternatives a turn before repeatedly exploiting
-            // the current leader. Once candidates have equal replay counts, prefer
-            // the strongest measured/inherited score.
+        }.minWithOrNull(
+            // Select the best candidate in one pass. Sorting the entire eligible
+            // population allocated O(k log k) references even though only one
+            // candidate is consumed; this comparator preserves the exact ranking.
             compareBy<LearnedSkillProgram> {
                 if (it.triggerSignature == legacyStateSignature) 0
                 else visualSignatureDistance(it.triggerSignature, stateSignature)
             }.thenBy { it.uses }
                 .thenByDescending(::selectionScore)
                 .thenBy { it.skillId }
-        ).firstOrNull() ?: return null
+        ) ?: return null
 
         activeSkillByGame[gameId] = candidate.skillId
         activeStepByGame[gameId] = 1
