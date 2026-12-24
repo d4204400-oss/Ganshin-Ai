@@ -53,6 +53,58 @@ class GameCoreTest {
     }
 
     @Test
+    fun `visual state signature ignores temporal and salience channels`() {
+        val analyzer = SceneAnalyzer()
+        val config = AmgaiConfig()
+        val plane = config.gridW * config.gridH
+        val visual = FloatArray(plane * 6)
+        for (i in 0 until plane) {
+            val x = i % config.gridW
+            val y = i / config.gridW
+            val value = ((x * 7 + y * 11) % 31) / 30f
+            visual[i] = value
+            visual[plane + i] = value * 0.8f
+            visual[2 * plane + i] = value * 0.6f
+        }
+        val baseline = analyzer.visualStateSignature(visual)
+        val transientChanged = visual.copyOf()
+        for (i in plane * 3 until plane * 6) {
+            transientChanged[i] = if (i % 2 == 0) 1f else 0f
+        }
+        assertEquals(
+            "Motion and salience channels must not change stable scene identity",
+            baseline,
+            analyzer.visualStateSignature(transientChanged)
+        )
+        assertEquals("Identical stable scene planes must have deterministic signatures",
+            baseline, analyzer.visualStateSignature(visual.copyOf()))
+    }
+
+    @Test
+    fun `visual state signature distinguishes spatially rearranged luminance structure`() {
+        val analyzer = SceneAnalyzer()
+        val config = AmgaiConfig()
+        val plane = config.gridW * config.gridH
+        val first = FloatArray(plane * 6)
+        val second = FloatArray(plane * 6)
+        for (y in 0 until config.gridH) {
+            for (x in 0 until config.gridW) {
+                val left = if (x < config.gridW / 2) 0.15f else 0.85f
+                val right = if (x < config.gridW / 2) 0.85f else 0.15f
+                val index = y * config.gridW + x
+                for (channel in 0 until 3) {
+                    first[channel * plane + index] = left
+                    second[channel * plane + index] = right
+                }
+            }
+        }
+        assertTrue(
+            "Mirrored spatial layouts should not collapse to one scene signature",
+            analyzer.visualStateSignature(first) != analyzer.visualStateSignature(second)
+        )
+    }
+
+    @Test
     fun `entity tracker merges adjacent detections and preserves identity across frames`() {
         val tracker = SceneEntityTracker()
         val first = tracker.update(listOf(
