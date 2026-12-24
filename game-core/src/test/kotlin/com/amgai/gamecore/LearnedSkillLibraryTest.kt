@@ -152,6 +152,29 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `replayed skill outcomes update future skill ranking`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "adaptive",
+                gameId = "game_adaptive",
+                triggerSignature = 44L,
+                steps = listOf(LearnedSkillStep(ActionType.MOVE_NORTH)),
+                accumulatedOutcome = 2.0
+            )
+        ))
+
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_adaptive", 44L)?.action)
+        library.recordReplayOutcome("game_adaptive", -3.0)
+        assertNull(library.nextStep("game_adaptive", 44L))
+
+        val updated = library.snapshot().single()
+        assertEquals(1L, updated.uses)
+        assertEquals(-1.0, updated.accumulatedOutcome, 1e-6)
+        assertNull(library.nextStep("game_adaptive", 44L))
+    }
+
+    @Test
     fun `canceling a dispatch rewinds only that games skill`() {
         val library = LearnedSkillLibrary()
         library.restore(listOf(

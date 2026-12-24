@@ -436,6 +436,11 @@ class RealGameController(
                     measuredOutcome = (extReward + intrinsic).toDouble(),
                     stateChanged = stateChanged
                 )
+            } else {
+                learnedSkillLibrary.recordReplayOutcome(
+                    gameId = gameId,
+                    measuredOutcome = (extReward + intrinsic).toDouble()
+                )
             }
             // Do not pair an overridden action with the sampled policy's log probability.
             if (trainWhilePlaying && learnedStep == null && !climbAssistTriggered && effectiveAction == policy.action) {
