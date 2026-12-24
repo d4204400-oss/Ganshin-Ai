@@ -42,6 +42,7 @@ class ProgressionExplorationCoordinator(
     private var targetHorizontalOffset: Float? = null
     private var targetVerticalOffset: Float? = null
     private var targetInteractionAligned = false
+    private var targetApparentArea = 0f
     private var objectiveStableFrames = 0
 
     @Synchronized
@@ -160,7 +161,16 @@ class ProgressionExplorationCoordinator(
                 offset < -0.12f -> bias[ActionType.CAM_UP.index] += 0.08f
             }
         }
-        if (targetInteractionAligned) bias[ActionType.INTERACT.index] += 0.30f
+        if (targetInteractionAligned) {
+            // Apparent target size is a rough visual distance cue: keep approaching
+            // a centered but small target, then prefer interaction as it fills more
+            // of the view. This is a soft preference, not a hard action restriction.
+            if (targetApparentArea >= INTERACTION_READY_AREA) {
+                bias[ActionType.INTERACT.index] += 0.30f
+            } else {
+                bias[ActionType.MOVE_NORTH.index] += 0.16f
+            }
+        }
         return GameplayGuidance(
             actionBias = bias,
             activeObjective = activeObjective,
@@ -240,6 +250,7 @@ class ProgressionExplorationCoordinator(
 
     private fun observeWorld(scene: SceneAnalysis?, stateSignature: Long?) {
         targetInteractionAligned = false
+        targetApparentArea = 0f
         if (stateSignature != null) {
             val previous = lastWorldSignature
             if (seenSignatures.add(stateSignature)) {
@@ -277,6 +288,7 @@ class ProgressionExplorationCoordinator(
             }
         targetHorizontalOffset = target?.box?.centerX?.minus(0.5f)
         targetVerticalOffset = target?.box?.centerY?.minus(0.5f)
+        targetApparentArea = target?.box?.let { (it.w * it.h).coerceAtLeast(0f) } ?: 0f
         if (target != null && (
                 activeObjective == QuestObjectiveKind.COLLECT ||
                     activeObjective == QuestObjectiveKind.INTERACT ||
@@ -384,6 +396,7 @@ class ProgressionExplorationCoordinator(
     }
 
     companion object {
+        private const val INTERACTION_READY_AREA = 0.035f
         private const val MIN_TEXT_CONFIDENCE = 0.68f
         private const val REQUIRED_TEXT_FRAMES = 2
         private const val QUEST_PREFIX = "amgai:quest:"
