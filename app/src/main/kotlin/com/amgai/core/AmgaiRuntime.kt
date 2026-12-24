@@ -404,6 +404,39 @@ object AmgaiRuntime {
 
         val net = ensureCoreNetworkLoaded()
         synchronized(networkLock) {
+            // A previous stop may have failed while flushing. Retry that batch before
+            // resetSession clears per-session controller state or a new game is attached.
+            val pendingFlush = runCatching {
+                realGameController.flushTrainingBatch(net, realGameTrainEnabled)
+            }
+            if (pendingFlush.isFailure) {
+                val hint = "تعذر استكمال دفعة التعلم السابقة؛ لم يبدأ التحكم حتى لا تُفقد بياناتها."
+                lastControlStopReason = hint
+                updateStatus { it.copy(hasProblem = true, problemMessage = hint, realLoopHint = hint) }
+                return false to hint
+            }
+            val flushed = pendingFlush.getOrThrow()
+            if (flushed.first) {
+                val saved = saveActiveCheckpoint()
+                memoryStore.recordAudit(
+                    LearningAuditRecord(
+                        timestampMs = System.currentTimeMillis(),
+                        type = LearningEventType.WEIGHT_TRAINING,
+                        gameId = currentControlGameId,
+                        step = net.totalTrainSteps,
+                        weightL2Delta = flushed.third,
+                        loss = flushed.second,
+                        reward = 0.0,
+                        note = "restart_pending_batch_flush;checkpoint_saved=$saved"
+                    )
+                )
+                if (!saved) {
+                    val hint = "تم إنهاء دفعة التعلم السابقة لكن تعذر حفظ النموذج؛ لم يبدأ التحكم."
+                    lastControlStopReason = hint
+                    updateStatus { it.copy(hasProblem = true, problemMessage = hint, realLoopHint = hint) }
+                    return false to hint
+                }
+            }
             realGameController.resetSession(net, preserveDiscoveredStates = true)
         }
         if (pendingSessionGameId.isBlank()) pendingSessionGameId = currentControlGameId
