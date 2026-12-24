@@ -74,14 +74,18 @@ internal fun contextualGameplayBias(
             (it.box.label == "enemy_or_hazard" || it.box.label == "enemy_candidate")
     }
 
-    // OCR-derived objectives enter only through GameplayGuidance, which requires
-    // two distinct recognition frames before changing the active objective.
-    val objectiveRequiresCombat = gameplayGuidance.activeObjective == QuestObjectiveKind.DEFEAT
-    if (!trackedHostile && !objectiveRequiresCombat) {
-        bias[ActionType.ATTACK_NORMAL.index] -= 1.10f
-        bias[ActionType.ATTACK_SKILL.index] -= 0.85f
-        bias[ActionType.ELEMENTAL_SKILL.index] -= 0.55f
-        bias[ActionType.ELEMENTAL_BURST.index] -= 0.70f
+    // A quest objective is contextual evidence, not proof that an enemy is
+    // currently visible. Keep combat learnable, but do not let a stale "defeat"
+    // prompt turn every empty scene into repeated attacks.
+    val objectiveSuggestsCombat =
+        gameplayGuidance.activeObjective == QuestObjectiveKind.DEFEAT &&
+            gameplayGuidance.objectiveConfidence >= 0.60f
+    if (!trackedHostile) {
+        val penaltyScale = if (objectiveSuggestsCombat) 0.55f else 1.0f
+        bias[ActionType.ATTACK_NORMAL.index] -= 1.10f * penaltyScale
+        bias[ActionType.ATTACK_SKILL.index] -= 0.85f * penaltyScale
+        bias[ActionType.ELEMENTAL_SKILL.index] -= 0.55f * penaltyScale
+        bias[ActionType.ELEMENTAL_BURST.index] -= 0.70f * penaltyScale
     } else {
         bias[ActionType.ATTACK_NORMAL.index] += 0.20f
         bias[ActionType.ATTACK_SKILL.index] += 0.12f
