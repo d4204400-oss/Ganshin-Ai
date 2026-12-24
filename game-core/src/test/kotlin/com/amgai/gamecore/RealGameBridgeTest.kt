@@ -508,6 +508,28 @@ class RealGameBridgeTest {
     }
 
     @Test
+    fun `combat target selection prefers corroborated evidence over a larger weak color proposal`() {
+        val weakLargeTarget = EntityTrack(
+            id = 781L,
+            box = NormalizedBox(0.40f, 0.40f, 0.20f, 0.20f, "enemy_or_hazard", 0.58f),
+            ageFrames = 2,
+            missedFrames = 0,
+            motionEvidence = 0
+        )
+        val corroboratedDistantTarget = EntityTrack(
+            id = 782L,
+            box = NormalizedBox(0.72f, 0.35f, 0.08f, 0.10f, "enemy_or_hazard", 0.82f),
+            ageFrames = 6,
+            missedFrames = 0,
+            motionEvidence = 3
+        )
+
+        val bias = combatEngagementBias(listOf(weakLargeTarget, corroboratedDistantTarget))
+        assertTrue(bias[ActionType.CAM_RIGHT.index] > 0f)
+        assertTrue(bias[ActionType.MOVE_EAST.index] > 0f)
+    }
+
+    @Test
     fun `combat engagement preference begins before the target fills a large screen area`() {
         fun target(width: Float, height: Float) = EntityTrack(
             id = 780L,
