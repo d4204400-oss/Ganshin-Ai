@@ -246,9 +246,13 @@ object AmgaiRuntime {
                         updateStatus {
                             it.copy(
                                 hasProblem = true,
-                                problemMessage = "تعذر إنهاء دفعة تعلم اللعبة السابقة؛ بقيت بياناتها في مخزن التحكم لإعادة المحاولة."
+                                isRunning = false,
+                                isRealGameMode = false,
+                                isLearning = false,
+                                problemMessage = "تعذر إنهاء دفعة تعلم اللعبة السابقة؛ أُوقف التحكم قبل تغيير اللعبة."
                             )
                         }
+                        if (isRealGameLoopRunning()) stopRealGameLoop()
                         return
                     }
                     val flushed = flushAttempt.getOrThrow()
@@ -273,9 +277,13 @@ object AmgaiRuntime {
                         updateStatus {
                             it.copy(
                                 hasProblem = true,
-                                problemMessage = "تعذر حفظ أوزان اللعبة السابقة؛ لم يتم تبديل ملف التحكم حتى لا تضيع."
+                                isRunning = false,
+                                isRealGameMode = false,
+                                isLearning = false,
+                                problemMessage = "تعذر حفظ أوزان اللعبة السابقة؛ أُوقف التحكم قبل تغيير اللعبة."
                             )
                         }
+                        if (isRealGameLoopRunning()) stopRealGameLoop()
                         return
                     }
                 }
