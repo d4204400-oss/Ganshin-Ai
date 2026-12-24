@@ -588,14 +588,18 @@ object AmgaiRuntime {
             try {
                 jobToStop.cancelAndJoin()
                 synchronized(networkLock) {
-                    val finalGameId = currentControlGameId
+                    val activeGameId = currentControlGameId
+                    // The pending counters belong to the game that produced them, which
+                    // may differ from the foreground game if shutdown races a game switch.
+                    val finalGameId = pendingSessionGameId.ifBlank { activeGameId }
                     val finalController = realGameController
                     val finalTracker = controlTracker
                     val net = ModelEngineRegistry.getCoreNetworkIfLoaded()
                     var trained = false
                     var loss = 0.0
                     var delta = 0.0
-                    if (net != null && pendingSessionSteps > 0) {
+                    // Never flush a controller's training batch into a different game's episode.
+                    if (net != null && pendingSessionSteps > 0 && finalGameId == activeGameId) {
                         val result = finalController.flushTrainingBatch(net, realGameTrainEnabled)
                         trained = result.first
                         loss = result.second
