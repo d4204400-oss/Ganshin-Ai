@@ -133,4 +133,29 @@ class ExperienceMemoryStoreTest {
         }
     }
 
+
+    @Test
+    fun `strategy mistake and route histories survive snapshots beyond former limits`() {
+        val root = Files.createTempDirectory("amgai-profile-history").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val original = store.loadOrCreateProfile("genshin_impact")
+            original.learnedStrategies.addAll((0 until 100).map { "strategy_$it" })
+            original.recordedMistakes.addAll((0 until 100).map { "mistake_$it" })
+            original.discoveredRoutes.addAll((0 until 1200).map { "route_$it" })
+            store.saveProfile(original)
+
+            val restored = ExperienceMemoryStore(root).loadOrCreateProfile("genshin_impact")
+            assertEquals(100, restored.learnedStrategies.size)
+            assertEquals(100, restored.recordedMistakes.size)
+            assertEquals(1200, restored.discoveredRoutes.size)
+            assertEquals("strategy_0", restored.learnedStrategies.first())
+            assertEquals("mistake_0", restored.recordedMistakes.first())
+            assertEquals("route_0", restored.discoveredRoutes.first())
+            assertEquals("route_1199", restored.discoveredRoutes.last())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
 }
