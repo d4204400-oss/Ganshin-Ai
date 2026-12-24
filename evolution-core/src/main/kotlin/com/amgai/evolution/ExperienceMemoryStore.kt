@@ -3,6 +3,8 @@ package com.amgai.evolution
 import com.amgai.aicore.ActionType
 import com.amgai.aicore.LearningAuditRecord
 import com.amgai.aicore.LearningEventType
+import com.amgai.aicore.Transition
+import com.amgai.aicore.NetworkObservation
 import com.amgai.gamecore.LearnedSkillProgram
 import com.amgai.gamecore.LearnedSkillStep
 import java.io.File
@@ -713,6 +715,121 @@ class ExperienceMemoryStore(val rootDir: File) {
                 isCompleteEpisodeRow(line) &&
                     line.substringAfterLast('\t', missingDelimiterValue = "").trim() == episodeId
             }
+        }
+    }
+
+    /**
+     * Durable compact journal for untrained policy transitions. Raw screenshots are never stored;
+     * only the network's compact visual/telemetry observations and policy metadata are persisted.
+     */
+    @Synchronized
+    fun savePendingTransitions(gameId: String, transitions: List<Transition>) {
+        require(gameId.isNotBlank())
+        val file = pendingTransitionsFile(gameId)
+        if (transitions.isEmpty()) {
+            atomicWriteBytes(file, byteArrayOf())
+            return
+        }
+        require(transitions.size <= 16) { "Pending trajectory exceeds the supported batch size." }
+        val bytes = java.io.ByteArrayOutputStream().use { buffer ->
+            java.io.DataOutputStream(buffer).use { out ->
+                out.writeInt(0x414D4754) // AMGT
+                out.writeInt(1)
+                out.writeInt(transitions.size)
+                transitions.forEach { t ->
+                    writeFloatArray(out, t.obs.visualGrid)
+                    writeFloatArray(out, t.obs.telemetry)
+                    out.writeInt(t.actionIndex)
+                    out.writeFloat(t.logProb)
+                    writeFloatArray(out, t.continuousAction)
+                    out.writeFloat(t.value)
+                    out.writeFloat(t.extrinsicReward)
+                    out.writeFloat(t.intrinsicReward)
+                    out.writeBoolean(t.done)
+                    writeFloatArray(out, t.nextObs.visualGrid)
+                    writeFloatArray(out, t.nextObs.telemetry)
+                    writeFloatArray(out, t.hiddenIn)
+                    writeFloatArray(out, t.behaviorProbs)
+                    out.writeFloat(t.policyTemperature)
+                    out.writeBoolean(t.continuousControlActive)
+                }
+                out.flush()
+            }
+            buffer.toByteArray()
+        }
+        atomicWriteBytes(file, bytes)
+    }
+
+    @Synchronized
+    fun loadPendingTransitions(gameId: String): List<Transition> {
+        require(gameId.isNotBlank())
+        val file = pendingTransitionsFile(gameId)
+        if (!file.isFile || file.length() == 0L) return emptyList()
+        require(file.length() <= 8L * 1024L * 1024L) { "Pending trajectory journal is too large." }
+        return java.io.DataInputStream(file.inputStream().buffered()).use { input ->
+            require(input.readInt() == 0x414D4754) { "Invalid pending trajectory journal." }
+            require(input.readInt() == 1) { "Unsupported pending trajectory journal version." }
+            val count = input.readInt()
+            require(count in 1..16) { "Invalid pending trajectory count." }
+            val rows = List(count) {
+                val obs = NetworkObservation(readFloatArray(input), readFloatArray(input))
+                val action = input.readInt()
+                val logProb = input.readFloat()
+                val continuous = readFloatArray(input)
+                val value = input.readFloat()
+                val extrinsic = input.readFloat()
+                val intrinsic = input.readFloat()
+                val done = input.readBoolean()
+                val nextObs = NetworkObservation(readFloatArray(input), readFloatArray(input))
+                val hidden = readFloatArray(input)
+                val probs = readFloatArray(input)
+                val temperature = input.readFloat()
+                val continuousActive = input.readBoolean()
+                Transition(obs, action, logProb, continuous, value, extrinsic, intrinsic,
+                    done, nextObs, hidden, probs, temperature, continuousActive)
+            }
+            require(input.read() == -1) { "Unexpected trailing data in pending trajectory journal." }
+            rows
+        }
+    }
+
+    private fun pendingTransitionsFile(gameId: String): File =
+        File(gameDir(gameId), "pending_policy_batch.bin")
+
+    private fun writeFloatArray(out: java.io.DataOutputStream, values: FloatArray) {
+        require(values.size <= 100_000 && values.all { it.isFinite() })
+        out.writeInt(values.size)
+        values.forEach(out::writeFloat)
+    }
+
+    private fun readFloatArray(input: java.io.DataInputStream): FloatArray {
+        val size = input.readInt()
+        require(size in 0..100_000)
+        return FloatArray(size) {
+            input.readFloat().also { value -> require(value.isFinite()) }
+        }
+    }
+
+    private fun atomicWriteBytes(file: File, content: ByteArray) {
+        val parent = file.absoluteFile.parentFile ?: error("Memory file must have a parent directory")
+        check(parent.exists() || parent.mkdirs())
+        val tmp = Files.createTempFile(parent.toPath(), "${file.name}.", ".tmp")
+        try {
+            FileOutputStream(tmp.toFile()).use { stream ->
+                stream.write(content)
+                stream.flush()
+                stream.fd.sync()
+            }
+            try {
+                Files.move(tmp, file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(tmp, file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            runCatching {
+                java.nio.channels.FileChannel.open(parent.toPath(), StandardOpenOption.READ).use { it.force(true) }
+            }
+        } finally {
+            if (tmp.exists()) tmp.delete()
         }
     }
 
