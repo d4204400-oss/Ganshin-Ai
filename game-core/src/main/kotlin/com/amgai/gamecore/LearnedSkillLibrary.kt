@@ -102,8 +102,7 @@ class LearnedSkillLibrary {
     }
     /** Return an unexecuted skill step to the active sequence when dispatch did not occur. */
     @Synchronized
-    fun cancelPendingStep() {
-        val gameId = activeSkillByGame.keys.lastOrNull() ?: return
+    fun cancelPendingStep(gameId: String) {
         val index = activeStepByGame[gameId] ?: return
         if (index > 0) activeStepByGame[gameId] = index - 1
     }

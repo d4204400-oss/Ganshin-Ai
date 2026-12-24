@@ -121,7 +121,7 @@ class RealGameController(
 
     fun restoreDiscoveredSignatures(signatures: Collection<Long>) {
         visitedSignatures.clear()
-        signatures.toList().takeLast(maxVisitedSignatures).forEach { visitedSignatures.add(it) }
+        signatures.forEach { visitedSignatures.add(it) }
     }
 
     /**
@@ -321,7 +321,7 @@ class RealGameController(
             dispatcher.dispatch(effectiveAction, modulatedBinding, effectiveContinuousAction)
         }
         if (dispatched) totalDispatchedGestures++
-        if (learnedStep != null && !dispatched) learnedSkillLibrary.cancelPendingStep()
+        if (learnedStep != null && !dispatched) learnedSkillLibrary.cancelPendingStep(gameId)
 
         waitAfterAction()
 
