@@ -564,7 +564,11 @@ class LearnedSkillLibrary {
         if (effectiveSamples <= 0.0 || !weightedMean.isFinite()) return routeScore
         // Delayed observations contribute fractional confidence, while direct
         // measurements retain full weight in the route's step-level estimate.
-        val confidence = effectiveSamples / (effectiveSamples + 2.0)
+        // Confidence is measured against the whole route, not only the steps
+        // that happened to receive feedback. A long route with one observed step
+        // must not look as well-established as a short route with the same evidence.
+        val confidence = effectiveSamples /
+            (effectiveSamples + 2.0 * program.steps.size.coerceAtLeast(1).toDouble())
         return routeScore * (1.0 - confidence) + weightedMean * confidence
     }
 
