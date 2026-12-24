@@ -174,7 +174,7 @@ class ProgressionExplorationCoordinator(
         val candidates = lines.asSequence()
             .filter { it.confidence >= MIN_TEXT_CONFIDENCE }
             .mapNotNull { line ->
-                val normalized = line.text.lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").trim()
+                val normalized = normalizeQuestText(line.text)
                 if (normalized.isBlank()) null else objectiveFrom(normalized)?.let { it to normalized }
             }
             .toList()
@@ -196,7 +196,7 @@ class ProgressionExplorationCoordinator(
         }
 
         val completed = lines.any { line ->
-            line.confidence >= MIN_TEXT_CONFIDENCE && isCompletionCue(line.text.lowercase(Locale.ROOT))
+            line.confidence >= MIN_TEXT_CONFIDENCE && isCompletionCue(normalizeQuestText(line.text))
         }
         if (completed && activeObjective != null) {
             val marker = QUEST_PREFIX + "observed_completion:" + objectiveEpoch + ":" + activeObjective!!.name.lowercase(Locale.ROOT)
@@ -263,6 +263,15 @@ class ProgressionExplorationCoordinator(
         trimMarkerSets()
     }
 
+    private fun normalizeQuestText(raw: String): String = raw.lowercase(Locale.ROOT)
+        .replace('أ', 'ا')
+        .replace('إ', 'ا')
+        .replace('آ', 'ا')
+        .replace('ى', 'ي')
+        .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
     private fun objectiveFrom(text: String): QuestObjectiveKind? {
         val t = text
         return when {
@@ -278,7 +287,7 @@ class ProgressionExplorationCoordinator(
     }
 
     private fun isCompletionCue(text: String): Boolean =
-        containsAny(text, "quest completed", "objective completed", "commission complete", "completed the quest", "اكتملت المهمة", "اكتمل الهدف")
+        containsAny(text, "quest completed", "quest complete", "objective completed", "objective complete", "commission complete", "mission complete", "completed the quest", "اكتملت المهمة", "اكتمل الهدف", "تمت المهمة")
 
     private fun containsAny(text: String, vararg needles: String): Boolean =
         needles.any(text::contains)
