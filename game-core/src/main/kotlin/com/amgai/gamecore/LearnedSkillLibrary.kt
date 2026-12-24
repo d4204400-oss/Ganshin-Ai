@@ -1053,22 +1053,20 @@ class LearnedSkillLibrary {
         if (trigger != prefixRoute.triggerSignature) return
 
         val trace = mutableListOf<Long>()
-        var connected = true
+        val visitedStates = mutableSetOf<Long>()
         for (step in joined) {
-                val from = step.expectedStateSignature
-                val to = step.nextStateSignature
-                if (from == null || to == null || (trace.isNotEmpty() && trace.last() != from)) {
-                connected = false
-                break
-                }
-            if (trace.isEmpty()) trace += from
-            if (to in trace) {
-                    connected = false
-                    break
-                }
-            trace += to
+            val from = step.expectedStateSignature ?: return
+            val to = step.nextStateSignature ?: return
+            if (trace.isNotEmpty() && trace.last() != from) return
+            if (trace.isEmpty()) {
+                trace += from
+                visitedStates += from
             }
-        if (!connected) return
+            // Keep ordered trace for adjacency checks, and a hash set for constant-time
+            // cycle detection instead of repeatedly scanning every earlier state.
+            if (!visitedStates.add(to)) return
+            trace += to
+        }
 
         val history = joined.map { step ->
             ObservedStep(
@@ -1081,8 +1079,8 @@ class LearnedSkillLibrary {
         val composite = generated.copy(
             skillId = "compose_" + generated.skillId,
             triggerSignature = trigger,
-                // A composite is a hypothesis: keep inherited value separate from
-                // direct replay outcomes so repeated composition cannot manufacture evidence.
+            // A composite is a hypothesis: keep inherited value separate from
+            // direct replay outcomes so repeated composition cannot manufacture evidence.
             accumulatedOutcome = 0.0,
             evidenceCount = 0L,
             inheritedPriorOutcome = minOf(prefixScore, continuationScore),
