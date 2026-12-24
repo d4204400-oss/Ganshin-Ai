@@ -903,8 +903,13 @@ class LearnedSkillLibrary {
                             val sum = oldStep.measuredOutcomeSum + newStep.measuredOutcomeSum
                             oldStep.copy(
                                 measuredOutcomeSum = sum.takeIf { it.isFinite() } ?: oldStep.measuredOutcomeSum,
-                                measuredOutcomeSamples = (oldStep.measuredOutcomeSamples +
-                                    newStep.measuredOutcomeSamples).coerceAtMost(Long.MAX_VALUE)
+                                measuredOutcomeSamples = if (
+                                    Long.MAX_VALUE - oldStep.measuredOutcomeSamples.coerceAtLeast(0L) >=
+                                    newStep.measuredOutcomeSamples.coerceAtLeast(0L)
+                                ) {
+                                    oldStep.measuredOutcomeSamples.coerceAtLeast(0L) +
+                                        newStep.measuredOutcomeSamples.coerceAtLeast(0L)
+                                } else Long.MAX_VALUE
                             )
                         }
                     } else previous.steps
