@@ -511,12 +511,12 @@ class ProgressionExplorationCoordinator(
 
     private fun restoreRouteEvidence(marker: String) {
         val parts = marker.removePrefix(WORLD_PREFIX + "path_edge:").split(':')
-        if (parts.size != 6) return
+        if (parts.size != 5) return
         val from = parts[0].toLongOrNull() ?: return
         val actionIndex = parts[1].toIntOrNull() ?: return
         val action = ActionType.values().getOrNull(actionIndex) ?: return
-        val cumulativeBucket = parts[4].toIntOrNull() ?: return
-        val samples = parts[5].toIntOrNull()?.coerceAtLeast(1) ?: return
+        val cumulativeBucket = parts[3].toIntOrNull() ?: return
+        val samples = parts[4].toIntOrNull()?.coerceAtLeast(1) ?: return
         val evidence = routeEvidence.getOrPut(from to action) { RouteEvidence() }
         if (samples > evidence.samples) {
             evidence.samples = samples
