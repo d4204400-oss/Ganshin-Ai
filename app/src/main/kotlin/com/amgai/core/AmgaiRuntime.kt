@@ -725,6 +725,8 @@ object AmgaiRuntime {
                             isRunning = false,
                             isRealGameMode = false,
                             isLearning = false,
+                            isAnalyzingScene = false,
+                            policyDecisionActive = false,
                             hasProblem = true,
                             problemMessage = reason,
                             realLoopHint = reason
