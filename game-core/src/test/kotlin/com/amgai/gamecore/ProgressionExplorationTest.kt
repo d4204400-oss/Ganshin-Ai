@@ -303,6 +303,53 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun growingCenteredTargetStrengthensApproachPreference() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val line = RecognizedText(
+            "Collect the crystal chunks",
+            NormalizedBox(0.04f, 0.12f, 0.72f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        coordinator.observe(listOf(line), 1_000L, null, null)
+        coordinator.observe(listOf(line), 2_200L, null, null)
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        fun target(size: Float) = SceneAnalyzer().analyze(frame).copy(
+            trackedEntities = listOf(
+                EntityTrack(
+                    id = 73L,
+                    box = NormalizedBox(0.5f - size / 2f, 0.5f - size / 2f, size, size, "resource_candidate", 0.82f),
+                    ageFrames = 5,
+                    missedFrames = 0
+                )
+            )
+        )
+        coordinator.observe(emptyList(), 0L, target(0.10f), null)
+        val baseline = coordinator.guidance().actionBias[ActionType.MOVE_NORTH.index]
+        coordinator.observe(emptyList(), 0L, target(0.14f), null)
+        val afterProgress = coordinator.guidance().actionBias[ActionType.MOVE_NORTH.index]
+        assertTrue(afterProgress > baseline)
+    }
+
+    @Test
+    fun losingTrackedTargetClearsApproachFeedback() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val scene = SceneAnalyzer().analyze(frame).copy(
+            trackedEntities = listOf(
+                EntityTrack(
+                    id = 74L,
+                    box = NormalizedBox(0.44f, 0.44f, 0.12f, 0.12f, "chest_or_reward", 0.82f),
+                    ageFrames = 5,
+                    missedFrames = 0
+                )
+            )
+        )
+        coordinator.observe(emptyList(), 0L, scene, null)
+        coordinator.observe(emptyList(), 0L, null, null)
+        assertEquals(0f, coordinator.guidance().actionBias[ActionType.MOVE_NORTH.index], 1e-6f)
+    }
+
+    @Test
     fun followAndInvestigateObjectivesAreRecognizedFromEnglishHudText() {
         val follow = ProgressionExplorationCoordinator()
         val followLine = RecognizedText(
