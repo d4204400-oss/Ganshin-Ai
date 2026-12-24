@@ -1020,6 +1020,20 @@ object AmgaiRuntime {
                     val finalController = realGameController
                     val finalTracker = controlTracker
                     val net = ModelEngineRegistry.getCoreNetworkIfLoaded()
+                    if (finalController.pendingTransitionsCount() > 0 &&
+                        (!realGameTrainEnabled || net == null)
+                    ) {
+                        // Do not finalize/clear the episode while its policy batch is still
+                        // untrained. The active-session journal remains available for retry.
+                        persistPendingSession(finalGameId)
+                        throw IllegalStateException(
+                            if (!realGameTrainEnabled) {
+                                "هناك انتقالات سياسة غير مدرّبة؛ أبقِ التدريب مفعلاً ثم أوقف الجلسة لحفظها."
+                            } else {
+                                "هناك انتقالات غير مدرّبة ولا يوجد نموذج نشط؛ بقيت الجلسة معلّقة للحفاظ عليها."
+                            }
+                        )
+                    }
                     var trained = false
                     var loss = 0.0
                     var delta = 0.0
