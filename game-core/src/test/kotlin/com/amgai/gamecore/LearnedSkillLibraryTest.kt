@@ -850,4 +850,70 @@ class LearnedSkillLibraryTest {
         assertEquals(ActionType.MOVE_EAST, library.nextStep("game_interrupted", 20L)?.action)
     }
 
+    @Test
+    fun `a divergent state can become the trigger for a newly learned alternative route`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(LearnedSkillProgram(
+            skillId = "route_that_diverges",
+            gameId = "game_branching",
+            triggerSignature = 10L,
+            steps = listOf(
+                LearnedSkillStep(
+                    ActionType.MOVE_NORTH,
+                    expectedStateSignature = 10L,
+                    nextStateSignature = 11L
+                ),
+                LearnedSkillStep(
+                    ActionType.JUMP,
+                    expectedStateSignature = 11L,
+                    nextStateSignature = 12L
+                )
+            ),
+            accumulatedOutcome = 1.0
+        )))
+
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_branching", 10L)?.action)
+        library.recordReplayOutcome("game_branching", -0.2, nextStateSignature = 99L)
+
+        // The visual state diverged from the stored continuation. The old route is
+        // retired for this trigger, while the policy can explore from the new state.
+        assertNull(library.nextStep("game_branching", 99L))
+        library.observe(
+            "game_branching", 99L, ActionType.CAM_RIGHT,
+            floatArrayOf(0.0f, 0.4f), 0.8, false, nextStateSignature = 100L
+        )
+
+        val learnedAlternative = library.snapshot().first {
+            it.gameId == "game_branching" && it.triggerSignature == 99L
+        }
+        assertEquals(ActionType.CAM_RIGHT, learnedAlternative.steps.first().action)
+        assertEquals(ActionType.CAM_RIGHT, library.nextStep("game_branching", 99L)?.action)
+    }
+
+    @Test
+    fun `a failed candidate does not prevent another skill for the same trigger`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "first_candidate",
+                gameId = "game_alternatives",
+                triggerSignature = 7L,
+                steps = listOf(LearnedSkillStep(ActionType.MOVE_NORTH)),
+                accumulatedOutcome = 1.0
+            ),
+            LearnedSkillProgram(
+                skillId = "second_candidate",
+                gameId = "game_alternatives",
+                triggerSignature = 7L,
+                steps = listOf(LearnedSkillStep(ActionType.JUMP)),
+                accumulatedOutcome = 0.8
+            )
+        ))
+
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_alternatives", 7L)?.action)
+        library.recordReplayOutcome("game_alternatives", -1.0)
+        // A one-step replay completes, and the second untried candidate remains available.
+        assertEquals(ActionType.JUMP, library.nextStep("game_alternatives", 7L)?.action)
+    }
+
 }
