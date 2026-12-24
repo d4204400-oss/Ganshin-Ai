@@ -78,15 +78,26 @@ class LearnedSkillLibrary {
                 // observations carry zero outcome until fresh measured evidence arrives.
                 val restoredSteps = item.steps.mapNotNull { step ->
                     val signature = step.expectedStateSignature ?: return@mapNotNull null
-                    ObservedStep(signature, step, 0.0)
+                    val measured = step.measuredOutcomeSamples > 0L &&
+                        step.measuredOutcomeSum.isFinite()
+                    ObservedStep(
+                        signature,
+                        step,
+                        if (measured) step.measuredOutcomeSum / step.measuredOutcomeSamples.toDouble() else 0.0
+                    )
                 }
-                // Preserve the measured route reward as one aggregate observation.
-                // The legacy skill format has no per-step reward column.
-                val history = restoredSteps.mapIndexed { index, observed ->
-                    if (index == restoredSteps.lastIndex) {
-                        observed.copy(outcome = item.accumulatedOutcome.takeIf { it.isFinite() } ?: 0.0)
-                    } else observed
-                }.toMutableList()
+                // New snapshots retain each action's measured reward. Older snapshots
+                // lack per-step evidence, so preserve their aggregate on the final step.
+                val hasPerStepEvidence = restoredSteps.any { it.step.measuredOutcomeSamples > 0L }
+                val history = if (hasPerStepEvidence) {
+                    restoredSteps.toMutableList()
+                } else {
+                    restoredSteps.mapIndexed { index, observed ->
+                        if (index == restoredSteps.lastIndex) {
+                            observed.copy(outcome = item.accumulatedOutcome.takeIf { it.isFinite() } ?: 0.0)
+                        } else observed
+                    }.toMutableList()
+                }
                 if (history.isNotEmpty()) recent[item.gameId] = history
             } else {
                 programs[item.skillId] = item
@@ -821,7 +832,14 @@ class LearnedSkillLibrary {
 
     private fun buildProgram(gameId: String, history: List<ObservedStep>): LearnedSkillProgram {
         val trigger = history.first().stateSignature
-        val steps = history.map { it.step }
+        val steps = history.map { observed ->
+            val previousSamples = observed.step.measuredOutcomeSamples.coerceAtLeast(0L)
+            val previousSum = observed.step.measuredOutcomeSum.takeIf { it.isFinite() } ?: 0.0
+            observed.step.copy(
+                measuredOutcomeSum = previousSum + observed.outcome,
+                measuredOutcomeSamples = previousSamples + 1L
+            )
+        }
         val id = buildString {
             append(gameId)
             append('_')
