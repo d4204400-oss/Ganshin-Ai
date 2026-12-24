@@ -554,7 +554,7 @@ class ExperienceMemoryStore(val rootDir: File) {
         if (learnedProgramsFile.exists()) {
             val previous = learnedProgramsFile.readText(Charsets.UTF_8)
             // An empty snapshot is a valid deliberate state, not a corrupt file.
-            if (previous.isBlank() || parseLearnedSkillPrograms(previous).isNotEmpty()) {
+            if (previous.isBlank() || parseCompleteLearnedSkillPrograms(previous) != null) {
                 atomicWriteText(learnedProgramsBackupFile, previous)
             }
         }
@@ -569,9 +569,8 @@ class ExperienceMemoryStore(val rootDir: File) {
             if (primaryText != null) {
                 // A deliberately empty primary snapshot must not resurrect an older backup.
                 if (primaryText.isBlank()) return emptyList()
-                val primary = runCatching { parseLearnedSkillPrograms(primaryText) }
-                    .getOrDefault(emptyList())
-                if (primary.isNotEmpty()) return primary
+                val primary = parseCompleteLearnedSkillPrograms(primaryText)
+                if (!primary.isNullOrEmpty()) return primary
             }
         }
 
@@ -585,14 +584,20 @@ class ExperienceMemoryStore(val rootDir: File) {
                 runCatching { atomicWriteText(learnedProgramsFile, "") }
                 return emptyList()
             }
-            val backup = runCatching { parseLearnedSkillPrograms(backupText) }
-                .getOrDefault(emptyList())
-            if (backup.isNotEmpty()) {
+            val backup = parseCompleteLearnedSkillPrograms(backupText)
+            if (!backup.isNullOrEmpty()) {
                 runCatching { atomicWriteText(learnedProgramsFile, backupText) }
                 return backup
             }
         }
         return emptyList()
+    }
+
+    /** Returns null when any non-empty program row is malformed, so recovery never accepts a partial snapshot. */
+    private fun parseCompleteLearnedSkillPrograms(content: String): List<LearnedSkillProgram>? {
+        val rows = content.lineSequence().filter { it.isNotBlank() }.toList()
+        val parsed = runCatching { parseLearnedSkillPrograms(content) }.getOrNull() ?: return null
+        return parsed.takeIf { it.size == rows.size }
     }
 
     private fun parseLearnedSkillPrograms(content: String): List<LearnedSkillProgram> =
