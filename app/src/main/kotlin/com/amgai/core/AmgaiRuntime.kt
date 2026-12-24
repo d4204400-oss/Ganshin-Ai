@@ -653,6 +653,10 @@ object AmgaiRuntime {
                     }
                 }
                 var activeGid = currentControlGameId
+                // Keep the exact controller/game snapshot for emergency journal recovery.
+                // The foreground game may change after the synchronized policy step exits.
+                var stepAttemptGameId = currentControlGameId
+                var stepAttemptController = realGameController
                 var stepCoordinator: ProgressionExplorationCoordinator? = null
                 var stepTextTimestampMs = 0L
                 var stepRecognizedText = emptyList<com.amgai.gamecore.RecognizedText>()
@@ -662,6 +666,8 @@ object AmgaiRuntime {
                         val stepGameId = currentControlGameId
                         val stepProfile = memoryStore.loadOrCreateProfile(stepGameId)
                         val stepController = realGameController
+                        stepAttemptGameId = stepGameId
+                        stepAttemptController = stepController
                         val coordinator = progressionCoordinators.getOrPut(stepGameId) {
                             ProgressionExplorationCoordinator().apply {
                                 restore(stepProfile.learnedStrategies, stepProfile.discoveredRoutes)
@@ -708,9 +714,9 @@ object AmgaiRuntime {
                     val journalRetry = runCatching {
                         synchronized(networkLock) {
                             memoryStore.savePendingTransitions(
-                                currentControlGameId,
+                                stepAttemptGameId,
                                 net.totalTrainSteps,
-                                realGameController.exportPendingTransitions()
+                                stepAttemptController.exportPendingTransitions()
                             )
                         }
                     }
