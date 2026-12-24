@@ -356,8 +356,7 @@ object AmgaiRuntime {
                 // Curiosity is computed from the sampled policy latent/action pair.
                 // Do not attribute it to a learned-skill or climb-assist override.
                 if (step.dispatched && step.outcomeMeasured &&
-                    step.policyAction != null && step.action == step.policyAction &&
-                    !step.climbAssistTriggered
+                    step.policyAction != null && step.policyActionExecuted
                 ) {
                     evolutionSystem.observeRealGameplay(
                         gameId = activeGid,

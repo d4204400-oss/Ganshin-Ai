@@ -55,7 +55,8 @@ data class RealGameStepResult(
     val outcomeMeasured: Boolean = true,
     val climbAssistTriggered: Boolean = false,
     val frameAgeMs: Long = 0L,
-    val policyAction: ActionType? = null
+    val policyAction: ActionType? = null,
+    val policyActionExecuted: Boolean = false
 )
 
 /**
@@ -483,6 +484,7 @@ class RealGameController(
             gameId = gameId,
             action = effectiveAction,
             policyAction = policy.action,
+            policyActionExecuted = learnedStep == null && effectiveAction == policy.action && !climbAssistTriggered,
             binding = modulatedBinding,
             dispatched = dispatched,
             visualDelta = visualDelta,
