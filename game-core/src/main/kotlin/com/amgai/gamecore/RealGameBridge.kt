@@ -445,7 +445,7 @@ class RealGameController(
             } else {
                 learnedSkillLibrary.recordReplayOutcome(
                     gameId = gameId,
-                    measuredOutcome = extReward.toDouble(),
+                    measuredOutcome = (extReward + intrinsic).toDouble(),
                     nextStateSignature = computeVisualSignature(obsAfter.visualGrid)
                 )
             }
