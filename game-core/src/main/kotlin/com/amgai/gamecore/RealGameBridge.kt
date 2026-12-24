@@ -174,6 +174,15 @@ internal fun contextualGameplayBias(
         bias[ActionType.ATTACK_SKILL.index] += 0.12f * evidenceStrength
     }
 
+    // In a visually open scene, repeated jumping/climbing is usually unproductive.
+    // Keep both actions available to the actor, but require stronger contextual evidence
+    // before they become preferred over deliberate movement and camera exploration.
+    val hasTraversalObstacle = analysis.frontObstacleDensity >= 0.16f
+    if (!trackedHostile && !hasTraversalObstacle) {
+        bias[ActionType.JUMP.index] -= 0.30f
+        bias[ActionType.CLIMB_VAULT.index] -= 0.22f
+    }
+
     // Soft preferences only: the policy retains every action and can discover
     // different responses from visual input and its own learned experience.
     for (index in bias.indices) {
