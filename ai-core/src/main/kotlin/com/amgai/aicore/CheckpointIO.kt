@@ -312,6 +312,12 @@ object CheckpointIO {
                         source.data.copyInto(target.data, newOffset, oldOffset, oldOffset + oldInput)
                         source.m.copyInto(target.m, newOffset, oldOffset, oldOffset + oldInput)
                         source.v.copyInto(target.v, newOffset, oldOffset, oldOffset + oldInput)
+                        // Newly introduced action features start neutral, including Adam moments.
+                        for (column in oldInput until newInput) {
+                            target.data[newOffset + column] = 0f
+                            target.m[newOffset + column] = 0f
+                            target.v[newOffset + column] = 0f
+                        }
                     }
                 }
                 else -> error("Unexpected legacy parameter shape for $name: ${source.size} -> ${target.size}")

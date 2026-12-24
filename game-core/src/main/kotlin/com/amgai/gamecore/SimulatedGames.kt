@@ -246,7 +246,8 @@ class OpenWorldArenaSim(
             ActionType.CAM_LEFT -> { yaw -= 0.5f; reward += 0.01f }
             ActionType.CAM_RIGHT -> { yaw += 0.5f; reward += 0.01f }
             ActionType.CAM_UP, ActionType.CAM_DOWN -> { reward += 0.0f }
-            ActionType.ATTACK_SKILL -> {
+            ActionType.ATTACK_SKILL, ActionType.ATTACK_NORMAL,
+            ActionType.ELEMENTAL_SKILL, ActionType.ELEMENTAL_BURST -> {
                 var hit = false
                 for (e in enemies) {
                     if (e.alive && hypot(e.x - px, e.y - py) < 2.0f) {
@@ -265,6 +266,13 @@ class OpenWorldArenaSim(
                     }
                 }
                 if (!hit) reward -= 0.04f
+                if (action == ActionType.ELEMENTAL_SKILL) reward += if (hit) 0.08f else 0f
+                if (action == ActionType.ELEMENTAL_BURST) reward += if (hit) 0.16f else -0.01f
+            }
+            ActionType.SWITCH_CHARACTER_1, ActionType.SWITCH_CHARACTER_2,
+            ActionType.SWITCH_CHARACTER_3, ActionType.SWITCH_CHARACTER_4 -> {
+                statusNote = "تبديل الشخصية"
+                reward += 0.005f
             }
             ActionType.DODGE_DASH -> {
                 if (stamina >= 10f || modConfig.infiniteResources) {

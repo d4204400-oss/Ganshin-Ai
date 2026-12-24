@@ -45,7 +45,10 @@ class CombatActionSpaceTest {
                     )
                 }
                 for (column in 16 until ActionType.COUNT) {
-                    assertEquals(0f, loaded.fwdHidden.weights.data[row * newInput + loaded.config.latentDim + column], 0f)
+                    val index = row * newInput + loaded.config.latentDim + column
+                    assertEquals(0f, loaded.fwdHidden.weights.data[index], 0f)
+                    assertEquals(0f, loaded.fwdHidden.weights.m[index], 0f)
+                    assertEquals(0f, loaded.fwdHidden.weights.v[index], 0f)
                 }
             }
             assertTrue(loaded.actorDiscrete.bias.data[ActionType.ATTACK_NORMAL.index].isFinite())
