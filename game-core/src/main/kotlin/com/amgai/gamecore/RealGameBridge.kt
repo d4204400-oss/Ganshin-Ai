@@ -215,6 +215,26 @@ internal fun contextualGameplayBias(
 }
 
 /**
+ * Applies a temporary soft penalty to the same action when repeated measured attempts
+ * produced no visible progress. This encourages policy exploration without masking
+ * the action or imposing a fixed action sequence.
+ */
+internal fun discourageRepeatedUnproductiveAction(
+    base: FloatArray,
+    action: ActionType?,
+    noProgressCount: Int
+): FloatArray {
+    val result = FloatArray(ActionType.COUNT) { index ->
+        base.getOrNull(index)?.takeIf { it.isFinite() } ?: 0f
+    }
+    if (action != null && action != ActionType.IDLE && noProgressCount > 0) {
+        val penalty = 0.35f * noProgressCount.coerceAtMost(4)
+        result[action.index] -= penalty
+    }
+    return result
+}
+
+/**
  * Adds learned-skill and recovery hints as finite logit preferences. No action is
  * masked or forced: the actor samples from the complete action distribution.
  */
@@ -311,6 +331,8 @@ class RealGameController(
     private var prevHealthRatio: Float? = null
     private var prevFrameTimestampMs: Long = -1L
     private var consecutiveStuckCount: Int = 0
+    private var lastUnproductiveAction: ActionType? = null
+    private var sameActionNoProgressCount: Int = 0
     private var recentVisualDeltaAvg: Float = 0f
     private var adaptiveCandidateCursor: Int = 0
 
@@ -340,6 +362,8 @@ class RealGameController(
         prevHealthRatio = null
         prevFrameTimestampMs = -1L
         consecutiveStuckCount = 0
+        lastUnproductiveAction = null
+        sameActionNoProgressCount = 0
         recentVisualDeltaAvg = 0f
         trajectoryBuffer.clear()
         if (!preserveDiscoveredStates) {
@@ -631,13 +655,18 @@ class RealGameController(
             learnedSkillAction = learnedStep?.action,
             recoveryAction = recoverySuggestion
         )
+        val progressAwareBias = discourageRepeatedUnproductiveAction(
+            combinedActionBias,
+            lastUnproductiveAction,
+            sameActionNoProgressCount
+        )
         val policy = network.act(
             obs = obsBefore,
             hiddenIn = curHidden,
             actionRng = rng,
             deterministic = false,
             temperature = if (trainWhilePlaying) 1.0f else 0.75f,
-            actionBias = combinedActionBias
+            actionBias = progressAwareBias
         )
 
         var effectiveAction = policy.action
@@ -748,8 +777,16 @@ class RealGameController(
             }
             if (stateChanged) {
                 consecutiveStuckCount = 0
+                lastUnproductiveAction = null
+                sameActionNoProgressCount = 0
             } else if (dispatched && effectiveAction != ActionType.IDLE) {
                 consecutiveStuckCount++
+                if (lastUnproductiveAction == effectiveAction) {
+                    sameActionNoProgressCount = (sameActionNoProgressCount + 1).coerceAtMost(4)
+                } else {
+                    lastUnproductiveAction = effectiveAction
+                    sameActionNoProgressCount = 1
+                }
             }
             prevFrameTimestampMs = tsAfter
             recentVisualDeltaAvg = recentVisualDeltaAvg * 0.8f + visualDelta * 0.2f
