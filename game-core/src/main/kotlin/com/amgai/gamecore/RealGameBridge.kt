@@ -74,6 +74,26 @@ internal fun hudSemanticSignal(recognizedText: List<RecognizedText>): Float {
 }
 
 /**
+ * Scores independent evidence for a hostile hypothesis. Color-derived proposals have
+ * low confidence; persistence and repeated motion can strengthen the hypothesis without
+ * turning any single visual cue into a hard action gate.
+ */
+internal fun combatEvidenceStrength(target: EntityTrack): Float {
+    val confidenceEvidence = (
+        (target.box.confidence - 0.54f) / (0.82f - 0.54f)
+    ).coerceIn(0f, 1f)
+    val persistenceEvidence = (
+        (target.ageFrames - 2).toFloat() / 4f
+    ).coerceIn(0f, 1f)
+    val motionEvidence = (target.motionEvidence / 3f).coerceIn(0f, 1f)
+    return (
+        0.55f * confidenceEvidence +
+            0.25f * persistenceEvidence +
+            0.20f * motionEvidence
+        ).coerceIn(0f, 1f)
+}
+
+/**
  * Coordinates target approach and combat timing from tracked screen evidence.
  * Apparent box area is a rough proximity cue; it never removes actions from the policy.
  */
@@ -89,6 +109,7 @@ internal fun combatEngagementBias(hostiles: List<EntityTrack>): FloatArray {
 
     val area = (target.box.w * target.box.h).coerceAtLeast(0f)
     val approach = ((area - 0.006f) / 0.030f).coerceIn(0f, 1f)
+    val evidenceStrength = combatEvidenceStrength(target)
     val horizontalOffset = target.box.centerX - 0.5f
     val verticalOffset = target.box.centerY - 0.5f
 
@@ -104,8 +125,11 @@ internal fun combatEngagementBias(hostiles: List<EntityTrack>): FloatArray {
     if (verticalOffset > 0.14f) bias[ActionType.CAM_DOWN.index] += 0.06f
     else if (verticalOffset < -0.14f) bias[ActionType.CAM_UP.index] += 0.06f
 
-    bias[ActionType.ATTACK_NORMAL.index] += 0.08f + 0.62f * approach
-    bias[ActionType.ATTACK_SKILL.index] += 0.03f + 0.28f * approach
+    // Proximity alone must not turn a weak color proposal into a strong combat cue.
+    // Keep attack actions available to the learned policy, but scale their preference
+    // by confidence, persistence, and independently observed target motion.
+    bias[ActionType.ATTACK_NORMAL.index] += (0.08f + 0.62f * approach) * evidenceStrength
+    bias[ActionType.ATTACK_SKILL.index] += (0.03f + 0.28f * approach) * evidenceStrength
     return bias
 }
 
@@ -145,8 +169,9 @@ internal fun contextualGameplayBias(
         bias[ActionType.ELEMENTAL_SKILL.index] -= 0.55f * penaltyScale
         bias[ActionType.ELEMENTAL_BURST.index] -= 0.70f * penaltyScale
     } else {
-        bias[ActionType.ATTACK_NORMAL.index] += 0.20f
-        bias[ActionType.ATTACK_SKILL.index] += 0.12f
+        val evidenceStrength = trackedHostiles.maxOfOrNull(::combatEvidenceStrength) ?: 0f
+        bias[ActionType.ATTACK_NORMAL.index] += 0.20f * evidenceStrength
+        bias[ActionType.ATTACK_SKILL.index] += 0.12f * evidenceStrength
     }
 
     // Soft preferences only: the policy retains every action and can discover
