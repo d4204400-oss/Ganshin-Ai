@@ -457,7 +457,7 @@ class ProgressionExplorationCoordinator(
         combatTargetVisible = false
         targetApparentArea = 0f
         targetApproachTrend *= 0.65f
-        if (stateSignature != null) {
+        if (stateSignature != null && routeObservationReliable) {
             val previous = lastWorldSignature
             if (seenSignatures.add(stateSignature)) {
                 val marker = WORLD_PREFIX + "scene:" + stateSignature
