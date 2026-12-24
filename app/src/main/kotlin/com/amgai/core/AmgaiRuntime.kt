@@ -531,17 +531,20 @@ object AmgaiRuntime {
                 // Persist only coarse OCR categories (never raw recognized strings) in
                 // the active game's experience profile. This is descriptive memory, not
                 // an action/reward override, and is deduplicated to avoid unbounded growth.
-                val hudEvents = latestHudEvents.getAndSet(emptyList())
-                if (hudEvents.isNotEmpty()) {
+                val sceneEvents = step.analysis?.temporalEvents.orEmpty().map { event ->
+                    "scene_transition:${event.label}:${event.transition}"
+                }
+                val experienceMarkers = latestHudEvents.getAndSet(emptyList()) + sceneEvents
+                if (experienceMarkers.isNotEmpty()) {
                     val profile = memoryStore.loadOrCreateProfile(activeGid)
                     var profileChanged = false
-                    hudEvents.forEach { marker ->
+                    experienceMarkers.distinct().forEach { marker ->
                         if (marker !in profile.learnedStrategies) {
                             profile.learnedStrategies.add(marker)
                             profileChanged = true
                         }
                     }
-                    if (profile.learnedStrategies.size > 64) {
+                    while (profile.learnedStrategies.size > 64) {
                         profile.learnedStrategies.removeAt(0)
                         profileChanged = true
                     }
