@@ -239,7 +239,19 @@ object AmgaiRuntime {
                 // controller instance is replaced, then persist an explicit audit row.
                 val activeNetwork = ModelEngineRegistry.getCoreNetworkIfLoaded()
                 if (activeNetwork != null) {
-                    val flushed = previousController.flushTrainingBatch(activeNetwork, realGameTrainEnabled)
+                    val flushAttempt = runCatching {
+                        previousController.flushTrainingBatch(activeNetwork, realGameTrainEnabled)
+                    }
+                    if (flushAttempt.isFailure) {
+                        updateStatus {
+                            it.copy(
+                                hasProblem = true,
+                                problemMessage = "تعذر إنهاء دفعة تعلم اللعبة السابقة؛ بقيت بياناتها في مخزن التحكم لإعادة المحاولة."
+                            )
+                        }
+                        return
+                    }
+                    val flushed = flushAttempt.getOrThrow()
                     if (flushed.first) {
                         val checkpointSaved = saveActiveCheckpoint()
                         memoryStore.recordAudit(
