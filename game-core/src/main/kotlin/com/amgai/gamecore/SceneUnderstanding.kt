@@ -66,8 +66,10 @@ object HudTextInterpreter {
     )
     private val combatWords = listOf("defeated", "immune", "level", "challenge", "boss", "hp")
     private val resourceWords = listOf(
-        "collect", "gather", "harvest", "mine", "ore", "crystal chunk", "local specialty",
-        "regional specialty", "mushroom", "flower", "fruit", "wood", "common chest"
+        "collect", "gather", "harvest", "mine", "ore", "crystal", "crystal chunk",
+        "local specialty", "regional specialty", "mushroom", "flower", "fruit", "wood",
+        "common chest", "materials", "resources", "plants", "flora", "silk flower",
+        "valberry", "cor lapis", "noctilucous jade", "scarab", "lotus", "regional products"
     )
 
     fun classify(rawText: String): String {
@@ -508,6 +510,10 @@ class SceneAnalyzer(
                     val label = when {
                         r > 0.65f && g < 0.35f && b < 0.35f -> "enemy_or_hazard"
                         r > 0.7f && g > 0.6f && b < 0.3f -> "chest_or_reward"
+                        // Bright teal-green clusters can be harvestable world objects.
+                        // Keep this a low-confidence proposal; temporal tracking and
+                        // spatial support must still confirm it before collection guidance.
+                        g > 0.6f && b > 0.35f && r < 0.35f -> "resource_candidate"
                         g > 0.6f && r < 0.35f -> "player_or_safe"
                         b > 0.6f && r < 0.35f && g < 0.55f -> "blue_actor_candidate"
                         b > 0.6f && r < 0.35f -> "energy_or_portal"
