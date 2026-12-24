@@ -30,6 +30,10 @@ data class LearnedSkillProgram(
 
 /** Per-game open-ended skill memory with visual-state validation at every replayed step. */
 class LearnedSkillLibrary {
+    private companion object {
+        const val PENDING_SNAPSHOT_PREFIX = "__pending_route__"
+    }
+
     private data class ObservedStep(val stateSignature: Long, val step: LearnedSkillStep, val outcome: Double)
     private data class TriggerKey(val gameId: String, val signature: Long)
 
@@ -54,7 +58,20 @@ class LearnedSkillLibrary {
         lastSignatureByGame.clear()
         pendingReplayOutcomeByGame.clear()
         pendingReplayStepsByGame.clear()
-        items.forEach { programs[it.skillId] = it }
+        items.forEach { item ->
+            if (item.skillId.startsWith(PENDING_SNAPSHOT_PREFIX)) {
+                // Restore the unfinished route as observations, not as a completed skill.
+                // Per-step rewards are not encoded in the legacy skill format, so recovered
+                // observations carry zero outcome until fresh measured evidence arrives.
+                val history = item.steps.mapNotNull { step ->
+                    val signature = step.expectedStateSignature ?: return@mapNotNull null
+                    ObservedStep(signature, step, 0.0)
+                }.toMutableList()
+                if (history.isNotEmpty()) recent[item.gameId] = history
+            } else {
+                programs[item.skillId] = item
+            }
+        }
     }
 
     /**
@@ -64,23 +81,22 @@ class LearnedSkillLibrary {
      */
     @Synchronized
     fun snapshot(): List<LearnedSkillProgram> {
-        val persisted = programs.toMutableMap()
+        val persisted = programs.values.toMutableList()
         recent.forEach { (gameId, history) ->
             if (history.isNotEmpty()) {
                 val pending = buildProgram(gameId, history)
-                val existing = persisted[pending.skillId]
-                // The pending tail is a crash-recovery snapshot, not a second
-                // observation. Keep evidenceCount unchanged so repeated checkpoints
-                // cannot inflate confidence or promote an unfinished route.
-                persisted[pending.skillId] = if (existing == null) pending.copy(
-                    evidenceCount = 0L
-                ) else existing.copy(
-                    accumulatedOutcome = existing.accumulatedOutcome + pending.accumulatedOutcome,
+                // A separate marker keeps this crash-recovery tail distinct from any
+                // completed skill with the same deterministic route identifier.
+                persisted += pending.copy(
+                    skillId = PENDING_SNAPSHOT_PREFIX + pending.skillId,
+                    accumulatedOutcome = 0.0,
+                    evidenceCount = 0L,
+                    localOutcomeSamples = 0L,
                     updatedAtMs = System.currentTimeMillis()
                 )
             }
         }
-        return persisted.values.toList()
+        return persisted
     }
 
     /**
