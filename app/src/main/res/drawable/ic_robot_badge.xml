@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Distinctive AMGAI midnight-violet badge -->
+    <path
+        android:fillColor="#100B2E"
+        android:pathData="M54,3A51,51 0,1 1,53.99 3Z" />
+    <path
+        android:fillColor="#24105B"
+        android:pathData="M54,9A45,45 0,1 1,53.99 9Z" />
+    <path
+        android:fillColor="#F7C95C"
+        android:pathData="M54,8A46,46 0,0 1,100 54h-3A43,43 0,0 0,54 11zM54,97A43,43 0,0 0,97 54h3A46,46 0,0 1,54 100z" />
+
+    <!-- Antenna -->
+    <path
+        android:fillColor="#55E7FF"
+        android:pathData="M52,17h4v13h-4z" />
+    <path
+        android:fillColor="#F7C95C"
+        android:pathData="M54,10a5,5 0,1 1,0 10a5,5 0,0 1,0 -10" />
+
+    <!-- Robot side ear pieces -->
+    <path
+        android:fillColor="#6B4CE6"
+        android:pathData="M18,43h12v27H18c-4,0 -7,-3 -7,-7V50c0,-4 3,-7 7,-7zM78,43h12c4,0 7,3 7,7v13c0,4 -3,7 -7,7H78z" />
+    <path
+        android:fillColor="#55E7FF"
+        android:pathData="M17,51h8v11h-8zM83,51h8v11h-8z" />
+
+    <!-- Main robot helmet -->
+    <path
+        android:fillColor="#EAF4FF"
+        android:pathData="M31,30h46c8,0 14,6 14,14v24c0,12 -10,22 -22,22H45C33,90 23,80 23,68V44c0,-8 3,-14 8,-14z" />
+    <path
+        android:fillColor="#17113D"
+        android:pathData="M34,39h40c7,0 12,5 12,12v15c0,9 -7,16 -16,16H38c-9,0 -16,-7 -16,-16V51c0,-7 5,-12 12,-12z" />
+
+    <!-- Cyan expressive eyes -->
+    <path
+        android:fillColor="#55E7FF"
+        android:pathData="M35,56c0,-5 4,-9 9,-9s9,4 9,9c0,3 -2,6 -5,8H40c-3,-2 -5,-5 -5,-8zM55,56c0,-5 4,-9 9,-9s9,4 9,9c0,3 -2,6 -5,8h-8c-3,-2 -5,-5 -5,-8z" />
+
+    <!-- Smile and chest mark -->
+    <path
+        android:fillColor="#A78BFA"
+        android:pathData="M43,70c3,4 7,6 11,6s8,-2 11,-6l3,3c-4,6 -9,8 -14,8s-10,-2 -14,-8z" />
+    <path
+        android:fillColor="#F7C95C"
+        android:pathData="M54,88l12,7 -12,7 -12,-7z" />
+    <path
+        android:fillColor="#55E7FF"
+        android:pathData="M52,91h4v8h-4z" />
+</vector>

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "716135868218",
+    "project_id": "amgai-528b8",
+    "storage_bucket": "amgai-528b8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:716135868218:android:50b46da6f2baa2eab85203",
+        "android_client_info": {
+          "package_name": "com.amgai.core"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBoQYrbsqVDEkJLOEXDVaoFfEfBNgkzDVs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,276 @@
+package com.amgai.gamecore
+
+import com.amgai.aicore.ActionType
+import com.amgai.aicore.AmgaiNetwork
+import com.amgai.aicore.LearningEventType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.random.Random
+
+class RealGameBridgeTest {
+
+    @Test
+    fun `closed loop reads frames dispatches gestures updates weights and pauses on self package`() {
+        val env = OpenWorldArenaSim(maxSteps = 80)
+        val start = env.reset(31L)
+        var currentFrame = start.frame
+        var ts = 100L
+        var activePkg = "com.miHoYo.GenshinImpact"
+        val dispatchedActions = mutableListOf<ActionType>()
+
+        val frameSource = object : RealGameFrameSource {
+            override fun isActive(): Boolean = true
+            override fun latestFrame(): FrameBuffer? = currentFrame
+            override fun latestFrameTimestampMs(): Long = ts
+        }
+        val dispatcher = object : RealGameActionDispatcher {
+            override fun isReady(): Boolean = true
+            override fun activePackageName(): String? = activePkg
+            override fun dispatch(action: ActionType, binding: ControlBinding, continuousAction: FloatArray): Boolean {
+                dispatchedActions.add(action)
+                val next = env.step(action, continuousAction)
+                currentFrame = next.frame
+                ts += 150L
+                return true
+            }
+        }
+
+        val net = AmgaiNetwork(seed = 77L)
+        val snapBefore = net.snapshotWeights()
+        val tracker = ControlEffectTracker(GenshinImpactPlugin().defaultControls)
+        val controller = RealGameController(
+            controlTracker = tracker,
+            // This test verifies that an eligible policy action can update weights;
+            // it must not assume eight non-overridden policy actions within 32 game ticks.
+            batchTrainSize = 1
+        )
+        controller.resetSession(net)
+
+        // 1) Self-package safety pause
+        activePkg = "com.amgai.core"
+        val paused = controller.stepOnce(
+            gameId = "genshin_impact",
+            selfPackageName = "com.amgai.core",
+            network = net,
+            frameSource = frameSource,
+            dispatcher = dispatcher,
+            trainWhilePlaying = true,
+            rng = Random(5)
+        )
+        assertFalse(paused.dispatched)
+        assertNotNull(paused.skippedReason)
+
+        // 2) Continue the live loop until a full policy-action training batch is available.
+        activePkg = "com.miHoYo.GenshinImpact"
+        var trainedCount = 0
+        repeat(32) {
+            val res = controller.stepOnce(
+                gameId = "genshin_impact",
+                selfPackageName = "com.amgai.core",
+                network = net,
+                frameSource = frameSource,
+                dispatcher = dispatcher,
+                trainWhilePlaying = true,
+                rng = Random(10L + it)
+            )
+            if (res.trainedNow) {
+                trainedCount++
+                assertEquals(LearningEventType.WEIGHT_TRAINING, res.learningType)
+                assertTrue("Weight L2 delta must be positive", res.weightL2Delta > 0.0)
+            }
+        }
+
+        assertTrue("Expected at least one completed online training batch", trainedCount >= 1)
+        assertTrue("Expected real gestures dispatched", dispatchedActions.isNotEmpty())
+        assertTrue("Model weights must actually move", net.totalDistanceTo(snapBefore) > 0.001)
+        assertTrue(controller.totalOnlineTrainBatches >= 1L)
+        assertTrue(controller.discoveredStatesCount() >= 1)
+    }
+
+    @Test
+    fun `disabling training logs storage only and does not modify weights`() {
+        val env = PlatformPuzzleSim(maxSteps = 40)
+        var currentFrame = env.reset(12L).frame
+        var ts = 1L
+
+        val frameSource = object : RealGameFrameSource {
+            override fun isActive(): Boolean = true
+            override fun latestFrame(): FrameBuffer? = currentFrame
+            override fun latestFrameTimestampMs(): Long = ts
+        }
+        val dispatcher = object : RealGameActionDispatcher {
+            override fun isReady(): Boolean = true
+            override fun activePackageName(): String? = "com.amgai.sandbox.platformer"
+            override fun dispatch(action: ActionType, binding: ControlBinding, continuousAction: FloatArray): Boolean {
+                currentFrame = env.step(action, continuousAction).frame
+                ts += 100L
+                return true
+            }
+        }
+
+        val net = AmgaiNetwork(seed = 15L)
+        val snapBefore = net.snapshotWeights()
+        val controller = RealGameController(batchTrainSize = 4)
+        controller.resetSession(net)
+
+        repeat(4) {
+            val res = controller.stepOnce(
+                gameId = "sandbox_platform_puzzle",
+                selfPackageName = "com.amgai.core",
+                network = net,
+                frameSource = frameSource,
+                dispatcher = dispatcher,
+                trainWhilePlaying = false,
+                rng = Random(2L + it)
+            )
+            assertFalse(res.trainedNow)
+            assertEquals(LearningEventType.EXPERIENCE_STORAGE, res.learningType)
+        }
+
+        assertEquals(0.0, net.totalDistanceTo(snapBefore), 1e-12)
+        assertEquals(0L, net.totalTrainSteps)
+    }
+
+    @Test
+    fun `skips stale frames before acting and skips unmeasured rewards when frame does not advance`() {
+        val env = OpenWorldArenaSim(maxSteps = 30)
+        val frame = env.reset(5L).frame
+        var ts = 1000L
+        var nowMs = 5000L // frame age = 4000ms > 1500ms limit
+        var dispatchCount = 0
+
+        val frameSource = object : RealGameFrameSource {
+            override fun isActive(): Boolean = true
+            override fun latestFrame(): FrameBuffer? = frame
+            override fun latestFrameTimestampMs(): Long = ts
+        }
+        val dispatcher = object : RealGameActionDispatcher {
+            override fun isReady(): Boolean = true
+            override fun activePackageName(): String? = "com.miHoYo.GenshinImpact"
+            override fun dispatch(action: ActionType, binding: ControlBinding, continuousAction: FloatArray): Boolean {
+                dispatchCount++
+                // Deliberately do NOT advance ts so post-action outcome stays unmeasured/stale
+                return true
+            }
+        }
+
+        val tracker = ControlEffectTracker(GenshinImpactPlugin().defaultControls)
+        val controller = RealGameController(
+            controlTracker = tracker,
+            batchTrainSize = 2,
+            maxFrameAgeMs = 1500L,
+            clockMs = { nowMs }
+        )
+        val net = AmgaiNetwork(seed = 8L)
+        controller.resetSession(net)
+
+        // 1) Stale pre-action frame -> must NOT dispatch
+        val stalePre = controller.stepOnce("genshin_impact", "com.amgai.core", net, frameSource, dispatcher, rng = Random(1))
+        assertFalse(stalePre.dispatched)
+        assertFalse(stalePre.outcomeMeasured)
+        assertNotNull(stalePre.skippedReason)
+        assertEquals(0, dispatchCount)
+
+        // 2) Fresh pre-action frame, stale post-action frame -> must NOT record fake reward/outcome or train
+        nowMs = 1200L
+        val stalePost = controller.stepOnce("genshin_impact", "com.amgai.core", net, frameSource, dispatcher, rng = Random(2))
+        assertFalse(stalePost.outcomeMeasured)
+        assertEquals(0f, stalePost.extrinsicReward, 1e-6f)
+        assertEquals(0, controller.pendingTransitionsCount())
+        assertEquals(1L, controller.totalStaleOutcomesSkipped)
+        assertTrue(tracker.allBindings().values.all { it.trials == 0 })
+    }
+
+    @Test
+    fun `control adaptation resets trials and plugin registry rejects spoofed substring packages`() {
+        val reg = GamePluginRegistry()
+        assertEquals("genshin_impact", reg.detectOrCreate("com.miHoYo.GenshinImpact").gameId)
+        assertEquals("genshin_impact", reg.detectOrCreate("com.miHoYo.GenshinImpact.beta").gameId)
+        val spoofed = reg.detectOrCreate("com.fake.com.miHoYo.ys.clone")
+        assertEquals(GameGenre.UNKNOWN_ADAPTIVE, spoofed.genre)
+
+        val tracker = ControlEffectTracker(mapOf(ActionType.ATTACK_SKILL to ControlBinding(ActionType.ATTACK_SKILL, 0.85f, 0.75f)))
+        repeat(5) { tracker.recordOutcome(ActionType.ATTACK_SKILL, 0.001f, false) }
+        assertEquals(5, tracker.getBinding(ActionType.ATTACK_SKILL)!!.trials)
+        tracker.adaptUnresponsiveControl(ActionType.ATTACK_SKILL, 0.90f, 0.78f)
+        val adapted = tracker.getBinding(ActionType.ATTACK_SKILL)!!
+        assertEquals(0, adapted.trials)
+        assertEquals(0f, adapted.observedEffectScore, 1e-6f)
+        assertEquals(0.90f, adapted.normX, 1e-4f)
+
+        val net = AmgaiNetwork(seed = 3L)
+        val ctrl = RealGameController()
+        ctrl.resetSession(net)
+        ctrl.restoreDiscoveredSignatures(listOf(101L, 202L, 303L))
+        assertEquals(3, ctrl.discoveredStatesCount())
+        assertEquals(listOf(101L, 202L, 303L), ctrl.exportDiscoveredSignatures())
+    }
+
+    @Test
+    fun `climb assist triggers after repeated stuck moves against an obstacle`() {
+        val env = OpenWorldArenaSim(maxSteps = 40)
+        val frame = env.reset(21L).frame
+        val frame2 = FrameBuffer(frame.width, frame.height, frame.pixelsArgb.copyOf())
+        var ts = 100L
+        var useFrame2 = false
+        val dispatched = mutableListOf<ActionType>()
+
+        val frameSource = object : RealGameFrameSource {
+            override fun isActive(): Boolean = true
+            override fun latestFrame(): FrameBuffer? = if (useFrame2) frame2 else frame
+            override fun latestFrameTimestampMs(): Long = ts
+        }
+        val dispatcher = object : RealGameActionDispatcher {
+            override fun isReady(): Boolean = true
+            override fun activePackageName(): String? = "com.miHoYo.GenshinImpact"
+            override fun dispatch(action: ActionType, binding: ControlBinding, continuousAction: FloatArray): Boolean {
+                dispatched.add(action)
+                // Advance timestamp with identical pixels to simulate being blocked by a wall/cliff
+                ts += 200L
+                useFrame2 = !useFrame2
+                return true
+            }
+        }
+
+        val net = AmgaiNetwork(seed = 11L)
+        // Strongly bias network toward MOVE_NORTH to simulate holding forward against a wall
+        val moveBias = FloatArray(ActionType.COUNT)
+        moveBias[ActionType.MOVE_NORTH.index] = 8.0f
+
+        val ctrl = RealGameController(
+            controlTracker = ControlEffectTracker(GenshinImpactPlugin().defaultControls),
+            batchTrainSize = 16,
+            enableClimbAssist = true
+        )
+        ctrl.resetSession(net)
+
+        var sawClimbAssist = false
+        repeat(4) {
+            val r = ctrl.stepOnce(
+                gameId = "genshin_impact",
+                selfPackageName = "com.amgai.core",
+                network = net,
+                frameSource = frameSource,
+                dispatcher = dispatcher,
+                actionBias = moveBias,
+                trainWhilePlaying = false,
+                rng = Random(10L + it)
+            )
+            if (r.climbAssistTriggered &&
+                (r.action == ActionType.MOVE_NORTH || r.action == ActionType.EXPLORE_BURST)
+            ) {
+                sawClimbAssist = true
+            }
+        }
+        // Genshin starts climbing when forward movement is held against a climbable wall;
+        // there is no separate climb-button action in this controller.
+        assertTrue("Expected forward movement to remain active for native wall climbing", sawClimbAssist)
+        assertTrue(ctrl.totalClimbAssists >= 1)
+        assertTrue(dispatched.any {
+            it == ActionType.MOVE_NORTH || it == ActionType.EXPLORE_BURST
+        })
+    }
+}

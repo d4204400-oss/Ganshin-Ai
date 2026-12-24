@@ -1,0 +1,1079 @@
+package com.amgai.core
+
+import android.app.Application
+import android.content.ComponentCallbacks2
+import android.content.Context
+import android.os.StatFs
+import com.amgai.aicore.ActionType
+import com.amgai.aicore.AmgaiNetwork
+import com.amgai.aicore.CheckpointIO
+import com.amgai.aicore.LearningAuditRecord
+import com.amgai.aicore.LearningEventType
+import com.amgai.aicore.ModelEngineRegistry
+import com.amgai.devengine.AutonomousDevEngine
+import com.amgai.devengine.LocalApkBuilder
+import com.amgai.evolution.ActiveGameSessionSnapshot
+import com.amgai.evolution.AutonomousEvolutionSystem
+import com.amgai.evolution.EpisodeRecord
+import com.amgai.evolution.ExperienceMemoryStore
+import com.amgai.gamecore.ControlBinding
+import com.amgai.gamecore.ControlEffectTracker
+import com.amgai.gamecore.FrameBuffer
+import com.amgai.gamecore.GameEnvironment
+import com.amgai.gamecore.GameModSandbox
+import com.amgai.gamecore.GamePluginRegistry
+import com.amgai.gamecore.GameProfilePlugin
+import com.amgai.gamecore.HudTextTracker
+import com.amgai.gamecore.LearnedSkillLibrary
+import com.amgai.gamecore.OpenWorldArenaSim
+import com.amgai.gamecore.PlatformPuzzleSim
+import com.amgai.gamecore.RealGameActionDispatcher
+import com.amgai.gamecore.RealGameController
+import com.amgai.gamecore.RealGameFrameSource
+import com.amgai.gamecore.SceneAnalyzer
+import com.amgai.gamecore.TacticalArenaSim
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.random.Random
+
+data class RobotStatus(
+    val engineReady: Boolean = false,
+    val isRunning: Boolean = false,
+    val isRealGameMode: Boolean = false,
+    val isLearning: Boolean = false,
+    val isAnalyzingScene: Boolean = false,
+    val isBuildingApk: Boolean = false,
+    val hasProblem: Boolean = false,
+    val problemMessage: String = "",
+    val activeGameId: String = "sandbox_open_world",
+    val activeGameName: String = "عالم مفتوح تجريبي",
+    val detectedPackage: String = "",
+    val lastActionAr: String = "جاهز",
+    val lastReward: Double = 0.0,
+    val explorationPct: Int = 0,
+    val lastVisualDelta: Float = 0f,
+    val lastFrameAgeMs: Long = 0L,
+    val realGesturesDispatched: Long = 0L,
+    val realOnlineTrainBatches: Long = 0L,
+    val learnedSkillCount: Int = 0,
+    val discoveredStatesCount: Int = 0,
+    val climbAssistsCount: Int = 0,
+    val lastLoss: Double = 0.0,
+    val totalTrainSteps: Long = 0L,
+    val weightGeneration: String = "unloaded",
+    val realLoopHint: String = "جاهز لبدء اللعب"
+)
+
+/**
+ * Central Android runtime hub connecting all core modules with lazy loading,
+ * single-instance engine guard, automatic persistence, memory lifecycle handling,
+ * AND the closed-loop real-game controller (MediaProjection -> SceneAnalyzer -> AmgaiNetwork -> AccessibilityService).
+ */
+object AmgaiRuntime {
+    private lateinit var appContext: Context
+    private val runtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var realGameJob: Job? = null
+    @Volatile
+    private var stoppingRealGameLoop: Boolean = false
+    private val statusLock = Any()
+    val networkLock = Any()
+
+    lateinit var memoryStore: ExperienceMemoryStore
+        private set
+    lateinit var evolutionSystem: AutonomousEvolutionSystem
+        private set
+    lateinit var learnedSkillLibrary: LearnedSkillLibrary
+        private set
+    lateinit var pluginRegistry: GamePluginRegistry
+        private set
+    lateinit var modSandbox: GameModSandbox
+        private set
+    lateinit var devEngine: AutonomousDevEngine
+        private set
+    lateinit var apkBuilder: LocalApkBuilder
+        private set
+    lateinit var sceneAnalyzer: SceneAnalyzer
+        private set
+    lateinit var controlTracker: ControlEffectTracker
+        private set
+    lateinit var realGameController: RealGameController
+        private set
+
+    val activeEnvironments = linkedMapOf<String, GameEnvironment>()
+    private val listeners = CopyOnWriteArrayList<(RobotStatus) -> Unit>()
+
+    @Volatile
+    var status: RobotStatus = RobotStatus()
+        private set
+
+    @Volatile
+    var lastFramePixels: IntArray? = null
+    @Volatile
+    var lastFrameWidth: Int = 96
+    @Volatile
+    var lastFrameHeight: Int = 64
+    @Volatile
+    var accessibilityConnected: Boolean = false
+    @Volatile
+    var screenCaptureActive: Boolean = false
+    @Volatile
+    var realGameTrainEnabled: Boolean = true
+    @Volatile
+    var lastModelLoadError: String? = null
+    @Volatile
+    var lastControlStopReason: String? = null
+    @Volatile
+    var lastGeneratedApk: File? = null
+    @Volatile
+    var currentControlGameId: String = "sandbox_open_world"
+
+    @Volatile
+    private var pendingSessionExt: Double = 0.0
+    @Volatile
+    private var pendingSessionInt: Double = 0.0
+    @Volatile
+    private var pendingSessionSteps: Int = 0
+    @Volatile
+    private var pendingSessionStuck: Int = 0
+    @Volatile
+    private var pendingSessionGameId: String = ""
+    @Volatile
+    private var pendingSessionId: String = java.util.UUID.randomUUID().toString()
+
+    val checkpointsDir: File by lazy { File(appContext.filesDir, "checkpoints").apply { mkdirs() } }
+    val activeModelFile: File by lazy { File(checkpointsDir, "amgai_active.bin") }
+    val toolchainDir: File by lazy { File(appContext.filesDir, "toolchain").apply { mkdirs() } }
+    val generatedApksDir: File by lazy { File(appContext.filesDir, "generated_apks").apply { mkdirs() } }
+
+    fun init(context: Context) {
+        if (::appContext.isInitialized) return
+        appContext = context.applicationContext
+        memoryStore = ExperienceMemoryStore(File(appContext.filesDir, "experience_memory"))
+        memoryStore.loadActiveSession()?.let { saved ->
+            if (memoryStore.hasRecordedEpisode(saved.gameId, saved.sessionId)) {
+                // The episode ledger was committed before a crash, but the active-session
+                // journal was not cleared. Do not replay its counters into a new episode.
+                memoryStore.saveActiveSession(null)
+            } else {
+                pendingSessionGameId = saved.gameId
+                pendingSessionId = saved.sessionId
+                pendingSessionExt = saved.pendingExtrinsicReward
+                pendingSessionInt = saved.pendingIntrinsicReward
+                pendingSessionSteps = saved.pendingSteps
+                pendingSessionStuck = saved.pendingStuckEvents
+            }
+        }
+        learnedSkillLibrary = LearnedSkillLibrary().apply {
+            restore(memoryStore.loadLearnedSkillPrograms())
+        }
+        evolutionSystem = AutonomousEvolutionSystem(memoryStore, checkpointsDir)
+        pluginRegistry = GamePluginRegistry()
+        modSandbox = GameModSandbox(pluginRegistry)
+        devEngine = AutonomousDevEngine(
+            workspaceDir = File(appContext.filesDir, "dev_workspace"),
+            backupsDir = File(appContext.filesDir, "backups")
+        )
+        val nativeLibDir = appContext.applicationInfo.nativeLibraryDir?.let { File(it) }
+        apkBuilder = LocalApkBuilder(
+            customToolchainDir = toolchainDir,
+            nativeLibraryDir = nativeLibDir
+        )
+        sceneAnalyzer = SceneAnalyzer()
+        controlTracker = ControlEffectTracker(
+            loadOrDefaultBindings("sandbox_open_world")
+        )
+        realGameController = createRealGameController(controlTracker)
+        realGameController.restoreDiscoveredSignatures(
+            memoryStore.loadDiscoveredStates("sandbox_open_world")
+        )
+
+        activeEnvironments["sandbox_open_world"] = OpenWorldArenaSim()
+        activeEnvironments["sandbox_platform_puzzle"] = PlatformPuzzleSim()
+        activeEnvironments["sandbox_tactical_arena"] = TacticalArenaSim()
+
+        // Ensure bundled starter weights are loaded ONCE via singleton guard
+        ensureCoreNetworkLoaded()
+    }
+
+    private fun createRealGameController(tracker: ControlEffectTracker): RealGameController =
+        RealGameController(
+            sceneAnalyzer = sceneAnalyzer,
+            controlTracker = tracker,
+            batchTrainSize = 16,
+            maxFrameAgeMs = 1800L,
+            clockMs = { System.currentTimeMillis() },
+            enableClimbAssist = true,
+            learnedSkillLibrary = learnedSkillLibrary
+        )
+
+    private fun loadOrDefaultBindings(gameId: String): Map<ActionType, ControlBinding> {
+        val persisted = memoryStore.loadControlBindings(gameId)
+        val defaults = pluginRegistry.getById(gameId)?.defaultControls ?: emptyMap()
+        if (persisted.isEmpty()) return defaults
+        return defaults + persisted
+    }
+
+    /**
+     * Switches active game profile & loads its isolated calibrated ControlBindings & discovered states from disk.
+     */
+    @Synchronized
+    fun onForegroundGameChanged(plugin: GameProfilePlugin, packageName: String = "") {
+        synchronized(networkLock) {
+            if (currentControlGameId != plugin.gameId) {
+                // Keep controller replacement, persistence, and an in-flight policy step
+                // in one critical section so a step cannot use a new controller with an old game id.
+                val previousGameId = currentControlGameId
+                val previousController = realGameController
+                val previousTracker = controlTracker
+
+                // Do not discard the old game's partial online-training batch when
+                // switching profiles. Finish it against the same network before the
+                // controller instance is replaced, then persist an explicit audit row.
+                val activeNetwork = ModelEngineRegistry.getCoreNetworkIfLoaded()
+                if (activeNetwork != null) {
+                    val flushAttempt = runCatching {
+                        previousController.flushTrainingBatch(activeNetwork, realGameTrainEnabled)
+                    }
+                    if (flushAttempt.isFailure) {
+                        updateStatus {
+                            it.copy(
+                                hasProblem = true,
+                                isRunning = false,
+                                isRealGameMode = false,
+                                isLearning = false,
+                                problemMessage = "تعذر إنهاء دفعة تعلم اللعبة السابقة؛ أُوقف التحكم قبل تغيير اللعبة."
+                            )
+                        }
+                        if (isRealGameLoopRunning()) stopRealGameLoop()
+                        return
+                    }
+                    val flushed = flushAttempt.getOrThrow()
+                    // Save even when the buffer was empty: this retries a checkpoint
+                    // that may have failed during an earlier lifecycle transition.
+                    val checkpointSaved = saveActiveCheckpoint()
+                    if (flushed.first) {
+                        memoryStore.recordAudit(
+                            LearningAuditRecord(
+                                timestampMs = System.currentTimeMillis(),
+                                type = LearningEventType.WEIGHT_TRAINING,
+                                gameId = previousGameId,
+                                step = activeNetwork.totalTrainSteps,
+                                weightL2Delta = flushed.third,
+                                loss = flushed.second,
+                                reward = 0.0,
+                                note = "foreground_game_switch_batch_flush;checkpoint_saved=$checkpointSaved"
+                            )
+                        )
+                    }
+                    if (!checkpointSaved) {
+                        updateStatus {
+                            it.copy(
+                                hasProblem = true,
+                                isRunning = false,
+                                isRealGameMode = false,
+                                isLearning = false,
+                                problemMessage = "تعذر حفظ أوزان اللعبة السابقة؛ أُوقف التحكم قبل تغيير اللعبة."
+                            )
+                        }
+                        if (isRealGameLoopRunning()) stopRealGameLoop()
+                        return
+                    }
+                }
+
+                memoryStore.saveControlBindings(previousGameId, previousTracker.allBindings())
+                memoryStore.saveDiscoveredStates(previousGameId, previousController.exportDiscoveredSignatures())
+                learnedSkillLibrary.flushPending(previousGameId)
+                persistLearnedSkillPrograms()
+
+                val loaded = loadOrDefaultBindings(plugin.gameId)
+                val nextTracker = ControlEffectTracker(loaded)
+                val nextController = createRealGameController(nextTracker)
+                nextController.restoreDiscoveredSignatures(memoryStore.loadDiscoveredStates(plugin.gameId))
+                val net = ensureCoreNetworkLoaded()
+                nextController.resetSession(net, preserveDiscoveredStates = true)
+
+                controlTracker = nextTracker
+                realGameController = nextController
+                currentControlGameId = plugin.gameId
+            }
+        }
+        updateStatus {
+            it.copy(
+                activeGameId = plugin.gameId,
+                activeGameName = plugin.displayName,
+                detectedPackage = packageName.ifBlank { it.detectedPackage }
+            )
+        }
+    }
+
+    fun resetControlBindingsForActiveGame() {
+        synchronized(networkLock) {
+            val gid = currentControlGameId
+            val defaults = pluginRegistry.getById(gid)?.defaultControls ?: emptyMap()
+            val previousController = realGameController
+            val nextTracker = ControlEffectTracker(defaults)
+            memoryStore.saveControlBindings(gid, nextTracker.allBindings())
+            val previousDiscovered = previousController.exportDiscoveredSignatures()
+            // Resetting button calibration must not roll back the game's exploration memory.
+            memoryStore.saveDiscoveredStates(gid, previousDiscovered)
+            val nextController = createRealGameController(nextTracker)
+            nextController.restoreDiscoveredSignatures(previousDiscovered)
+            controlTracker = nextTracker
+            realGameController = nextController
+        }
+    }
+
+    private fun recordEpisodeOrThrow(record: EpisodeRecord) {
+        check(memoryStore.recordEpisode(record)) {
+            "تعذر تثبيت سجل حلقة اللعب؛ ستبقى جلسة الاستعادة محفوظة لإعادة المحاولة."
+        }
+    }
+
+    /**
+     * Serialize snapshot creation and durable replacement as one operation.
+     * This prevents concurrent lifecycle/trim/checkpoint saves from writing an
+     * older snapshot after a newer one has already reached disk.
+     */
+    private val learnedSkillPersistenceLock = Any()
+
+    private fun persistLearnedSkillPrograms() {
+        synchronized(learnedSkillPersistenceLock) {
+            memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
+        }
+    }
+
+    private fun persistPendingSession(gameId: String) {
+        pendingSessionGameId = gameId
+        memoryStore.saveActiveSession(
+            ActiveGameSessionSnapshot(
+                gameId = gameId,
+                pendingExtrinsicReward = pendingSessionExt,
+                pendingIntrinsicReward = pendingSessionInt,
+                pendingSteps = pendingSessionSteps,
+                pendingStuckEvents = pendingSessionStuck,
+                sessionId = pendingSessionId
+            )
+        )
+    }
+
+    private fun clearPendingSession() {
+        pendingSessionExt = 0.0
+        pendingSessionInt = 0.0
+        pendingSessionSteps = 0
+        pendingSessionStuck = 0
+        pendingSessionGameId = ""
+        pendingSessionId = java.util.UUID.randomUUID().toString()
+        memoryStore.saveActiveSession(null)
+    }
+
+    fun isRealGameLoopRunning(): Boolean = realGameJob?.isActive == true
+
+    /**
+     * Starts the real-game closed loop connecting MediaProjection (ScreenCaptureService) ->
+     * SceneAnalyzer -> AmgaiNetwork -> AccessibilityService (GameAccessibilityService).
+     * Runs in AmgaiRuntime's application IO scope so it continues functioning when the user switches to a game.
+     */
+    @Synchronized
+    fun startRealGameLoop(targetGameId: String? = null): Pair<Boolean, String> {
+        if (stoppingRealGameLoop) return false to "جارٍ إنهاء جلسة اللعب السابقة وحفظها."
+        if (isRealGameLoopRunning()) return true to "حلقة اللعب الحقيقي تعمل بالفعل."
+        if (!screenCaptureActive || ScreenCaptureService.latestFrame == null) {
+            val hint = ScreenCaptureService.lastError
+                ?: "يلزم تفعيل التقاط الشاشة (MediaProjection) أولاً لقراءة إطارات اللعبة."
+            lastControlStopReason = hint
+            updateStatus { it.copy(realLoopHint = hint) }
+            return false to hint
+        }
+        if (!accessibilityConnected || GameAccessibilityService.instance == null) {
+            val hint = "يلزم تفعيل خدمة إمكانية الوصول (Accessibility) لإرسال الإيماءات للعبة."
+            lastControlStopReason = hint
+            updateStatus { it.copy(realLoopHint = hint) }
+            return false to hint
+        }
+
+        // If the process was restarted mid-session, resume under that session's
+        // original game profile unless the caller explicitly selected another game.
+        val startupGameId = targetGameId ?: pendingSessionGameId.takeIf { it.isNotBlank() }
+        if (startupGameId != null) {
+            val startupPlugin = pluginRegistry.getById(startupGameId)
+            if (startupPlugin == null) {
+                val hint = "تعذر استعادة جلسة اللعب: ملف اللعبة '$startupGameId' غير متاح."
+                lastControlStopReason = hint
+                updateStatus { it.copy(realLoopHint = hint) }
+                return false to hint
+            }
+            onForegroundGameChanged(startupPlugin)
+            if (currentControlGameId != startupPlugin.gameId || stoppingRealGameLoop) {
+                val hint = lastControlStopReason
+                    ?: "تعذر تبديل ملف اللعبة بأمان؛ لم يبدأ التحكم."
+                return false to hint
+            }
+        }
+
+        val net = ensureCoreNetworkLoaded()
+        synchronized(networkLock) {
+            // A previous stop may have failed while flushing. Retry that batch before
+            // resetSession clears per-session controller state or a new game is attached.
+            val pendingFlush = runCatching {
+                realGameController.flushTrainingBatch(net, realGameTrainEnabled)
+            }
+            if (pendingFlush.isFailure) {
+                val hint = "تعذر استكمال دفعة التعلم السابقة؛ لم يبدأ التحكم حتى لا تُفقد بياناتها."
+                lastControlStopReason = hint
+                updateStatus { it.copy(hasProblem = true, problemMessage = hint, realLoopHint = hint) }
+                return false to hint
+            }
+            val flushed = pendingFlush.getOrThrow()
+            val saved = saveActiveCheckpoint()
+            if (flushed.first) {
+                memoryStore.recordAudit(
+                    LearningAuditRecord(
+                        timestampMs = System.currentTimeMillis(),
+                        type = LearningEventType.WEIGHT_TRAINING,
+                        gameId = currentControlGameId,
+                        step = net.totalTrainSteps,
+                        weightL2Delta = flushed.third,
+                        loss = flushed.second,
+                        reward = 0.0,
+                        note = "restart_pending_batch_flush;checkpoint_saved=$saved"
+                    )
+                )
+            }
+            if (!saved) {
+                val hint = "تعذر حفظ النموذج السابق؛ لم يبدأ التحكم حتى لا تُفقد الأوزان."
+                lastControlStopReason = hint
+                updateStatus { it.copy(hasProblem = true, problemMessage = hint, realLoopHint = hint) }
+                return false to hint
+            }
+            realGameController.resetSession(net, preserveDiscoveredStates = true)
+        }
+        if (pendingSessionGameId.isBlank()) pendingSessionGameId = currentControlGameId
+        lastControlStopReason = null
+
+        val frameSource = object : RealGameFrameSource {
+            override fun isActive(): Boolean = screenCaptureActive
+            override fun latestFrame(): FrameBuffer? = ScreenCaptureService.latestFrame
+            override fun latestFrameTimestampMs(): Long = ScreenCaptureService.latestFrameTimestampMs
+        }
+        val dispatcher = object : RealGameActionDispatcher {
+            override fun isReady(): Boolean = accessibilityConnected && GameAccessibilityService.instance != null
+            override fun activePackageName(): String? = GameAccessibilityService.lastForegroundPackage
+            override fun isBusy(): Boolean = GameAccessibilityService.isBusyWithWatchdog()
+            override fun dispatch(action: ActionType, binding: ControlBinding, continuousAction: FloatArray): Boolean {
+                return GameAccessibilityService.instance?.dispatchAction(action, binding, continuousAction) ?: false
+            }
+        }
+
+        updateStatus {
+            it.copy(
+                isRunning = true,
+                isRealGameMode = true,
+                isLearning = realGameTrainEnabled,
+                isAnalyzingScene = true,
+                realLoopHint = "نشط — افتح اللعبة المدعومة ليتحكم النموذج عبر الشاشة والإيماءات."
+            )
+        }
+
+        realGameJob = runtimeScope.launch {
+            var lastOcrFrameTimestampMs = 0L
+            val latestRecognizedText = java.util.concurrent.atomic.AtomicReference<Triple<Long, String, List<com.amgai.gamecore.RecognizedText>>?>(null)
+            val hudTextTracker = java.util.concurrent.atomic.AtomicReference(HudTextTracker())
+            val latestHudEvents = java.util.concurrent.atomic.AtomicReference<Pair<String, List<String>>?>(null)
+            var ocrJob: Job? = null
+            var lastSaveMs = System.currentTimeMillis()
+            var pendingGameId = pendingSessionGameId.ifBlank { currentControlGameId }
+            var episodeIdx = memoryStore.loadOrCreateProfile(pendingGameId).episodesPlayed + 1
+
+            while (isActive) {
+                val ocrFrameTimestamp = frameSource.latestFrameTimestampMs()
+                if (
+                    ocrFrameTimestamp > 0L &&
+                    ocrFrameTimestamp - lastOcrFrameTimestampMs >= 1200L &&
+                    (ocrJob == null || ocrJob?.isActive == false)
+                ) {
+                    val ocrFrame = frameSource.latestFrame()
+                    if (ocrFrame != null) {
+                        lastOcrFrameTimestampMs = ocrFrameTimestamp
+                        // OCR runs as a single child task; the gameplay loop consumes the
+                        // latest completed result and never waits for ML Kit inference.
+                        val ocrGameId = currentControlGameId
+                        val ocrTracker = hudTextTracker.get()
+                        ocrJob = launch(Dispatchers.Default) {
+                            val recognized = runCatching {
+                                OnDeviceTextRecognizer.recognize(ocrFrame)
+                            }.getOrNull()
+                            // Tag every asynchronous result with the game that owned
+                            // its source frame; consumers reject late results after a switch.
+                            if (recognized != null && currentControlGameId == ocrGameId) {
+                                latestRecognizedText.set(Triple(ocrFrameTimestamp, ocrGameId, recognized))
+                                val transitions = ocrTracker.update(recognized)
+                                    .map { "hud_transition:${it.semanticTag}:${it.transition}" }
+                                if (transitions.isNotEmpty()) latestHudEvents.set(ocrGameId to transitions)
+                            }
+                        }
+                    }
+                }
+                var activeGid = currentControlGameId
+                val tsAtStart = frameSource.latestFrameTimestampMs()
+                val stepContext = synchronized(networkLock) {
+                    val stepGameId = currentControlGameId
+                    val stepProfile = memoryStore.loadOrCreateProfile(stepGameId)
+                    val stepController = realGameController
+                    val measuredStep = stepController.stepOnce(
+                        gameId = stepGameId,
+                        selfPackageName = appContext.packageName,
+                        network = net,
+                        frameSource = frameSource,
+                        dispatcher = dispatcher,
+                        actionBias = stepProfile.actionBias,
+                        trainWhilePlaying = realGameTrainEnabled,
+                        waitAfterAction = {
+                            // Poll up to ~400ms until a genuinely new post-action frame arrives
+                            val deadline = System.currentTimeMillis() + 400L
+                            while (System.currentTimeMillis() < deadline) {
+                                if (frameSource.latestFrameTimestampMs() > tsAtStart) break
+                                Thread.sleep(25L)
+                            }
+                            if (frameSource.latestFrameTimestampMs() == tsAtStart) {
+                                Thread.sleep(40L)
+                            }
+                        },
+                        rng = Random,
+                        recognizedText = latestRecognizedText.get()
+                            ?.takeIf {
+                                it.second == stepGameId &&
+                                    (frameSource.latestFrameTimestampMs() - it.first) in 0L..3000L
+                            }
+                            ?.third
+                            .orEmpty()
+                    )
+                    Triple(stepGameId, measuredStep, stepController to controlTracker)
+                }
+                activeGid = stepContext.first
+                val step = stepContext.second
+                val stepController = stepContext.third.first
+                val stepTracker = stepContext.third.second
+
+                // Attribute every measured step to the exact game/controller snapshot
+                // that produced it, even if the foreground game changed while waiting.
+                if (activeGid != pendingGameId) {
+                    if (pendingSessionSteps > 0) {
+                        recordEpisodeOrThrow(
+                            EpisodeRecord(
+                                timestampMs = System.currentTimeMillis(),
+                                gameId = pendingGameId,
+                                episodeIndex = episodeIdx++,
+                                totalReward = pendingSessionExt + pendingSessionInt,
+                                extrinsicReward = pendingSessionExt,
+                                intrinsicReward = pendingSessionInt,
+                                explorationCoverage = 0.0f,
+                                enemiesDefeated = 0,
+                                itemsCollected = 0,
+                                puzzlesSolved = 0,
+                                stuckEvents = pendingSessionStuck,
+                                steps = pendingSessionSteps,
+                                loss = 0.0,
+                                weightDelta = 0.0,
+                                learningType = LearningEventType.EXPERIENCE_STORAGE,
+                                episodeId = pendingSessionId
+                            )
+                        )
+                    }
+                    clearPendingSession()
+                    pendingGameId = activeGid
+                    pendingSessionGameId = activeGid
+                    episodeIdx = memoryStore.loadOrCreateProfile(activeGid).episodesPlayed + 1
+                    lastSaveMs = System.currentTimeMillis()
+
+                    // OCR tracks and cached HUD events belong to the previous game.
+                    // Cancel its child task and clear all derived observations before
+                    // accepting text from the newly foregrounded game's screen.
+                    ocrJob?.cancel()
+                    ocrJob = null
+                    lastOcrFrameTimestampMs = 0L
+                    latestRecognizedText.set(null)
+                    latestHudEvents.set(null)
+                    hudTextTracker.set(HudTextTracker())
+                }
+
+                if (step.skippedReason != null) {
+                    if (!frameSource.isActive() || !dispatcher.isReady()) {
+                        lastControlStopReason = step.skippedReason
+                    }
+                    updateStatus {
+                        it.copy(
+                            lastActionAr = if (step.dispatched) step.action.labelAr else "انتظار",
+                            lastFrameAgeMs = step.frameAgeMs,
+                            realLoopHint = step.skippedReason ?: ""
+                        )
+                    }
+                    delay(280L)
+                    continue
+                }
+
+                // An idle policy decision or an undispatched gesture is not an action
+                // outcome. Do not add spontaneous screen changes to session reward,
+                // episode length, or later training statistics.
+                if (!step.dispatched || !step.outcomeMeasured) {
+                    updateStatus {
+                        it.copy(
+                            lastActionAr = if (step.dispatched) step.action.labelAr else "انتظار",
+                            lastFrameAgeMs = step.frameAgeMs,
+                            realLoopHint = "بانتظار إجراء منفذ ونتيجة مرئية مقاسة."
+                        )
+                    }
+                    delay(140L)
+                    continue
+                }
+
+                pendingSessionExt += step.extrinsicReward
+                pendingSessionInt += step.intrinsicReward
+                pendingSessionSteps++
+
+                // Persist only coarse OCR categories (never raw recognized strings) in
+                // the active game's experience profile. This is descriptive memory, not
+                // an action/reward override, and is deduplicated to avoid unbounded growth.
+                val sceneEvents = step.analysis?.temporalEvents.orEmpty().map { event ->
+                    "scene_transition:${event.label}:${event.transition}"
+                }
+                val hudSnapshot = latestHudEvents.getAndSet(null)
+                val experienceMarkers =
+                    hudSnapshot?.takeIf { it.first == activeGid }?.second.orEmpty() + sceneEvents
+                if (experienceMarkers.isNotEmpty()) {
+                    val profile = memoryStore.loadOrCreateProfile(activeGid)
+                    var profileChanged = false
+                    experienceMarkers.distinct().forEach { marker ->
+                        if (marker !in profile.learnedStrategies) {
+                            profile.learnedStrategies.add(marker)
+                            profileChanged = true
+                        }
+                    }
+                    while (profile.learnedStrategies.size > 64) {
+                        profile.learnedStrategies.removeAt(0)
+                        profileChanged = true
+                    }
+                    if (profileChanged) memoryStore.saveProfile(profile)
+                }
+
+                // Feed measured real-play outcomes into open-ended behavioral evolution.
+                // The evolution system updates bounded per-game action priors; it does not
+                // mutate network weights here or race the controller's locked training step.
+                // Curiosity is computed from the sampled policy latent/action pair.
+                // Do not attribute it to a learned-skill or climb-assist override.
+                val measuredSceneEvents = step.analysis?.temporalEvents.orEmpty()
+                    .filter { it.confidence >= 0.62f }
+                memoryStore.recordActionOutcome(
+                    gameId = activeGid,
+                    actionName = step.action.name,
+                    measuredReward = step.extrinsicReward.toDouble() + step.intrinsicReward.toDouble(),
+                    stateChanged = step.stateChanged,
+                    sceneTransitions = measuredSceneEvents.map { it.label to it.transition }
+                )
+                val sceneEventSignal = measuredSceneEvents.sumOf { event ->
+                    when (event.transition) {
+                        "appeared" -> 0.06
+                        "disappeared" -> 0.04
+                        "moved" -> 0.015
+                        else -> 0.0
+                    } * event.confidence.coerceIn(0f, 1f)
+                }.coerceIn(0.0, 0.15).toFloat()
+
+                if (step.dispatched && step.outcomeMeasured) {
+                    val profile = memoryStore.loadOrCreateProfile(activeGid)
+                    var profileChanged = false
+                    measuredSceneEvents.forEach { event ->
+                        val marker = "action_outcome:${step.action.name}:${event.label}:${event.transition}"
+                        if (marker !in profile.learnedStrategies) {
+                            profile.learnedStrategies.add(marker)
+                            profileChanged = true
+                        }
+                    }
+                    while (profile.learnedStrategies.size > 64) {
+                        profile.learnedStrategies.removeAt(0)
+                        profileChanged = true
+                    }
+                    if (profileChanged) memoryStore.saveProfile(profile)
+                }
+
+                val sampledPolicyAction = step.policyAction
+                if (step.dispatched && step.outcomeMeasured &&
+                    sampledPolicyAction != null && step.policyActionExecuted
+                ) {
+                    evolutionSystem.observeRealGameplay(
+                        gameId = activeGid,
+                        action = sampledPolicyAction,
+                        intrinsicReward = step.intrinsicReward,
+                        noveltyScore = step.noveltyScore,
+                        stateChanged = step.stateChanged,
+                        sceneEventSignal = sceneEventSignal
+                    )
+                }
+                if (!step.stateChanged && step.dispatched) pendingSessionStuck++
+                // Keep the learned-skill recovery snapshot at least as current as the
+                // active-session journal for every successfully measured real action.
+                persistLearnedSkillPrograms()
+                persistPendingSession(activeGid)
+
+                if (step.adaptedBinding != null) {
+                    memoryStore.saveControlBindings(activeGid, stepTracker.allBindings())
+                }
+
+                if (step.trainedNow) {
+
+                    if (!saveActiveCheckpoint()) {
+                        // Keep the active-session journal intact; never mark this trained
+                        // episode complete until its model weights are durably checkpointed.
+                        lastControlStopReason = "تعذر حفظ أوزان النموذج؛ بقي سجل الجلسة محفوظاً للاستعادة."
+                        updateStatus {
+                            it.copy(
+                                isRunning = false,
+                                isRealGameMode = false,
+                                isLearning = false,
+                                realLoopHint = lastControlStopReason ?: "تعذر حفظ نقطة استعادة النموذج."
+                            )
+                        }
+                        break
+                    }
+                    memoryStore.saveControlBindings(activeGid, stepTracker.allBindings())
+                    memoryStore.saveDiscoveredStates(activeGid, stepController.exportDiscoveredSignatures())
+                    // Persist a non-destructive view of the unfinished observation tail.
+                    // Do not close the route at a training checkpoint.
+                    persistLearnedSkillPrograms()
+                    recordEpisodeOrThrow(
+                        EpisodeRecord(
+                            timestampMs = System.currentTimeMillis(),
+                            gameId = activeGid,
+                            episodeIndex = episodeIdx++,
+                            totalReward = pendingSessionExt + pendingSessionInt,
+                            extrinsicReward = pendingSessionExt,
+                            intrinsicReward = pendingSessionInt,
+                            explorationCoverage = 0.0f, // No fixed exploration target is defined.
+                            enemiesDefeated = 0,
+                            itemsCollected = 0,
+                            puzzlesSolved = 0,
+                            stuckEvents = pendingSessionStuck,
+                            steps = pendingSessionSteps,
+                            loss = step.trainLoss,
+                            weightDelta = step.weightL2Delta,
+                            learningType = LearningEventType.WEIGHT_TRAINING,
+                            episodeId = pendingSessionId
+                        )
+                    )
+                    clearPendingSession()
+                    lastSaveMs = System.currentTimeMillis()
+                } else if (System.currentTimeMillis() - lastSaveMs > 20_000L && pendingSessionSteps > 0) {
+                    memoryStore.saveControlBindings(activeGid, stepTracker.allBindings())
+                    memoryStore.saveDiscoveredStates(activeGid, stepController.exportDiscoveredSignatures())
+                    // Persist a non-destructive view of the unfinished observation tail.
+                    // Do not close the route at a periodic checkpoint.
+                    persistLearnedSkillPrograms()
+                    recordEpisodeOrThrow(
+                        EpisodeRecord(
+                            timestampMs = System.currentTimeMillis(),
+                            gameId = activeGid,
+                            episodeIndex = episodeIdx++,
+                            totalReward = pendingSessionExt + pendingSessionInt,
+                            extrinsicReward = pendingSessionExt,
+                            intrinsicReward = pendingSessionInt,
+                            explorationCoverage = 0.0f, // No fixed exploration target is defined.
+                            enemiesDefeated = 0,
+                            itemsCollected = 0,
+                            puzzlesSolved = 0,
+                            stuckEvents = pendingSessionStuck,
+                            steps = pendingSessionSteps,
+                            loss = 0.0,
+                            weightDelta = 0.0,
+                            learningType = LearningEventType.EXPERIENCE_STORAGE,
+                            episodeId = pendingSessionId
+                        )
+                    )
+                    clearPendingSession()
+                    lastSaveMs = System.currentTimeMillis()
+                }
+
+                val climbTag = if (step.climbAssistTriggered) " | تسلق/تجاوز تلقائي" else ""
+                updateStatus {
+                    it.copy(
+                        isRunning = true,
+                        isRealGameMode = true,
+                        isLearning = realGameTrainEnabled,
+                        lastActionAr = step.action.labelAr,
+                        lastReward = pendingSessionExt + pendingSessionInt,
+                        lastVisualDelta = step.visualDelta,
+                        lastFrameAgeMs = step.frameAgeMs,
+                        realGesturesDispatched = stepController.totalDispatchedGestures,
+                        realOnlineTrainBatches = stepController.totalOnlineTrainBatches,
+                        learnedSkillCount = learnedSkillLibrary.size(),
+                        discoveredStatesCount = stepController.discoveredStatesCount(),
+                        climbAssistsCount = stepController.totalClimbAssists,
+                        explorationPct = 0, // Discovery is reported as an unbounded count, not target completion.
+                        totalTrainSteps = net.totalTrainSteps,
+                        lastLoss = net.lastLoss,
+                        weightGeneration = net.generationTag,
+                        realLoopHint = "تحكم نشط | Δ: ${"%.3f".format(Locale.US, step.visualDelta)} | تكيفات: ${stepController.totalAdaptations}$climbTag"
+                    )
+                }
+
+                delay(140L)
+            }
+        }
+        return true to "تم تشغيل حلقة اللعب الحقيقي بنجاح."
+    }
+
+    @Synchronized
+    fun stopRealGameLoop() {
+        val jobToStop = realGameJob ?: return
+        synchronized(networkLock) {
+            if (stoppingRealGameLoop) return
+            stoppingRealGameLoop = true
+            jobToStop.cancel()
+        }
+
+        // Finalize only after the gameplay coroutine has fully exited. This prevents
+        // a late step from racing with reward counters being flushed/reset below.
+        runtimeScope.launch {
+            try {
+                jobToStop.cancelAndJoin()
+                synchronized(networkLock) {
+                    val activeGameId = currentControlGameId
+                    // The pending counters belong to the game that produced them, which
+                    // may differ from the foreground game if shutdown races a game switch.
+                    val finalGameId = pendingSessionGameId.ifBlank { activeGameId }
+                    val finalController = realGameController
+                    val finalTracker = controlTracker
+                    val net = ModelEngineRegistry.getCoreNetworkIfLoaded()
+                    var trained = false
+                    var loss = 0.0
+                    var delta = 0.0
+                    // Never flush a controller's training batch into a different game's episode.
+                    if (net != null && pendingSessionSteps > 0 && finalGameId == activeGameId) {
+                        val result = finalController.flushTrainingBatch(net, realGameTrainEnabled)
+                        trained = result.first
+                        loss = result.second
+                        delta = result.third
+                    }
+
+
+                    // Persist every dependent artifact before removing the recovery journal.
+                    // If the process dies during these writes, startup can safely retry the
+                    // already-committed episode and finish the remaining persistence work.
+                    memoryStore.saveControlBindings(activeGameId, finalTracker.allBindings())
+                    memoryStore.saveDiscoveredStates(activeGameId, finalController.exportDiscoveredSignatures())
+                    learnedSkillLibrary.flushPending(finalGameId)
+                    persistLearnedSkillPrograms()
+                    if (net != null) {
+                        val checkpointSaved = runCatching { CheckpointIO.save(net, activeModelFile) }.isSuccess
+                        if (!checkpointSaved) {
+                            throw IllegalStateException("تعذر حفظ نقطة استعادة النموذج.")
+                        }
+                    }
+                    // Commit the episode only after all artifacts it depends on are durable.
+                    // The stable session id makes a retry safe if clearing the journal fails.
+                    if (pendingSessionSteps > 0) {
+                        recordEpisodeOrThrow(
+                            EpisodeRecord(
+                                timestampMs = System.currentTimeMillis(),
+                                gameId = finalGameId,
+                                episodeIndex = memoryStore.loadOrCreateProfile(finalGameId).episodesPlayed + 1,
+                                totalReward = pendingSessionExt + pendingSessionInt,
+                                extrinsicReward = pendingSessionExt,
+                                intrinsicReward = pendingSessionInt,
+                                explorationCoverage = 0.0f,
+                                enemiesDefeated = 0,
+                                itemsCollected = 0,
+                                puzzlesSolved = 0,
+                                stuckEvents = pendingSessionStuck,
+                                steps = pendingSessionSteps,
+                                loss = if (trained) loss else 0.0,
+                                weightDelta = if (trained) delta else 0.0,
+                                learningType = if (trained) LearningEventType.WEIGHT_TRAINING
+                                    else LearningEventType.EXPERIENCE_STORAGE,
+                                episodeId = pendingSessionId
+                            )
+                        )
+                    }
+
+                    clearPendingSession()
+                }
+                lastControlStopReason = "أوقفه المستخدم يدوياً"
+                updateStatus {
+                    it.copy(
+                        isRunning = false,
+                        isRealGameMode = false,
+                        isLearning = false,
+                        realLoopHint = "تم إيقاف التحكم وحفظ الجلسة والمهارات والمعايرة."
+                    )
+                }
+            } catch (t: Throwable) {
+                val message = t.message ?: t.javaClass.simpleName
+                lastControlStopReason = "تعذر إكمال حفظ جلسة اللعب: $message"
+                updateStatus {
+                    it.copy(
+                        isRunning = false,
+                        isRealGameMode = false,
+                        isLearning = false,
+                        hasProblem = true,
+                        problemMessage = lastControlStopReason.orEmpty(),
+                        realLoopHint = "توقف التحكم، لكن حدث خطأ أثناء حفظ بيانات الجلسة."
+                    )
+                }
+            } finally {
+                realGameJob = null
+                stoppingRealGameLoop = false
+            }
+        }
+    }
+
+    fun ensureCoreNetworkLoaded(): AmgaiNetwork {
+        return try {
+            val net = ModelEngineRegistry.acquireCoreNetwork(estimatedRamMb = 24) {
+                // Priority 1: saved active user checkpoint
+                if (activeModelFile.exists()) {
+                    runCatching { CheckpointIO.loadWithBackup(activeModelFile) }.getOrNull()?.let { return@acquireCoreNetwork it }
+                }
+                // Priority 2: bundled starter checkpoint in APK assets (no download needed!)
+                runCatching {
+                    appContext.assets.open("models/amgai_v1_base.bin").use { CheckpointIO.load(it) }
+                }.getOrNull()?.let { return@acquireCoreNetwork it }
+                // Priority 3: fresh initialized weights from scratch
+                AmgaiNetwork(seed = 20261223L)
+            }
+            lastModelLoadError = null
+            updateStatus {
+                it.copy(
+                    engineReady = true,
+                    hasProblem = false,
+                    problemMessage = "",
+                    totalTrainSteps = net.totalTrainSteps,
+                    lastLoss = net.lastLoss,
+                    weightGeneration = net.generationTag
+                )
+            }
+            net
+        } catch (t: Throwable) {
+            lastModelLoadError = t.message ?: t.javaClass.simpleName
+            updateStatus {
+                it.copy(engineReady = false, hasProblem = true, problemMessage = "فشل تحميل النموذج: $lastModelLoadError")
+            }
+            throw t
+        }
+    }
+
+    fun saveActiveCheckpoint(): Boolean {
+        val net = ModelEngineRegistry.getCoreNetworkIfLoaded() ?: return false
+        return synchronized(networkLock) {
+            runCatching {
+                CheckpointIO.save(net, activeModelFile)
+                true
+            }.getOrDefault(false)
+        }
+    }
+
+    fun addStatusListener(listener: (RobotStatus) -> Unit) {
+        listeners.add(listener)
+        listener(status)
+    }
+
+    fun removeStatusListener(listener: (RobotStatus) -> Unit) {
+        listeners.remove(listener)
+    }
+
+    fun updateStatus(block: (RobotStatus) -> RobotStatus) {
+        val next = synchronized(statusLock) {
+            val updated = block(status)
+            status = updated
+            updated
+        }
+        listeners.forEach { it(next) }
+    }
+
+    fun handleTrimMemory(level: Int) {
+        saveActiveCheckpoint()
+        if (::memoryStore.isInitialized && ::controlTracker.isInitialized) {
+            synchronized(networkLock) {
+                val activeGameId = currentControlGameId
+                if (pendingSessionSteps > 0) {
+                    persistPendingSession(pendingSessionGameId.ifBlank { activeGameId })
+                }
+                // Capture the game id, bindings, and discovered states under the same lock
+                // used by foreground-game replacement, so snapshots cannot cross game ids.
+                memoryStore.saveControlBindings(activeGameId, controlTracker.allBindings())
+                if (::realGameController.isInitialized) {
+                    memoryStore.saveDiscoveredStates(activeGameId, realGameController.exportDiscoveredSignatures())
+                    // Memory pressure is not a gameplay boundary; snapshot without closing the route.
+                    persistLearnedSkillPrograms()
+                }
+            }
+        }
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+            // Unload optional heavy adapters first to keep the core AI alive within RAM budget
+            ModelEngineRegistry.unloadOptionalEngine(ModelEngineRegistry.OPTIONAL_QWEN3_VL_ID)
+        }
+    }
+
+    val deviceMemoryDirectory: String
+        get() = if (::memoryStore.isInitialized) memoryStore.rootDir.absolutePath else ""
+
+    fun verifyDeviceMemoryStorage(): Boolean =
+        ::memoryStore.isInitialized && memoryStore.verifyStorageWritable()
+
+    /** Immediately commits the current game knowledge and model checkpoint to app-private phone storage. */
+    fun saveDeviceMemoryNow(): Pair<Boolean, String> {
+        if (!::memoryStore.isInitialized || !::controlTracker.isInitialized) {
+            return false to "ذاكرة الجهاز لم تتهيأ بعد."
+        }
+        return runCatching {
+            synchronized(networkLock) {
+                val gameId = currentControlGameId
+                if (pendingSessionSteps > 0) {
+                    persistPendingSession(pendingSessionGameId.ifBlank { gameId })
+                }
+                memoryStore.saveControlBindings(gameId, controlTracker.allBindings())
+                if (::realGameController.isInitialized) {
+                    memoryStore.saveDiscoveredStates(gameId, realGameController.exportDiscoveredSignatures())
+                }
+                persistLearnedSkillPrograms()
+                val net = ModelEngineRegistry.getCoreNetworkIfLoaded()
+                if (net != null) CheckpointIO.save(net, activeModelFile)
+                check(memoryStore.verifyStorageWritable()) { "تعذر التحقق من الكتابة إلى تخزين الهاتف." }
+            }
+            true to "حُفظت ذاكرة AMGAI الحالية على الهاتف."
+        }.getOrElse { false to "فشل حفظ ذاكرة الهاتف: ${it.message ?: it.javaClass.simpleName}" }
+    }
+
+    fun freeStorageMb(): Long = runCatching {
+        val sf = StatFs(appContext.filesDir.absolutePath)
+        (sf.availableBytes / (1024L * 1024L))
+    }.getOrDefault(-1L)
+
+    fun usedHeapMb(): Long {
+        val rt = Runtime.getRuntime()
+        return (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)
+    }
+
+    fun maxHeapMb(): Long = Runtime.getRuntime().maxMemory() / (1024L * 1024L)
+}
+
+class AmgaiApplication : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        runCatching { FirebaseAccountSync.applyPendingRestore(this) }
+        AmgaiRuntime.init(this)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            AmgaiRuntime.handleTrimMemory(level)
+        }
+    }
+}

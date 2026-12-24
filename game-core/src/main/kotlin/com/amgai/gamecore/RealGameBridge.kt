@@ -1,0 +1,681 @@
+package com.amgai.gamecore
+
+import com.amgai.aicore.ActionType
+import com.amgai.aicore.AmgaiNetwork
+import com.amgai.aicore.LearningEventType
+import com.amgai.aicore.Transition
+import kotlin.math.hypot
+import kotlin.random.Random
+
+/**
+ * Encodes coarse OCR categories into the existing HUD telemetry channel.
+ * This is an observation feature only: it never selects actions or grants rewards.
+ */
+/**
+ * Converts tracked scene changes into a bounded novelty/activity observation.
+ * Only tracker-confirmed transitions with adequate visual confidence contribute.
+ */
+internal fun sceneTemporalSignal(events: List<SceneTemporalEvent>): Float {
+    val transitionWeights = mapOf(
+        "appeared" to 0.35f,
+        "moved" to 0.55f,
+        "disappeared" to 0.75f
+    )
+    val signals = events
+        .filter { it.confidence >= 0.54f }
+        .mapNotNull { event ->
+            transitionWeights[event.transition]?.let { weight ->
+                Triple(
+                    event.trackId,
+                    event.transition,
+                    weight * event.confidence.coerceIn(0f, 1f)
+                )
+            }
+        }
+        .distinctBy { it.first to it.second }
+        .map { it.third }
+    return if (signals.isEmpty()) 0f else signals.average().toFloat().coerceIn(0f, 1f)
+}
+
+internal fun hudSemanticSignal(recognizedText: List<RecognizedText>): Float {
+    val categoryWeights = mapOf(
+        "interaction_prompt" to 0.25f,
+        "combat_status" to 0.50f,
+        "numeric_hud" to 0.75f,
+        "numeric_percent" to 1.0f
+    )
+    // Ignore weak OCR detections and let recognizer confidence scale each category.
+    // Multiple lines of the same category contribute only their strongest observation.
+    val signals = recognizedText
+        .filter { it.confidence >= 0.45f }
+        .mapNotNull { line ->
+            categoryWeights[line.semanticTag]?.let { weight ->
+                line.semanticTag to (weight * line.confidence.coerceIn(0f, 1f))
+            }
+        }
+        .groupBy({ it.first }, { it.second })
+        .values
+        .map { values -> values.maxOrNull() ?: 0f }
+    return if (signals.isEmpty()) 0f else signals.average().toFloat().coerceIn(0f, 1f)
+}
+
+/**
+ * Abstract frame source decoupled from Android MediaProjection so the real-game loop
+ * can be thoroughly unit-tested on the JVM as well as driven by ScreenCaptureService on Android.
+ */
+interface RealGameFrameSource {
+    fun isActive(): Boolean
+    fun latestFrame(): FrameBuffer?
+    fun latestFrameTimestampMs(): Long
+}
+
+/**
+ * Abstract gesture/control dispatcher decoupled from Android AccessibilityService so the
+ * real-game loop can be unit-tested on the JVM and driven by GameAccessibilityService on Android.
+ */
+interface RealGameActionDispatcher {
+    fun isReady(): Boolean
+    fun activePackageName(): String?
+    fun isBusy(): Boolean = false
+    fun dispatch(
+        action: ActionType,
+        binding: ControlBinding,
+        continuousAction: FloatArray
+    ): Boolean
+}
+
+data class RealGameStepResult(
+    val gameId: String,
+    val action: ActionType,
+    val binding: ControlBinding,
+    val dispatched: Boolean,
+    val skippedReason: String? = null,
+    val visualDelta: Float = 0f,
+    val stateChanged: Boolean = false,
+    val estimatedHealthRatio: Float = 1f,
+    val extrinsicReward: Float = 0f,
+    val intrinsicReward: Float = 0f,
+    val noveltyScore: Float = 0f,
+    val adaptedBinding: ControlBinding? = null,
+    val frameTimestampMs: Long = 0L,
+    val frame: FrameBuffer? = null,
+    val analysis: SceneAnalysis? = null,
+    val trainedNow: Boolean = false,
+    val trainLoss: Double = 0.0,
+    val weightL2Delta: Double = 0.0,
+    val learningType: LearningEventType = LearningEventType.EXPERIENCE_STORAGE,
+    val outcomeMeasured: Boolean = true,
+    val climbAssistTriggered: Boolean = false,
+    val frameAgeMs: Long = 0L,
+    val policyAction: ActionType? = null,
+    val policyActionExecuted: Boolean = false,
+    val stateSignature: Long? = null
+)
+
+/**
+ * Connects real-screen frames (MediaProjection), SceneAnalyzer, AmgaiNetwork, ControlEffectTracker,
+ * and Accessibility gesture dispatch into a single closed-loop autonomous gameplay controller.
+ *
+ * Strictly uses visual screen input + Accessibility gestures only — NEVER touches protected game
+ * memory or external game servers.
+ */
+class RealGameController(
+    val sceneAnalyzer: SceneAnalyzer = SceneAnalyzer(),
+    val controlTracker: ControlEffectTracker = ControlEffectTracker(),
+    private val batchTrainSize: Int = 16,
+    private val curiosityScale: Float = 0.30f,
+    private val adaptThresholdTrials: Int = 5,
+    private val adaptMinEffectScore: Float = 0.015f,
+    private val maxFrameAgeMs: Long = 0L,
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val enableClimbAssist: Boolean = true,
+    private val learnedSkillLibrary: LearnedSkillLibrary = LearnedSkillLibrary()
+) {
+    private var hiddenState: FloatArray? = null
+    private var prevHealthRatio: Float? = null
+    private var prevFrameTimestampMs: Long = -1L
+    private var consecutiveStuckCount: Int = 0
+    private var recentVisualDeltaAvg: Float = 0f
+    private var adaptiveCandidateCursor: Int = 0
+
+    private val trajectoryBuffer = mutableListOf<Transition>()
+    private val visitedSignatures = LinkedHashSet<Long>()
+    private val fallbackControls = GenshinImpactPlugin().defaultControls
+
+    var totalTicks: Long = 0L
+        private set
+    var totalDispatchedGestures: Long = 0L
+        private set
+    var totalAdaptations: Int = 0
+        private set
+    var totalClimbAssists: Int = 0
+        private set
+    var totalStaleOutcomesSkipped: Long = 0L
+        private set
+    var totalOnlineTrainBatches: Long = 0L
+        private set
+
+    fun resetSession(network: AmgaiNetwork, preserveDiscoveredStates: Boolean = true) {
+        sceneAnalyzer.reset()
+        hiddenState = network.newHiddenState()
+        prevHealthRatio = null
+        prevFrameTimestampMs = -1L
+        consecutiveStuckCount = 0
+        recentVisualDeltaAvg = 0f
+        trajectoryBuffer.clear()
+        if (!preserveDiscoveredStates) {
+            visitedSignatures.clear()
+        }
+    }
+
+    fun pendingTransitionsCount(): Int = trajectoryBuffer.size
+
+    fun discoveredStatesCount(): Int = visitedSignatures.size
+
+    fun exportDiscoveredSignatures(): List<Long> = visitedSignatures.toList()
+
+    fun restoreDiscoveredSignatures(signatures: Collection<Long>) {
+        visitedSignatures.clear()
+        signatures.forEach { visitedSignatures.add(it) }
+    }
+
+    /**
+     * Builds a 16-dimensional purely visual telemetry vector from SceneAnalysis
+     * when no privileged internal game telemetry exists.
+     */
+    fun buildVisualTelemetry(analysis: SceneAnalysis, stuckCount: Int, responsiveness: Float): FloatArray {
+        val out = FloatArray(16)
+        var enemyCount = 0
+        var enemyX = 0f
+        var enemyY = 0f
+        var rewardCount = 0
+        var rewardX = 0f
+        var rewardY = 0f
+        var portalCount = 0
+        var playerCount = 0
+
+        // Do not fall back to raw one-frame color proposals: an entity must persist
+        // across at least two observations before entering semantic telemetry.
+        val entitiesForTelemetry = analysis.trackedEntities
+            .filter { it.ageFrames >= 2 && it.box.confidence >= 0.54f }
+            .map { it.box }
+        for (e in entitiesForTelemetry) {
+            // Labels remain coarse visual hypotheses, not verified game-object classes.
+            if (e.confidence < 0.54f) continue
+            when (e.label) {
+                "enemy_or_hazard" -> {
+                    enemyCount++
+                    enemyX += e.centerX
+                    enemyY += e.centerY
+                }
+                "chest_or_reward" -> {
+                    rewardCount++
+                    rewardX += e.centerX
+                    rewardY += e.centerY
+                }
+                "energy_or_portal" -> portalCount++
+                "player_or_safe" -> playerCount++
+            }
+        }
+        val totalCells = (analysis.observation.visualGrid.size / 6).coerceAtLeast(1).toFloat()
+        out[0] = if (analysis.healthBarConfidence >= 0.45f) {
+            analysis.estimatedHealthBarRatio.coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        out[1] = analysis.motionEnergy.coerceIn(0f, 1f)
+        out[2] = analysis.edgeDensity.coerceIn(0f, 1f)
+        out[3] = analysis.brightness.coerceIn(0f, 1f)
+        // OCR contributes only conservative HUD-category metadata; recognized words
+        // never become direct action or reward commands.
+        val meaningfulHudLines = analysis.recognizedText.count { it.semanticTag != "unknown" }
+        val textUiDensity = (meaningfulHudLines / 12f).coerceIn(0f, 1f)
+        val hudMeaning = hudSemanticSignal(analysis.recognizedText)
+        val sceneChangeMeaning = sceneTemporalSignal(analysis.temporalEvents)
+        out[4] = maxOf(
+            analysis.uiOverlayRatio,
+            textUiDensity,
+            hudMeaning,
+            sceneChangeMeaning
+        ).coerceIn(0f, 1f)
+        out[5] = (enemyCount / totalCells).coerceIn(0f, 1f)
+        out[6] = (rewardCount / totalCells).coerceIn(0f, 1f)
+        out[7] = (portalCount / totalCells).coerceIn(0f, 1f)
+        out[8] = (playerCount / totalCells).coerceIn(0f, 1f)
+        out[9] = if (enemyCount > 0) (enemyX / enemyCount).coerceIn(0f, 1f) else 0.5f
+        out[10] = if (enemyCount > 0) (enemyY / enemyCount).coerceIn(0f, 1f) else 0.5f
+        out[11] = if (rewardCount > 0) (rewardX / rewardCount).coerceIn(0f, 1f) else 0.5f
+        out[12] = if (rewardCount > 0) (rewardY / rewardCount).coerceIn(0f, 1f) else 0.5f
+        out[13] = (stuckCount / 10f).coerceIn(0f, 1f)
+        out[14] = analysis.frontObstacleDensity.coerceIn(0f, 1f)
+        out[15] = responsiveness.coerceIn(0f, 1f)
+        return out
+    }
+
+    /**
+     * Executes one full real-game control cycle:
+     *  frame freshness check -> SceneAnalyzer -> AmgaiNetwork.act -> climb-assist/escape if blocked
+     *  -> gesture dispatch -> wait for new post-action frame -> measure real visual delta
+     *  -> control tracking + zone-safe adaptation -> honest reward + curiosity
+     *  -> optional online Backprop + Adam weight update.
+     */
+    fun stepOnce(
+        gameId: String,
+        selfPackageName: String,
+        network: AmgaiNetwork,
+        frameSource: RealGameFrameSource,
+        dispatcher: RealGameActionDispatcher,
+        actionBias: FloatArray? = null,
+        trainWhilePlaying: Boolean = true,
+        waitAfterAction: () -> Unit = {},
+        rng: Random = Random.Default,
+        recognizedText: List<RecognizedText> = emptyList()
+    ): RealGameStepResult {
+        if (!frameSource.isActive()) {
+            return RealGameStepResult(
+                gameId = gameId,
+                action = ActionType.IDLE,
+                binding = ControlBinding(ActionType.IDLE, 0.5f, 0.5f),
+                dispatched = false,
+                skippedReason = "التقاط الشاشة (MediaProjection) غير نشط",
+                outcomeMeasured = false
+            )
+        }
+        if (!dispatcher.isReady()) {
+            return RealGameStepResult(
+                gameId = gameId,
+                action = ActionType.IDLE,
+                binding = ControlBinding(ActionType.IDLE, 0.5f, 0.5f),
+                dispatched = false,
+                skippedReason = "خدمة إمكانية الوصول (Accessibility) غير مفعّلة",
+                outcomeMeasured = false
+            )
+        }
+        val fgPkg = dispatcher.activePackageName()
+        if (fgPkg != null && fgPkg == selfPackageName) {
+            return RealGameStepResult(
+                gameId = gameId,
+                action = ActionType.IDLE,
+                binding = ControlBinding(ActionType.IDLE, 0.5f, 0.5f),
+                dispatched = false,
+                skippedReason = "موقوف مؤقتاً لأن تطبيق AMGAI نفسه في الواجهة",
+                outcomeMeasured = false
+            )
+        }
+        if (dispatcher.isBusy()) {
+            return RealGameStepResult(
+                gameId = gameId,
+                action = ActionType.IDLE,
+                binding = ControlBinding(ActionType.IDLE, 0.5f, 0.5f),
+                dispatched = false,
+                skippedReason = "إيماءة سابقة قيد التنفيذ",
+                outcomeMeasured = false
+            )
+        }
+
+        val frameBefore = frameSource.latestFrame()
+            ?: return RealGameStepResult(
+                gameId = gameId,
+                action = ActionType.IDLE,
+                binding = ControlBinding(ActionType.IDLE, 0.5f, 0.5f),
+                dispatched = false,
+                skippedReason = "بانتظار أول إطار من الشاشة",
+                outcomeMeasured = false
+            )
+        val tsBefore = frameSource.latestFrameTimestampMs()
+        if (tsBefore <= 0L) {
+            return RealGameStepResult(
+                gameId = gameId,
+                action = ActionType.IDLE,
+                binding = ControlBinding(ActionType.IDLE, 0.5f, 0.5f),
+                dispatched = false,
+                skippedReason = "توقيت الإطار غير صالح — بانتظار إطار محدّث",
+                frameTimestampMs = tsBefore,
+                outcomeMeasured = false
+            )
+        }
+        val frameAgeMs = (clockMs() - tsBefore).coerceAtLeast(0L)
+        if (maxFrameAgeMs > 0L && frameAgeMs > maxFrameAgeMs) {
+            return RealGameStepResult(
+                gameId = gameId,
+                action = ActionType.IDLE,
+                binding = ControlBinding(ActionType.IDLE, 0.5f, 0.5f),
+                dispatched = false,
+                skippedReason = "الإطار قديم (${frameAgeMs}ms) — بانتظار إطار أحدث قبل اتخاذ القرار",
+                frameTimestampMs = tsBefore,
+                outcomeMeasured = false,
+                frameAgeMs = frameAgeMs
+            )
+        }
+
+        // Run first pass to compute pure visual telemetry, then feed cleanly into network
+        val preliminary = sceneAnalyzer.analyze(frameBefore).copy(recognizedText = recognizedText)
+        val telemetry = buildVisualTelemetry(
+            preliminary,
+            consecutiveStuckCount,
+            controlTracker.overallResponsiveness()
+        )
+        val obsBefore = preliminary.observation.copy(telemetry = telemetry)
+
+        val curHidden = hiddenState ?: network.newHiddenState().also { hiddenState = it }
+        val policy = network.act(
+            obs = obsBefore,
+            hiddenIn = curHidden,
+            actionRng = rng,
+            deterministic = false,
+            temperature = if (trainWhilePlaying) 1.0f else 0.75f,
+            actionBias = actionBias
+        )
+
+        // Obstacle/wall climb-assist & stuck recovery during continuous open-world movement
+        val beforeSignature = computeVisualSignature(obsBefore.visualGrid)
+        val learnedStep = learnedSkillLibrary.nextStep(gameId, beforeSignature)
+        var effectiveAction = learnedStep?.action ?: policy.action
+        val effectiveContinuousAction = learnedStep?.continuousAction?.toFloatArray() ?: policy.continuousAction
+        var climbAssistTriggered = false
+        if (learnedStep == null && enableClimbAssist) {
+            val isForwardMove = effectiveAction == ActionType.MOVE_NORTH || effectiveAction == ActionType.EXPLORE_BURST
+            if (isForwardMove && (preliminary.frontObstacleDensity > 0.34f || consecutiveStuckCount >= 2)) {
+                // Climbing is forward joystick movement into the wall; the game enters its
+                // native climbing state automatically. No separate climb-button action.
+                climbAssistTriggered = true
+                totalClimbAssists++
+            } else if (consecutiveStuckCount >= 4 && effectiveAction != ActionType.IDLE) {
+                effectiveAction = when (consecutiveStuckCount % 3) {
+                    0 -> ActionType.JUMP
+                    1 -> ActionType.CAM_RIGHT
+                    else -> ActionType.CAM_LEFT
+                }
+                climbAssistTriggered = true
+                totalClimbAssists++
+            }
+        }
+
+        val baseBinding = controlTracker.getBinding(effectiveAction) ?: defaultBindingForAction(effectiveAction)
+        val modulatedBinding = modulateBinding(baseBinding, effectiveContinuousAction, climbAssistTriggered)
+
+        val dispatched = if (effectiveAction == ActionType.IDLE) {
+            false
+        } else {
+            dispatcher.dispatch(effectiveAction, modulatedBinding, effectiveContinuousAction)
+        }
+        if (dispatched) totalDispatchedGestures++
+        if (learnedStep != null && !dispatched) learnedSkillLibrary.cancelPendingStep(gameId)
+
+        waitAfterAction()
+
+        val frameAfter = frameSource.latestFrame()
+        val tsAfter = frameSource.latestFrameTimestampMs()
+        val outcomeFrameFresh = frameAfter != null && tsAfter > tsBefore
+
+        // If we dispatched a real gesture but no new frame arrived afterward, do NOT fabricate
+        // rewards, penalize button calibration, or train on an unmeasured stale outcome.
+        if (dispatched && !outcomeFrameFresh) {
+            // A stale/missing frame is a technical interruption, not negative game evidence.
+            if (learnedStep != null) learnedSkillLibrary.abandonReplay(gameId)
+            totalStaleOutcomesSkipped++
+            return RealGameStepResult(
+                gameId = gameId,
+                action = effectiveAction,
+                binding = modulatedBinding,
+                dispatched = true,
+                skippedReason = "لم يصل إطار جديد بعد الإجراء — لم تُحتسب مكافأة أو معايرة",
+                frameTimestampMs = tsAfter,
+                frame = frameAfter ?: frameBefore,
+                analysis = preliminary,
+                outcomeMeasured = false,
+                climbAssistTriggered = climbAssistTriggered,
+                frameAgeMs = frameAgeMs
+            )
+        }
+
+        val measuredFrame = frameAfter ?: frameBefore
+        val afterPreliminary = if (outcomeFrameFresh) sceneAnalyzer.analyze(measuredFrame) else preliminary
+        val visualDelta = if (outcomeFrameFresh) {
+            sceneAnalyzer.measureActionEffect(preliminary.observation, afterPreliminary.observation)
+        } else 0f
+        val stateChanged = outcomeFrameFresh && (visualDelta > 0.012f || afterPreliminary.frameChanged)
+
+        if (effectiveAction != ActionType.IDLE && dispatched && outcomeFrameFresh) {
+            controlTracker.recordOutcome(effectiveAction, visualDelta, stateChanged)
+        }
+
+        // Adapt unresponsive control bindings automatically using zone-matching detected UI controls
+        var adapted: ControlBinding? = null
+        val updatedBinding = controlTracker.getBinding(effectiveAction) ?: baseBinding
+        if (dispatched && outcomeFrameFresh &&
+            updatedBinding.trials >= adaptThresholdTrials &&
+            updatedBinding.observedEffectScore < adaptMinEffectScore &&
+            preliminary.detectedControls.isNotEmpty()
+        ) {
+            val wantedLabel = if (isMoveZoneAction(effectiveAction)) "joystick_or_move" else "action_button"
+            val zoneCandidates = preliminary.detectedControls.filter { it.label == wantedLabel }
+            if (zoneCandidates.isNotEmpty()) {
+                val pick = zoneCandidates[adaptiveCandidateCursor % zoneCandidates.size]
+                adaptiveCandidateCursor++
+                controlTracker.adaptUnresponsiveControl(effectiveAction, pick.centerX, pick.centerY)
+                adapted = controlTracker.getBinding(effectiveAction)
+                totalAdaptations++
+            }
+        }
+
+        if (outcomeFrameFresh) {
+            if (stateChanged) {
+                consecutiveStuckCount = 0
+            } else if (dispatched && effectiveAction != ActionType.IDLE) {
+                consecutiveStuckCount++
+            }
+            prevFrameTimestampMs = tsAfter
+            recentVisualDeltaAvg = recentVisualDeltaAvg * 0.8f + visualDelta * 0.2f
+        }
+
+        val afterTelemetry = buildVisualTelemetry(
+            afterPreliminary,
+            consecutiveStuckCount,
+            controlTracker.overallResponsiveness()
+        )
+        val obsAfter = afterPreliminary.observation.copy(telemetry = afterTelemetry)
+
+        // Track stable RGB structural state novelty (only reward genuinely new screens after real motion)
+        val sig = computeVisualSignature(obsAfter.visualGrid)
+        val isNovel = outcomeFrameFresh && visualDelta > 0.020f && visitedSignatures.add(sig)
+        val noveltyScore = if (isNovel) 1.0f else 0.0f
+
+        // Only let a candidate HUD bar influence reward when its visual confidence is
+        // sufficient; ambiguous colored scenery must not be learned as player health.
+        val measuredHp = afterPreliminary.estimatedHealthBarRatio
+        val hpNow = if (afterPreliminary.healthBarConfidence >= 0.45f) {
+            measuredHp
+        } else {
+            prevHealthRatio ?: measuredHp
+        }
+        val hpPrev = prevHealthRatio ?: hpNow
+        if (afterPreliminary.healthBarConfidence >= 0.45f) prevHealthRatio = hpNow
+        val hpDelta = if (afterPreliminary.healthBarConfidence >= 0.45f) hpNow - hpPrev else 0f
+
+        // Honest, strictly visual progress reward (never rewards merely dispatching a touch)
+        var extReward = 0f
+        if (outcomeFrameFresh) {
+            if (stateChanged) extReward += (visualDelta * 2.5f).coerceAtMost(0.45f)
+            if (isNovel) extReward += 0.35f
+            if (hpDelta > 0.05f) extReward += hpDelta * 1.5f
+            if (hpDelta < -0.05f) extReward += hpDelta * 2.0f
+            if (consecutiveStuckCount >= 2) extReward -= (0.12f + 0.03f * (consecutiveStuckCount - 2).coerceAtMost(5))
+            if (dispatched && !stateChanged) extReward -= 0.03f
+        }
+
+        // Curiosity belongs only to the sampled policy action when that exact action
+        // was actually dispatched. Never credit a learned-skill or climb override.
+        val intrinsic = if (
+            outcomeFrameFresh && dispatched && learnedStep == null &&
+            !climbAssistTriggered && effectiveAction == policy.action
+        ) {
+            network.computeIntrinsicReward(
+                latent = policy.latent,
+                actionIndex = policy.actionIndex,
+                nextObs = obsAfter,
+                curiosityScale = curiosityScale
+            )
+        } else 0f
+
+        if (outcomeFrameFresh && dispatched) {
+            if (learnedStep == null) {
+                learnedSkillLibrary.observe(
+                    gameId = gameId,
+                    stateSignature = beforeSignature,
+                    action = effectiveAction,
+                    continuousAction = effectiveContinuousAction,
+                    measuredOutcome = (extReward + intrinsic).toDouble(),
+                    stateChanged = stateChanged,
+                    nextStateSignature = computeVisualSignature(obsAfter.visualGrid)
+                )
+            } else {
+                learnedSkillLibrary.recordReplayOutcome(
+                    gameId = gameId,
+                    // Replay outcomes use the measured environmental reward only;
+                    // policy curiosity is not evidence for a different learned action.
+                    measuredOutcome = extReward.toDouble(),
+                    nextStateSignature = computeVisualSignature(obsAfter.visualGrid)
+                )
+            }
+            // Do not pair an overridden action with the sampled policy's log probability.
+            if (trainWhilePlaying && learnedStep == null && !climbAssistTriggered && effectiveAction == policy.action) {
+                trajectoryBuffer.add(
+                    Transition(
+                        obs = obsBefore,
+                        actionIndex = policy.actionIndex,
+                        logProb = policy.logProb,
+                        continuousAction = policy.continuousAction,
+                        value = policy.value,
+                        extrinsicReward = extReward,
+                        intrinsicReward = intrinsic,
+                        done = false,
+                        nextObs = obsAfter,
+                        hiddenIn = curHidden,
+                        behaviorProbs = policy.probs.copyOf(),
+                        policyTemperature = policy.temperature,
+                        continuousControlActive = isMoveZoneAction(effectiveAction) ||
+                            effectiveAction in setOf(
+                                ActionType.CAM_LEFT, ActionType.CAM_RIGHT,
+                                ActionType.CAM_UP, ActionType.CAM_DOWN
+                            )
+                    )
+                )
+            }
+        }
+        hiddenState = policy.hiddenOut
+        totalTicks++
+
+        var trainedNow = false
+        var loss = 0.0
+        var wDelta = 0.0
+        var eventType = LearningEventType.EXPERIENCE_STORAGE
+
+        if (trajectoryBuffer.size >= batchTrainSize && trainWhilePlaying) {
+            val res = network.trainOnTrajectory(trajectoryBuffer.toList())
+            trainedNow = true
+            loss = res.totalLoss
+            wDelta = res.weightL2Delta
+            eventType = LearningEventType.WEIGHT_TRAINING
+            totalOnlineTrainBatches++
+            trajectoryBuffer.clear()
+        }
+
+        return RealGameStepResult(
+            gameId = gameId,
+            action = effectiveAction,
+            policyAction = policy.action,
+            policyActionExecuted = learnedStep == null && effectiveAction == policy.action && !climbAssistTriggered,
+            binding = modulatedBinding,
+            dispatched = dispatched,
+            visualDelta = visualDelta,
+            stateChanged = stateChanged,
+            estimatedHealthRatio = hpNow,
+            extrinsicReward = extReward,
+            intrinsicReward = intrinsic,
+            noveltyScore = noveltyScore,
+            adaptedBinding = adapted,
+            frameTimestampMs = tsAfter,
+            frame = measuredFrame,
+            analysis = afterPreliminary,
+            trainedNow = trainedNow,
+            trainLoss = loss,
+            weightL2Delta = wDelta,
+            learningType = eventType,
+            outcomeMeasured = outcomeFrameFresh,
+            climbAssistTriggered = climbAssistTriggered,
+            frameAgeMs = frameAgeMs,
+            stateSignature = computeVisualSignature(obsAfter.visualGrid)
+        )
+    }
+
+    /**
+     * Flushes any buffered transitions into a real weight update if training is enabled.
+     */
+    fun flushTrainingBatch(network: AmgaiNetwork, trainEnabled: Boolean): Triple<Boolean, Double, Double> {
+        if (trajectoryBuffer.isEmpty()) return Triple(false, 0.0, 0.0)
+        if (!trainEnabled) {
+            trajectoryBuffer.clear()
+            return Triple(false, 0.0, 0.0)
+        }
+        // Keep the transitions available if validation/training throws; only commit
+        // their removal after the optimizer step has completed successfully.
+        val batch = trajectoryBuffer.toList()
+        val res = network.trainOnTrajectory(batch)
+        trajectoryBuffer.clear()
+        totalOnlineTrainBatches++
+        return Triple(true, res.totalLoss, res.weightL2Delta)
+    }
+
+    private fun isMoveZoneAction(action: ActionType): Boolean = action in setOf(
+        ActionType.MOVE_NORTH, ActionType.MOVE_SOUTH, ActionType.MOVE_WEST, ActionType.MOVE_EAST,
+        ActionType.CLIMB_VAULT, ActionType.EXPLORE_BURST
+    )
+
+    private fun modulateBinding(
+        base: ControlBinding,
+        continuousAction: FloatArray,
+        boostClimbHold: Boolean = false
+    ): ControlBinding {
+        val isMove = isMoveZoneAction(base.action)
+        val isCam = base.action in setOf(
+            ActionType.CAM_LEFT, ActionType.CAM_RIGHT, ActionType.CAM_UP, ActionType.CAM_DOWN
+        )
+        var out = base
+        if (boostClimbHold && isMove) {
+            out = out.copy(
+                swipeDx = base.swipeDx,
+                swipeDy = if (base.swipeDy < -0.10f) base.swipeDy else -0.13f,
+                holdMs = maxOf(base.holdMs, 420L)
+            )
+        }
+        if (!isMove && !isCam) return out
+        val cx = continuousAction.getOrElse(0) { 0f }
+        val cy = continuousAction.getOrElse(1) { 0f }
+        val mag = hypot(cx.toDouble(), cy.toDouble()).toFloat()
+        if (mag < 0.05f) return out
+        val scale = if (isMove) 0.028f else 0.035f
+        val newDx = (out.swipeDx + cx * scale).coerceIn(-0.24f, 0.24f)
+        val newDy = (out.swipeDy + cy * scale).coerceIn(-0.24f, 0.24f)
+        return out.copy(swipeDx = newDx, swipeDy = newDy)
+    }
+
+    private fun computeVisualSignature(visualGrid: FloatArray): Long {
+        // Stable perceptual hash over the first 3 RGB planes only (ignores transient motion channel)
+        val rgbSize = (visualGrid.size / 2).coerceAtLeast(1)
+        var hash = 1125899906842597L
+        val step = (rgbSize / 48).coerceAtLeast(1)
+        var i = 0
+        while (i < rgbSize) {
+            val q = (visualGrid[i] * 5f).toInt().coerceIn(0, 5)
+            hash = 31L * hash + q
+            i += step
+        }
+        return hash
+    }
+
+    private fun defaultBindingForAction(action: ActionType): ControlBinding {
+        fallbackControls[action]?.let { return it }
+        return ControlBinding(action = action, normX = 0.50f, normY = 0.50f)
+    }
+}
