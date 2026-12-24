@@ -151,8 +151,16 @@ class ProgressionExplorationCoordinator(
         }
         targetHorizontalOffset?.let { offset ->
             when {
-                offset > 0.12f -> bias[ActionType.CAM_RIGHT.index] += 0.10f
-                offset < -0.12f -> bias[ActionType.CAM_LEFT.index] += 0.10f
+                offset > 0.12f -> {
+                    // Camera alignment and lateral movement work together: turning
+                    // alone can center a landmark while leaving the character stationary.
+                    bias[ActionType.CAM_RIGHT.index] += 0.10f
+                    bias[ActionType.MOVE_EAST.index] += 0.08f
+                }
+                offset < -0.12f -> {
+                    bias[ActionType.CAM_LEFT.index] += 0.10f
+                    bias[ActionType.MOVE_WEST.index] += 0.08f
+                }
                 else -> bias[ActionType.MOVE_NORTH.index] += 0.04f
             }
         }
