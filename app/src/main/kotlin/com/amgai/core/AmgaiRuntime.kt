@@ -683,7 +683,10 @@ object AmgaiRuntime {
                             }
                         },
                         rng = Random,
-                        recognizedText = stepRecognizedText
+                        recognizedText = stepRecognizedText,
+                        onPendingTransitionsChanged = { pending ->
+                            memoryStore.savePendingTransitions(stepGameId, pending)
+                        }
                     )
                     Triple(stepGameId, measuredStep, stepController to controlTracker)
                 }
