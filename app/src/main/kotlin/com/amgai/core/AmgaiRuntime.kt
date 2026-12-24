@@ -558,6 +558,13 @@ object AmgaiRuntime {
                 // Do not attribute it to a learned-skill or climb-assist override.
                 val measuredSceneEvents = step.analysis?.temporalEvents.orEmpty()
                     .filter { it.confidence >= 0.62f }
+                memoryStore.recordActionOutcome(
+                    gameId = activeGid,
+                    actionName = step.action.name,
+                    measuredReward = step.extrinsicReward.toDouble() + step.intrinsicReward.toDouble(),
+                    stateChanged = step.stateChanged,
+                    sceneTransitions = measuredSceneEvents.map { it.label to it.transition }
+                )
                 val sceneEventSignal = measuredSceneEvents.sumOf { event ->
                     when (event.transition) {
                         "appeared" -> 0.06
