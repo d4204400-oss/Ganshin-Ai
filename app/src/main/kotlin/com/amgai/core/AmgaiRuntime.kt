@@ -345,11 +345,12 @@ object AmgaiRuntime {
                         },
                         rng = Random
                     )
-                    Triple(stepGameId, measuredStep, stepController)
+                    Triple(stepGameId, measuredStep, stepController to controlTracker)
                 }
                 activeGid = stepContext.first
                 val step = stepContext.second
-                val stepController = stepContext.third
+                val stepController = stepContext.third.first
+                val stepTracker = stepContext.third.second
 
                 // Attribute every measured step to the exact game/controller snapshot
                 // that produced it, even if the foreground game changed while waiting.
@@ -451,7 +452,7 @@ object AmgaiRuntime {
                 if (!step.stateChanged && step.dispatched) pendingSessionStuck++
 
                 if (step.adaptedBinding != null) {
-                    memoryStore.saveControlBindings(activeGid, controlTracker.allBindings())
+                    memoryStore.saveControlBindings(activeGid, stepTracker.allBindings())
                 }
 
                 if (step.trainedNow) {
@@ -475,7 +476,7 @@ object AmgaiRuntime {
                         )
                     )
                     saveActiveCheckpoint()
-                    memoryStore.saveControlBindings(activeGid, controlTracker.allBindings())
+                    memoryStore.saveControlBindings(activeGid, stepTracker.allBindings())
                     memoryStore.saveDiscoveredStates(activeGid, stepController.exportDiscoveredSignatures())
                     // Preserve the active observation sequence across periodic saves.
                     // Finalize it only at a game/session boundary.
@@ -485,8 +486,8 @@ object AmgaiRuntime {
                     pendingSessionStuck = 0
                     lastSaveMs = System.currentTimeMillis()
                 } else if (System.currentTimeMillis() - lastSaveMs > 20_000L && pendingSessionSteps > 0) {
-                    memoryStore.saveControlBindings(activeGid, controlTracker.allBindings())
-                    memoryStore.saveDiscoveredStates(activeGid, realGameController.exportDiscoveredSignatures())
+                    memoryStore.saveControlBindings(activeGid, stepTracker.allBindings())
+                    memoryStore.saveDiscoveredStates(activeGid, stepController.exportDiscoveredSignatures())
                     // Preserve the active observation sequence across periodic saves.
                     // Finalize it only at a game/session boundary.
                     memoryStore.recordEpisode(
