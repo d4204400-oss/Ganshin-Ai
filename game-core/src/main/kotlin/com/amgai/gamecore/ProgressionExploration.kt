@@ -750,7 +750,12 @@ class ProgressionExplorationCoordinator(
                         .coerceIn(0f, ROUTE_MAX_ACTION_PENALTY)
             }
         }
-        val bestSequence = sequences.filterValues { it.rewardSum > 0.0 }.maxByOrNull { (_, evidence) ->
+        // A route pattern must be corroborated before it influences the policy.
+        // At its origin, prefer the first action; after that measured step reaches
+        // the stored middle scene, prefer the matching continuation action.
+        val bestSequence = sequences.filterValues {
+            it.samples >= ROUTE_SEQUENCE_MIN_SAMPLES && it.rewardSum > 0.0
+        }.maxByOrNull { (_, evidence) ->
             val mean = evidence.rewardSum / evidence.samples.coerceAtLeast(1)
             val confidence = evidence.samples.toDouble() / (evidence.samples + ROUTE_CONFIDENCE_PRIOR)
             mean * confidence
@@ -760,6 +765,24 @@ class ProgressionExplorationCoordinator(
             val confidence = evidence.samples.toFloat() / (evidence.samples + ROUTE_CONFIDENCE_PRIOR)
             bias[key.firstAction.index] += (ROUTE_SEQUENCE_MAX_BIAS * mean * confidence)
                 .coerceIn(0f, ROUTE_SEQUENCE_MAX_BIAS)
+        }
+        val priorStep = previousMeasuredRouteStep
+        if (priorStep != null && priorStep.to == signature) {
+            val continuation = sequenceEvidence.filter { (key, evidence) ->
+                key.from == priorStep.from && key.firstAction == priorStep.action &&
+                    key.middle == signature && evidence.samples >= ROUTE_SEQUENCE_MIN_SAMPLES &&
+                    evidence.rewardSum > 0.0
+            }.maxByOrNull { (_, evidence) ->
+                val mean = evidence.rewardSum / evidence.samples.coerceAtLeast(1)
+                val confidence = evidence.samples.toDouble() / (evidence.samples + ROUTE_CONFIDENCE_PRIOR)
+                mean * confidence
+            }
+            continuation?.let { (key, evidence) ->
+                val mean = (evidence.rewardSum / evidence.samples.coerceAtLeast(1)).toFloat().coerceIn(0f, 1f)
+                val confidence = evidence.samples.toFloat() / (evidence.samples + ROUTE_CONFIDENCE_PRIOR)
+                bias[key.secondAction.index] += (ROUTE_SEQUENCE_MAX_BIAS * mean * confidence)
+                    .coerceIn(0f, ROUTE_SEQUENCE_MAX_BIAS)
+            }
         }
         val best = candidates.filterValues { it.rewardSum >= 0.0 }.maxByOrNull { (_, evidence) ->
             val mean = evidence.rewardSum / evidence.samples.coerceAtLeast(1)
@@ -907,6 +930,7 @@ class ProgressionExplorationCoordinator(
         private const val ROUTE_MAX_ACTION_BIAS = 0.14f
         private const val ROUTE_MAX_ACTION_PENALTY = 0.08f
         private const val ROUTE_SEQUENCE_MAX_BIAS = 0.10f
+        private const val ROUTE_SEQUENCE_MIN_SAMPLES = 2
         private const val MIN_TARGET_AREA = 0.0001f
         private const val MAX_TARGET_STALL_FRAMES = 12
         private const val APPROACH_PROGRESS_EPSILON = 0.08f
