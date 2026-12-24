@@ -22,7 +22,8 @@ data class LearnedSkillProgram(
     val sourceGameId: String? = null,
     val inheritedPriorOutcome: Double = 0.0,
     val localOutcomeSamples: Long = 0L,
-    val evidenceCount: Long = 1L
+    val evidenceCount: Long = 1L,
+    val targetCalibrationSamples: Long = 0L
 )
 
 /** Per-game open-ended skill memory with visual-state validation at every replayed step. */
@@ -95,6 +96,39 @@ class LearnedSkillLibrary {
             )
             adapted?.takeIf { it.skillId !in before }
         }
+    }
+
+
+    /**
+     * A transferred skill is only a hypothesis until every action has been observed
+     * in the target game. Calibration replaces source controls and state assumptions
+     * with target-game measurements before the skill can enter the replay policy.
+     */
+    @Synchronized
+    fun calibrateTransferredSkill(
+        skillId: String,
+        targetSteps: List<LearnedSkillStep>
+    ): Boolean {
+        val program = programs[skillId] ?: return false
+        if (program.sourceSkillId == null || targetSteps.size != program.steps.size ||
+            targetSteps.isEmpty()
+        ) return false
+        if (targetSteps.indices.any { index ->
+                val observed = targetSteps[index]
+                observed.action != program.steps[index].action ||
+                    observed.expectedStateSignature == null ||
+                    observed.nextStateSignature == null ||
+                    !observed.continuousAction.all { it.isFinite() }
+            }
+        ) return false
+        programs[skillId] = program.copy(
+            steps = targetSteps.map { step ->
+                step.copy(continuousAction = step.continuousAction.toList())
+            },
+            targetCalibrationSamples = program.targetCalibrationSamples + 1L,
+            updatedAtMs = System.currentTimeMillis()
+        )
+        return true
     }
 
     @Synchronized fun size(): Int = programs.size
@@ -181,6 +215,7 @@ class LearnedSkillLibrary {
         val candidate = programs.values.asSequence().filter {
             it.gameId == gameId && it.triggerSignature == stateSignature &&
                 it.steps.isNotEmpty() && it.skillId !in completed &&
+                (it.sourceSkillId == null || it.targetCalibrationSamples > 0L) &&
                 skillScore(it).isFinite() &&
                 skillScore(it) > 0.0
         }.maxByOrNull(::skillScore) ?: return null

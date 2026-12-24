@@ -244,6 +244,15 @@ class LearnedSkillLibraryTest {
                 it.expectedStateSignature == null &&
                 it.nextStateSignature == null
         })
+        assertNull(library.nextStep("target_game", 90L))
+        assertEquals(0L, adapted.targetCalibrationSamples)
+        assertTrue(library.calibrateTransferredSkill(
+            adapted.skillId,
+            listOf(
+                LearnedSkillStep(ActionType.MOVE_EAST, listOf(0.2f), 90L, 91L),
+                LearnedSkillStep(ActionType.JUMP, listOf(0.4f), 91L, 92L)
+            )
+        ))
         assertEquals(ActionType.MOVE_EAST, library.nextStep("target_game", 90L)?.action)
     }
 
@@ -558,5 +567,37 @@ class LearnedSkillLibraryTest {
         // The repeated route's mean is 4.0; the alternative's mean is 3.0.
         assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_mean_score", 50L)?.action)
     }
+
+
+    @Test
+    fun `transferred skills reject incomplete target calibration`() {
+        val library = LearnedSkillLibrary()
+        val source = LearnedSkillProgram(
+            skillId = "calibration_source", gameId = "origin", triggerSignature = 1L,
+            steps = listOf(
+                LearnedSkillStep(ActionType.MOVE_EAST),
+                LearnedSkillStep(ActionType.JUMP)
+            ), accumulatedOutcome = 5.0
+        )
+        library.restore(listOf(source))
+        val target = library.transferSkillToGame(
+            source.skillId, "target", 70L,
+            setOf(ActionType.MOVE_EAST, ActionType.JUMP)
+        )!!
+
+        assertFalse(library.calibrateTransferredSkill(
+            target.skillId,
+            listOf(LearnedSkillStep(ActionType.MOVE_EAST, expectedStateSignature = 70L))
+        ))
+        assertFalse(library.calibrateTransferredSkill(
+            target.skillId,
+            listOf(
+                LearnedSkillStep(ActionType.MOVE_EAST, expectedStateSignature = 70L, nextStateSignature = 71L),
+                LearnedSkillStep(ActionType.JUMP, expectedStateSignature = 99L, nextStateSignature = 72L)
+            )
+        ))
+        assertNull(library.nextStep("target", 70L))
+    }
+
 
 }
