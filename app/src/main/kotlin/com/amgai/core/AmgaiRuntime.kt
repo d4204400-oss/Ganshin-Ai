@@ -494,7 +494,6 @@ object AmgaiRuntime {
                 pendingSessionInt += step.intrinsicReward
                 pendingSessionSteps++
 
-                // Try cross-game transfer only after a fresh, measured target-game frame.
                 // Feed measured real-play outcomes into open-ended behavioral evolution.
                 // The evolution system updates bounded per-game action priors; it does not
                 // mutate network weights here or race the controller's locked training step.

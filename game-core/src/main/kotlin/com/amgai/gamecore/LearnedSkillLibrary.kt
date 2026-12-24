@@ -156,7 +156,7 @@ class LearnedSkillLibrary {
     ): List<LearnedSkillProgram> {
         if (targetObservedSteps.isEmpty() || targetObservedSteps.any {
                 it.expectedStateSignature == null || it.nextStateSignature == null ||
-                    !it.continuousAction.all(Float::isFinite)
+                    !it.continuousAction.all { value -> value.isFinite() }
             }
         ) return emptyList()
 
