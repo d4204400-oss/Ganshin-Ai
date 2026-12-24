@@ -116,6 +116,22 @@ data class AmgaiConfig(
     val continuousActionDim: Int = 4,
     val version: String = "amgai-v1.0"
 ) {
+    init {
+        require(gridH >= 3 && gridW >= 3) {
+            "Visual grid dimensions must be at least 3x3 for convolution and pooling."
+        }
+        require(gridChannels > 0 && convOutChannels > 0) {
+            "Visual channel counts must be positive."
+        }
+        require(telemetryDim > 0 && latentDim > 0 && hiddenDim > 0) {
+            "Telemetry, latent, and hidden dimensions must be positive."
+        }
+        require(actionCount > 0 && continuousActionDim >= 0) {
+            "Action dimensions are invalid."
+        }
+        require(version.isNotBlank()) { "Model version must not be blank." }
+    }
+
     val convOutH: Int get() = (gridH + 2 - 3) / 2 + 1
     val convOutW: Int get() = (gridW + 2 - 3) / 2 + 1
     val poolOutH: Int get() = convOutH / 2
