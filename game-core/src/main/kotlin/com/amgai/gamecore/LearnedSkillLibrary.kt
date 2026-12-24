@@ -619,7 +619,12 @@ class LearnedSkillLibrary {
         // Preserve useful continuations as independently replayable skills. This lets
         // later visits start from an intermediate state without replaying the old prefix.
         extractReusableSuffixes(gameId, learned)
-        deriveMeasuredStepAlternatives(gameId, learned)
+        // A newly measured route can provide the missing state-matched alternative
+        // for an older weak route. Revisit direct routes, but never recursively derive
+        // from hypotheses generated in this same pass.
+        programs.values.toList()
+            .filter { it.gameId == gameId && !it.derivedFromComposition }
+            .forEach { route -> deriveMeasuredStepAlternatives(gameId, route) }
     }
 
     /**
