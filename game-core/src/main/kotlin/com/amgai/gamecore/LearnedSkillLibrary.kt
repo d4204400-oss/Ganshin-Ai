@@ -534,31 +534,38 @@ class LearnedSkillLibrary {
     private fun selectionScore(program: LearnedSkillProgram): Double {
         val routeScore = skillScore(program)
         var weightedMean = 0.0
-        var sampleCount = 0L
+        var effectiveSamples = 0.0
         for (step in program.steps) {
-            val samples = step.measuredOutcomeSamples.coerceAtLeast(0L)
-            if (samples == 0L || !step.measuredOutcomeSum.isFinite()) continue
-            val delayedSamples = step.delayedOutcomeSamples.coerceAtLeast(0L)
-            val delayedMean = if (delayedSamples > 0L && step.delayedOutcomeSum.isFinite()) {
-                step.delayedOutcomeSum / delayedSamples.toDouble()
+            val immediateSamples = step.measuredOutcomeSamples.coerceAtLeast(0L).toDouble()
+            val delayedSamples = step.delayedOutcomeSamples.coerceAtLeast(0L).toDouble()
+            val immediateMean = if (immediateSamples > 0.0 && step.measuredOutcomeSum.isFinite()) {
+                step.measuredOutcomeSum / immediateSamples
             } else 0.0
-            val average = step.measuredOutcomeSum / samples.toDouble() +
-                delayedMean * 0.5
+            val delayedMean = if (delayedSamples > 0.0 && step.delayedOutcomeSum.isFinite()) {
+                step.delayedOutcomeSum / delayedSamples
+            } else 0.0
+            // Delayed credit has half the weight of a directly measured result, but
+            // remains useful even when a step has not yet received an immediate sample.
+            val delayedWeight = delayedSamples * 0.5
+            val stepWeight = immediateSamples + delayedWeight
+            if (stepWeight <= 0.0 || !stepWeight.isFinite()) continue
+            val average = immediateMean * (immediateSamples / stepWeight) +
+                delayedMean * (delayedWeight / stepWeight)
             if (!average.isFinite()) continue
-            val nextCount = (sampleCount + samples).coerceAtMost(Long.MAX_VALUE)
-            val oldWeight = sampleCount.toDouble() / nextCount.toDouble()
-            val newWeight = samples.toDouble() / nextCount.toDouble()
+            val nextCount = effectiveSamples + stepWeight
+            if (!nextCount.isFinite() || nextCount <= 0.0) continue
+            val oldWeight = effectiveSamples / nextCount
+            val newWeight = stepWeight / nextCount
             // A normalized online mean avoids multiplying a large finite reward
             // by its sample count, which could overflow and discard valid evidence.
             weightedMean = weightedMean * oldWeight + average * newWeight
-            sampleCount = nextCount
+            effectiveSamples = nextCount
         }
-        if (sampleCount <= 0L || !weightedMean.isFinite()) return routeScore
-        // A step backed by ten observations contributes ten times as much as a
-        // one-off measurement; sparse steps cannot dominate a well-observed route.
-        val stepScore = weightedMean
-        val confidence = sampleCount.toDouble() / (sampleCount.toDouble() + 2.0)
-        return routeScore * (1.0 - confidence) + stepScore * confidence
+        if (effectiveSamples <= 0.0 || !weightedMean.isFinite()) return routeScore
+        // Delayed observations contribute fractional confidence, while direct
+        // measurements retain full weight in the route's step-level estimate.
+        val confidence = effectiveSamples / (effectiveSamples + 2.0)
+        return routeScore * (1.0 - confidence) + weightedMean * confidence
     }
 
     @Synchronized
