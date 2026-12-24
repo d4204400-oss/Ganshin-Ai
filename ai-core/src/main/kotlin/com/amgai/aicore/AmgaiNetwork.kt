@@ -425,16 +425,19 @@ class AmgaiNetwork(
             if (tr.done) gradHCarry.fill(0f)
 
             val behaviorProbabilitySum = tr.behaviorProbs.sum()
-            val probs = if (tr.behaviorProbs.size == config.actionCount &&
+            val storedTemperature = tr.policyTemperature.takeIf { it.isFinite() && it >= 0.15f }
+            val hasValidBehaviorPolicy = tr.behaviorProbs.size == config.actionCount &&
                 tr.behaviorProbs.all { it.isFinite() && it >= 0f } &&
-                behaviorProbabilitySum.isFinite() && behaviorProbabilitySum > 0f
-            ) {
-                val total = behaviorProbabilitySum
-                FloatArray(config.actionCount) { i -> tr.behaviorProbs[i] / total }
+                behaviorProbabilitySum.isFinite() && behaviorProbabilitySum > 0f &&
+                storedTemperature != null
+            val probs = if (hasValidBehaviorPolicy) {
+                FloatArray(config.actionCount) { i -> tr.behaviorProbs[i] / behaviorProbabilitySum }
             } else {
                 cache.probs
             }
-            val policyTemperature = tr.policyTemperature.takeIf { it.isFinite() && it >= 0.15f } ?: 1.0f
+            // A legacy or malformed transition falls back to the current temperature-1
+            // forward distribution; do not scale its gradient with stale temperature metadata.
+            val policyTemperature = if (hasValidBehaviorPolicy) storedTemperature!! else 1.0f
             val a = tr.actionIndex.coerceIn(0, config.actionCount - 1)
             val pA = probs[a].coerceAtLeast(1e-8f)
             val logPA = ln(pA.toDouble()).toFloat()
