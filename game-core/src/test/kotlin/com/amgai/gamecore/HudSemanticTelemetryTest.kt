@@ -47,6 +47,38 @@ class HudSemanticTelemetryTest {
         assertEquals(0.45f, hudSemanticSignal(listOf(weak, medium, strong)), 1e-6f)
     }
 
+    private fun sceneEvent(
+        transition: String,
+        confidence: Float = 0.9f,
+        label: String = "enemy_or_hazard"
+    ) = SceneTemporalEvent(
+        trackId = 1L,
+        label = label,
+        transition = transition,
+        box = line("123").box,
+        confidence = confidence
+    )
+
+    @Test
+    fun `tracked scene transitions produce bounded temporal signals`() {
+        assertEquals(0.35f * 0.9f, sceneTemporalSignal(listOf(sceneEvent("appeared"))), 1e-6f)
+        assertEquals(0.55f * 0.9f, sceneTemporalSignal(listOf(sceneEvent("moved"))), 1e-6f)
+        assertEquals(0.75f * 0.9f, sceneTemporalSignal(listOf(sceneEvent("disappeared"))), 1e-6f)
+    }
+
+    @Test
+    fun `weak and unsupported scene events are ignored`() {
+        assertEquals(0f, sceneTemporalSignal(listOf(sceneEvent("appeared", 0.3f))), 1e-6f)
+        assertEquals(0f, sceneTemporalSignal(listOf(sceneEvent("unknown_transition"))), 1e-6f)
+    }
+
+    @Test
+    fun `duplicate scene transitions do not inflate temporal signal`() {
+        val first = sceneEvent("appeared", label = "enemy_or_hazard")
+        val duplicate = sceneEvent("appeared", label = "enemy_or_hazard")
+        assertEquals(0.35f * 0.9f, sceneTemporalSignal(listOf(first, duplicate)), 1e-6f)
+    }
+
     @Test
     fun `multiple distinct HUD categories are combined deterministically`() {
         val signal = hudSemanticSignal(listOf(line("Interact"), line("Boss"), line("75%")))
