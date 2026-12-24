@@ -513,6 +513,9 @@ object AmgaiRuntime {
                     )
                 }
                 if (!step.stateChanged && step.dispatched) pendingSessionStuck++
+                // Keep the learned-skill recovery snapshot at least as current as the
+                // active-session journal for every successfully measured real action.
+                persistLearnedSkillPrograms()
                 persistPendingSession(activeGid)
 
                 if (step.adaptedBinding != null) {
