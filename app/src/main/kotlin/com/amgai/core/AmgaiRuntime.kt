@@ -833,6 +833,10 @@ object AmgaiRuntime {
                     updateStatus {
                         it.copy(
                             lastActionAr = if (step.dispatched) step.action.labelAr else "انتظار",
+                            lastPolicyActionAr = step.policyAction?.labelAr ?: it.lastPolicyActionAr,
+                            policyDecisionActive = step.policyAction != null,
+                            lastPolicyActionExecuted = false,
+                            lastWeightUpdate = false,
                             lastFrameAgeMs = step.frameAgeMs,
                             realLoopHint = step.skippedReason ?: ""
                         )
@@ -848,6 +852,10 @@ object AmgaiRuntime {
                     updateStatus {
                         it.copy(
                             lastActionAr = if (step.dispatched) step.action.labelAr else "انتظار",
+                            lastPolicyActionAr = step.policyAction?.labelAr ?: it.lastPolicyActionAr,
+                            policyDecisionActive = step.policyAction != null,
+                            lastPolicyActionExecuted = false,
+                            lastWeightUpdate = false,
                             lastFrameAgeMs = step.frameAgeMs,
                             realLoopHint = "بانتظار إجراء منفذ ونتيجة مرئية مقاسة."
                         )
