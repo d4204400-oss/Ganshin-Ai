@@ -811,6 +811,23 @@ class LearnedSkillLibraryTest {
         assertEquals(0L, measured.evidenceCount)
         assertEquals(0.4, measured.accumulatedOutcome, 1e-6)
         assertEquals(prior, measured.inheritedPriorOutcome, 1e-6)
+
+        // Derived provenance and its local evidence must survive the same snapshot
+        // boundary used by the app's durable skill-program store.
+        val restored = LearnedSkillLibrary().apply { restore(library.snapshot()) }
+        val restoredComposite = restored.snapshot().first { it.skillId == composite.skillId }
+        assertTrue(restoredComposite.derivedFromComposition)
+        assertEquals(1L, restoredComposite.localOutcomeSamples)
+        assertEquals(0L, restoredComposite.evidenceCount)
+        assertEquals(0.4, restoredComposite.accumulatedOutcome, 1e-6)
+        val transferred = restored.transferSkillToGame(
+            restoredComposite.skillId,
+            "game_composition_target",
+            99L,
+            setOf(ActionType.MOVE_EAST, ActionType.JUMP)
+        )
+        assertNotNull(transferred)
+        assertEquals(composite.skillId, transferred!!.sourceSkillId)
     }
 
 
