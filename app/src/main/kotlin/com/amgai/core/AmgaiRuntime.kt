@@ -300,11 +300,43 @@ object AmgaiRuntime {
 
         realGameJob = runtimeScope.launch {
             var lastSaveMs = System.currentTimeMillis()
-            val sessionStartProfile = memoryStore.loadOrCreateProfile(currentControlGameId)
-            var episodeIdx = sessionStartProfile.episodesPlayed + 1
+            var pendingGameId = currentControlGameId
+            var episodeIdx = memoryStore.loadOrCreateProfile(pendingGameId).episodesPlayed + 1
 
             while (isActive) {
                 val activeGid = currentControlGameId
+                if (activeGid != pendingGameId) {
+                    // Close the previous game's measured session before attributing any
+                    // new observations to the newly selected game profile.
+                    if (pendingSessionSteps > 0) {
+                        memoryStore.recordEpisode(
+                            EpisodeRecord(
+                                timestampMs = System.currentTimeMillis(),
+                                gameId = pendingGameId,
+                                episodeIndex = episodeIdx++,
+                                totalReward = pendingSessionExt + pendingSessionInt,
+                                extrinsicReward = pendingSessionExt,
+                                intrinsicReward = pendingSessionInt,
+                                explorationCoverage = 0.0,
+                                enemiesDefeated = 0,
+                                itemsCollected = 0,
+                                puzzlesSolved = 0,
+                                stuckEvents = pendingSessionStuck,
+                                steps = pendingSessionSteps,
+                                loss = 0.0,
+                                weightDelta = 0.0,
+                                learningType = LearningEventType.EXPERIENCE_STORAGE
+                            )
+                        )
+                    }
+                    pendingSessionExt = 0.0
+                    pendingSessionInt = 0.0
+                    pendingSessionSteps = 0
+                    pendingSessionStuck = 0
+                    pendingGameId = activeGid
+                    episodeIdx = memoryStore.loadOrCreateProfile(activeGid).episodesPlayed + 1
+                    lastSaveMs = System.currentTimeMillis()
+                }
                 val profile = memoryStore.loadOrCreateProfile(activeGid)
                 val tsAtStart = frameSource.latestFrameTimestampMs()
                 val step = synchronized(networkLock) {
