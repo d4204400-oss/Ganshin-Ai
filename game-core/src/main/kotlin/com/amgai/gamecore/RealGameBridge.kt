@@ -183,6 +183,27 @@ internal fun contextualGameplayBias(
 }
 
 /**
+ * Adds learned-skill and recovery hints as finite logit preferences. No action is
+ * masked or forced: the actor samples from the complete action distribution.
+ */
+internal fun policyActionBiasWithSuggestions(
+    base: FloatArray,
+    learnedSkillAction: ActionType?,
+    recoveryAction: ActionType?
+): FloatArray {
+    val result = FloatArray(ActionType.COUNT) { index ->
+        base.getOrNull(index)?.takeIf { it.isFinite() } ?: 0f
+    }
+    learnedSkillAction?.takeIf { it != ActionType.IDLE }?.let {
+        result[it.index] += 0.45f
+    }
+    recoveryAction?.takeIf { it != ActionType.IDLE }?.let {
+        result[it.index] += 0.55f
+    }
+    return result
+}
+
+/**
  * Abstract frame source decoupled from Android MediaProjection so the real-game loop
  * can be thoroughly unit-tested on the JVM as well as driven by ScreenCaptureService on Android.
  */
@@ -482,10 +503,42 @@ class RealGameController(
         val obsBefore = preliminary.observation.copy(telemetry = telemetry)
 
         val curHidden = hiddenState ?: network.newHiddenState().also { hiddenState = it }
+        val beforeSignature = computeVisualSignature(obsBefore.visualGrid)
+        var learnedStep = learnedSkillLibrary.nextStep(
+            gameId,
+            beforeSignature,
+            legacyStateSignature = computeLegacyVisualSignature(obsBefore.visualGrid)
+        )
+        // A stale replay is released on a sustained stall. Otherwise its next action
+        // becomes a soft policy preference; the neural policy still makes the decision.
+        if (learnedStep != null && consecutiveStuckCount >= 4) {
+            learnedSkillLibrary.abandonReplay(gameId)
+            learnedStep = null
+        }
+
+        // Recovery and climbing are also suggestions to the actor, never hard action
+        // substitutions. The game performs its native climb when forward movement meets
+        // a wall; this layer only prefers that movement when visual evidence supports it.
+        val blockedFront = preliminary.frontObstacleDensity > 0.34f
+        val recoverySuggestion = if (!enableClimbAssist) {
+            null
+        } else if (blockedFront && consecutiveStuckCount >= 2) {
+            ActionType.MOVE_NORTH
+        } else if (consecutiveStuckCount >= 4) {
+            if (consecutiveStuckCount % 4 == 3) ActionType.CAM_RIGHT
+            else learnedSkillLibrary.chooseRecoveryDirection(gameId, beforeSignature, consecutiveStuckCount)
+        } else {
+            null
+        }
         val contextualBias = contextualGameplayBias(preliminary, gameplayGuidance)
-        val combinedActionBias = FloatArray(ActionType.COUNT) { index ->
+        val baseActionBias = FloatArray(ActionType.COUNT) { index ->
             (actionBias?.getOrNull(index) ?: 0f) + contextualBias[index]
         }
+        val combinedActionBias = policyActionBiasWithSuggestions(
+            base = baseActionBias,
+            learnedSkillAction = learnedStep?.action,
+            recoveryAction = recoverySuggestion
+        )
         val policy = network.act(
             obs = obsBefore,
             hiddenIn = curHidden,
@@ -495,59 +548,19 @@ class RealGameController(
             actionBias = combinedActionBias
         )
 
-        // Obstacle/wall climb-assist & stuck recovery during continuous open-world movement
-        val beforeSignature = computeVisualSignature(obsBefore.visualGrid)
-        var learnedStep = learnedSkillLibrary.nextStep(
-            gameId,
-            beforeSignature,
-            legacyStateSignature = computeLegacyVisualSignature(obsBefore.visualGrid)
-        )
-        // A replayed route is a suggestion from prior experience, not a reason to
-        // remain trapped in a transition that has stopped producing visual progress.
-        // Release its cursor when the live controller has detected a sustained stall,
-        // then let the ordinary policy and movement recovery choose a fresh response.
-        if (learnedStep != null && consecutiveStuckCount >= 4) {
-            learnedSkillLibrary.abandonReplay(gameId)
+        var effectiveAction = policy.action
+        // A learned route is reusable evidence, not an instruction. Credit its replay
+        // only when the policy independently selects the suggested action.
+        if (learnedStep != null && learnedStep.action != effectiveAction) {
+            learnedSkillLibrary.cancelPendingStep(gameId)
             learnedStep = null
         }
-        var effectiveAction = learnedStep?.action ?: policy.action
-        val effectiveContinuousAction = learnedStep?.continuousAction?.toFloatArray() ?: policy.continuousAction
-        var climbAssistTriggered = false
-        if (learnedStep == null && enableClimbAssist) {
-            val isForwardMove = effectiveAction == ActionType.MOVE_NORTH || effectiveAction == ActionType.EXPLORE_BURST
-            val blockedFront = preliminary.frontObstacleDensity > 0.34f
-            if (blockedFront && consecutiveStuckCount >= 2) {
-                // A repeated stall directly in front of a dense obstacle is stronger
-                // evidence than the sampled action: resume forward pressure so the game
-                // can enter its native climbing state, rather than cycling combat/jump.
-                effectiveAction = ActionType.MOVE_NORTH
-                climbAssistTriggered = true
-                totalClimbAssists++
-            } else if (isForwardMove && (blockedFront || consecutiveStuckCount >= 2)) {
-                // Climbing is forward joystick movement into the wall; the game enters its
-                // native climbing state automatically. No separate climb-button action.
-                climbAssistTriggered = true
-                totalClimbAssists++
-            } else if (consecutiveStuckCount >= 4 && effectiveAction != ActionType.IDLE) {
-                // When the visual front is blocked, deliberately keep forward pressure
-                // so Genshin can enter its native wall-climbing state. In open space,
-                // alternate camera search with lateral escape instead of jump-spamming.
-                effectiveAction = if (preliminary.frontObstacleDensity > 0.34f) {
-                    ActionType.MOVE_NORTH
-                } else {
-                    // Prioritize an actual movement probe on most recovery ticks.
-                    // Camera-only turns can change pixels without escaping the obstacle,
-                    // which previously delayed useful movement during repeated stalls.
-                    if (consecutiveStuckCount % 4 == 3) {
-                        ActionType.CAM_RIGHT
-                    } else {
-                        learnedSkillLibrary.chooseRecoveryDirection(gameId, beforeSignature, consecutiveStuckCount)
-                    }
-                }
-                climbAssistTriggered = effectiveAction == ActionType.MOVE_NORTH
-                if (climbAssistTriggered) totalClimbAssists++
-            }
-        }
+        // Continuous control remains the actor's output as well; a replay cannot replace
+        // the network's camera/movement parameters.
+        val effectiveContinuousAction = policy.continuousAction
+        val climbAssistTriggered = recoverySuggestion == effectiveAction &&
+            effectiveAction == ActionType.MOVE_NORTH
+        if (climbAssistTriggered) totalClimbAssists++
 
         val baseBinding = controlTracker.getBinding(effectiveAction) ?: defaultBindingForAction(effectiveAction)
         val modulatedBinding = modulateBinding(baseBinding, effectiveContinuousAction, climbAssistTriggered)
@@ -684,11 +697,10 @@ class RealGameController(
             if (dispatched && !stateChanged) extReward -= 0.03f
         }
 
-        // Curiosity belongs only to the sampled policy action when that exact action
-        // was actually dispatched. Never credit a learned-skill or climb override.
+        // The policy remains the action source even when a learned skill or recovery
+        // hint influenced its logits, so measured curiosity belongs to this policy action.
         val intrinsic = if (
-            outcomeFrameFresh && dispatched && learnedStep == null &&
-            !climbAssistTriggered && effectiveAction == policy.action
+            outcomeFrameFresh && dispatched && effectiveAction == policy.action
         ) {
             network.computeIntrinsicReward(
                 latent = policy.latent,
@@ -718,8 +730,9 @@ class RealGameController(
                     nextStateSignature = computeVisualSignature(obsAfter.visualGrid)
                 )
             }
-            // Do not pair an overridden action with the sampled policy's log probability.
-            if (trainWhilePlaying && learnedStep == null && !climbAssistTriggered && effectiveAction == policy.action) {
+            // Suggestions only alter logits; the dispatched action is still the sampled
+            // policy action, so its own log probability remains valid for actor-critic training.
+            if (trainWhilePlaying && effectiveAction == policy.action) {
                 trajectoryBuffer.add(
                     Transition(
                         obs = obsBefore,
@@ -765,7 +778,7 @@ class RealGameController(
             gameId = gameId,
             action = effectiveAction,
             policyAction = policy.action,
-            policyActionExecuted = learnedStep == null && effectiveAction == policy.action && !climbAssistTriggered,
+            policyActionExecuted = effectiveAction == policy.action,
             binding = modulatedBinding,
             dispatched = dispatched,
             visualDelta = visualDelta,
