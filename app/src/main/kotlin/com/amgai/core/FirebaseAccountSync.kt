@@ -263,7 +263,7 @@ class FirebaseAccountSync(private val context: Context) {
                         check(segments.none { it.isBlank() || it == "." || it == ".." }) {
                             "مسار غير صالح داخل النسخة الاحتياطية."
                         }
-                        check(segments.firstOrNull() in allowedRoots) {
+                        check(segments.firstOrNull()?.let { it in allowedRoots } == true) {
                             "تحتوي النسخة على مسار خارج مجلدات AMGAI المسموح بها."
                         }
                         check(seenEntries.add(entryName)) { "تحتوي النسخة على مسارات مكررة." }
