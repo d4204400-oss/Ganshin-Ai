@@ -1104,6 +1104,7 @@ class ProgressionExplorationTest {
 
         val restored = ProgressionExplorationCoordinator()
         restored.restore(emptyList(), markers)
+        assertEquals(0f, restored.guidance().actionBias[ActionType.MOVE_EAST.index], 0.0001f)
         restored.observe(emptyList(), 0L, null, 200L)
         assertTrue(restored.guidance().actionBias[ActionType.MOVE_EAST.index] > 0f)
         assertTrue(restored.guidance().actionBias[ActionType.MOVE_WEST.index] == 0f)
