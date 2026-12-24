@@ -92,7 +92,8 @@ internal fun contextualGameplayBias(
         }
     }
 
-    if (!confirmedHostile) {
+    val objectiveRequiresCombat = gameplayGuidance.activeObjective == QuestObjectiveKind.DEFEAT
+    if (!confirmedHostile && !objectiveRequiresCombat) {
         bias[ActionType.ATTACK_NORMAL.index] -= 1.10f
         bias[ActionType.ATTACK_SKILL.index] -= 0.85f
         bias[ActionType.ELEMENTAL_SKILL.index] -= 0.55f
