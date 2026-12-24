@@ -192,14 +192,14 @@ class ProgressionExplorationCoordinator(
             }
             lastWorldSignature = stateSignature
         }
-        scene?.trackedEntities.orEmpty()
-            .asSequence()
+        val trackedEntities = scene?.trackedEntities.orEmpty()
+        trackedEntities.asSequence()
             .filter { it.missedFrames == 0 && it.ageFrames >= 2 && it.box.confidence >= 0.54f }
             .map { it.box.label }
             .filter { it in KNOWN_LANDMARK_LABELS }
             .distinct()
             .forEach { label ->
-                val entity = scene.trackedEntities.firstOrNull {
+                val entity = trackedEntities.firstOrNull {
                     it.missedFrames == 0 && it.ageFrames >= 2 &&
                         it.box.confidence >= 0.54f && it.box.label == label
                 } ?: return@forEach
