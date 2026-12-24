@@ -407,6 +407,30 @@ class RealGameBridgeTest {
     }
 
     @Test
+    fun `weak color-like hostile proposals receive less attack bias than corroborated tracks`() {
+        val weakProposal = EntityTrack(
+            id = 79L,
+            box = NormalizedBox(0.40f, 0.40f, 0.22f, 0.22f, "enemy_or_hazard", 0.58f),
+            ageFrames = 2,
+            missedFrames = 0,
+            motionEvidence = 0
+        )
+        val corroborated = weakProposal.copy(
+            ageFrames = 6,
+            motionEvidence = 3,
+            box = weakProposal.box.copy(confidence = 0.82f)
+        )
+
+        assertTrue(combatEvidenceStrength(weakProposal) < combatEvidenceStrength(corroborated))
+        val weakBias = combatEngagementBias(listOf(weakProposal))
+        val corroboratedBias = combatEngagementBias(listOf(corroborated))
+        assertTrue(weakBias[ActionType.ATTACK_NORMAL.index] < corroboratedBias[ActionType.ATTACK_NORMAL.index])
+        assertTrue(weakBias[ActionType.ATTACK_SKILL.index] < corroboratedBias[ActionType.ATTACK_SKILL.index])
+        // A weak proposal still influences the policy softly; it does not mask actions.
+        assertTrue(weakBias[ActionType.MOVE_NORTH.index] > 0f)
+    }
+
+    @Test
     fun `combat alignment combines camera and lateral movement for off-center target`() {
         val target = EntityTrack(
             id = 78L,
