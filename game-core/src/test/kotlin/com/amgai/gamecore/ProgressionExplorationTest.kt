@@ -508,4 +508,73 @@ class ProgressionExplorationTest {
         assertEquals(0f, guidance.actionBias[ActionType.ATTACK_SKILL.index], 1e-6f)
     }
 
+    @Test
+    fun collectionObjectivePrefersSpecificResourceEvidenceOverGenericSalientRegion() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val line = RecognizedText(
+            "Collect the local specialties",
+            NormalizedBox(0.04f, 0.12f, 0.72f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        coordinator.observe(listOf(line), 1_000L, null, null)
+        coordinator.observe(listOf(line), 2_200L, null, null)
+
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val scene = SceneAnalyzer().analyze(frame).copy(
+            trackedEntities = listOf(
+                EntityTrack(
+                    id = 111L,
+                    box = NormalizedBox(0.47f, 0.46f, 0.08f, 0.08f, "salient_object", 0.61f),
+                    ageFrames = 5,
+                    missedFrames = 0
+                ),
+                EntityTrack(
+                    id = 112L,
+                    box = NormalizedBox(0.12f, 0.40f, 0.08f, 0.08f, "resource_candidate", 0.56f),
+                    ageFrames = 3,
+                    missedFrames = 0
+                )
+            )
+        )
+
+        coordinator.observe(emptyList(), 0L, scene, null)
+        val guidance = coordinator.guidance()
+        assertTrue(guidance.actionBias[ActionType.MOVE_EAST.index] > 0f)
+        assertTrue(guidance.actionBias[ActionType.CAM_RIGHT.index] > 0f)
+    }
+
+    @Test
+    fun collectionObjectiveUsesCenteredResourceWhenSpecificCandidatesAreAvailable() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val line = RecognizedText(
+            "Gather the materials",
+            NormalizedBox(0.04f, 0.12f, 0.72f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        coordinator.observe(listOf(line), 1_000L, null, null)
+        coordinator.observe(listOf(line), 2_200L, null, null)
+
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val scene = SceneAnalyzer().analyze(frame).copy(
+            trackedEntities = listOf(
+                EntityTrack(
+                    id = 113L,
+                    box = NormalizedBox(0.14f, 0.40f, 0.08f, 0.08f, "resource_candidate", 0.58f),
+                    ageFrames = 3,
+                    missedFrames = 0
+                ),
+                EntityTrack(
+                    id = 114L,
+                    box = NormalizedBox(0.45f, 0.45f, 0.10f, 0.10f, "collectible_candidate", 0.60f),
+                    ageFrames = 4,
+                    missedFrames = 0
+                )
+            )
+        )
+
+        coordinator.observe(emptyList(), 0L, scene, null)
+        assertTrue(coordinator.guidance().actionBias[ActionType.MOVE_NORTH.index] > 0f)
+        assertEquals(0f, coordinator.guidance().actionBias[ActionType.INTERACT.index], 1e-6f)
+    }
+
 }
