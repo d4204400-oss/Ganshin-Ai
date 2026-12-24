@@ -446,7 +446,7 @@ class ExperienceMemoryStore(val rootDir: File) {
     @Synchronized
     fun saveDiscoveredStates(gameId: String, signatures: Collection<Long>) {
         val file = File(gameDir(gameId), "discovered_states.txt")
-        atomicWriteText(file, signatures.toList().takeLast(1024).joinToString("\n"))
+        atomicWriteText(file, signatures.toList().distinct().joinToString("\n"))
     }
 
     @Synchronized
