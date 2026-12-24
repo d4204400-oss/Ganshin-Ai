@@ -158,4 +158,60 @@ class ExperienceMemoryStoreTest {
         }
     }
 
+
+    @Test
+    fun `active session journal survives store recreation and clears atomically`() {
+        val root = Files.createTempDirectory("amgai-active-session").toFile()
+        try {
+            val original = ActiveGameSessionSnapshot(
+                gameId = "genshin_impact",
+                pendingExtrinsicReward = 1.25,
+                pendingIntrinsicReward = 0.75,
+                pendingSteps = 19,
+                pendingStuckEvents = 3,
+                savedAtMs = 1_735_000_000_000L,
+                sessionId = "session_recovery_19"
+            )
+            ExperienceMemoryStore(root).saveActiveSession(original)
+
+            val restoredStore = ExperienceMemoryStore(root)
+            val restored = restoredStore.loadActiveSession()
+            assertEquals(original.gameId, restored?.gameId)
+            assertEquals(original.pendingExtrinsicReward, restored?.pendingExtrinsicReward ?: 0.0, 1e-9)
+            assertEquals(original.pendingIntrinsicReward, restored?.pendingIntrinsicReward ?: 0.0, 1e-9)
+            assertEquals(original.pendingSteps, restored?.pendingSteps)
+            assertEquals(original.pendingStuckEvents, restored?.pendingStuckEvents)
+            assertEquals(original.savedAtMs, restored?.savedAtMs)
+            assertEquals(original.sessionId, restored?.sessionId)
+
+            restoredStore.saveActiveSession(null)
+            assertEquals(null, ExperienceMemoryStore(root).loadActiveSession())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `corrupt active session journal is ignored without fabricating progress`() {
+        val root = Files.createTempDirectory("amgai-corrupt-active-session").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            store.saveActiveSession(
+                ActiveGameSessionSnapshot(
+                    gameId = "genshin_impact",
+                    pendingExtrinsicReward = 2.0,
+                    pendingIntrinsicReward = 1.0,
+                    pendingSteps = 4,
+                    pendingStuckEvents = 0,
+                    sessionId = "valid_session"
+                )
+            )
+            val journal = root.resolve("shared/active_session.tsv")
+            journal.writeText("genshin_impact\tnot-a-number\t1.0\t4\t0\t1735000000000\tbroken\n")
+
+            assertEquals(null, ExperienceMemoryStore(root).loadActiveSession())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
