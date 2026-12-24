@@ -85,6 +85,7 @@ class RealGameController(
 
     private val trajectoryBuffer = mutableListOf<Transition>()
     private val visitedSignatures = LinkedHashSet<Long>()
+    private val maxVisitedSignatures = 1024
     private val fallbackControls = GenshinImpactPlugin().defaultControls
 
     var totalTicks: Long = 0L
@@ -121,7 +122,7 @@ class RealGameController(
 
     fun restoreDiscoveredSignatures(signatures: Collection<Long>) {
         visitedSignatures.clear()
-        signatures.forEach { visitedSignatures.add(it) }
+        signatures.toList().takeLast(maxVisitedSignatures).forEach { visitedSignatures.add(it) }
     }
 
     /**
@@ -321,7 +322,7 @@ class RealGameController(
             dispatcher.dispatch(effectiveAction, modulatedBinding, effectiveContinuousAction)
         }
         if (dispatched) totalDispatchedGestures++
-        if (learnedStep != null && !dispatched) learnedSkillLibrary.cancelPendingStep(gameId)
+        if (learnedStep != null && !dispatched) learnedSkillLibrary.cancelPendingStep()
 
         waitAfterAction()
 
@@ -398,6 +399,13 @@ class RealGameController(
         // Track stable RGB structural state novelty (only reward genuinely new screens after real motion)
         val sig = computeVisualSignature(obsAfter.visualGrid)
         val isNovel = outcomeFrameFresh && visualDelta > 0.020f && visitedSignatures.add(sig)
+        if (visitedSignatures.size > maxVisitedSignatures) {
+            val it = visitedSignatures.iterator()
+            if (it.hasNext()) {
+                it.next()
+                it.remove()
+            }
+        }
         val noveltyScore = if (isNovel) 1.0f else 0.0f
 
         val hpNow = afterPreliminary.estimatedHealthBarRatio
@@ -419,7 +427,7 @@ class RealGameController(
         val intrinsic = if (outcomeFrameFresh) {
             network.computeIntrinsicReward(
                 latent = policy.latent,
-                actionIndex = policy.actionIndex,
+                actionIndex = effectiveAction.index,
                 nextObs = obsAfter,
                 curiosityScale = curiosityScale
             )
@@ -437,7 +445,7 @@ class RealGameController(
             trajectoryBuffer.add(
                 Transition(
                     obs = obsBefore,
-                    actionIndex = policy.actionIndex,
+                    actionIndex = effectiveAction.index,
                     logProb = policy.logProb,
                     continuousAction = policy.continuousAction,
                     value = policy.value,

@@ -111,4 +111,22 @@ class LearnedSkillLibraryTest {
         assertEquals(1, library.size())
         assertEquals(0.5, library.snapshot().single().accumulatedOutcome, 1e-6)
     }
+    @Test
+    fun `learned sequence yields control when the next visual state diverges`() {
+        val library = LearnedSkillLibrary()
+        library.restore(
+            listOf(
+                LearnedSkillProgram(
+                    skillId = "stateful", gameId = "game_stateful", triggerSignature = 10L,
+                    steps = listOf(
+                        LearnedSkillStep(ActionType.MOVE_NORTH, expectedStateSignature = 10L),
+                        LearnedSkillStep(ActionType.JUMP, expectedStateSignature = 11L)
+                    ), accumulatedOutcome = 2.0
+                )
+            )
+        )
+
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_stateful", 10L)?.action)
+        assertNull(library.nextStep("game_stateful", 99L))
+    }
 }
