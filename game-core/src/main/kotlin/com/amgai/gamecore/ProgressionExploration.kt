@@ -406,7 +406,9 @@ class ProgressionExplorationCoordinator(
         // The objective prompt can disappear when a quest is completed, the HUD
         // changes, or the player enters another screen. Do not keep steering toward
         // an objective that has vanished from several distinct fresh OCR frames.
-        if (activeObjectiveKey != null && activeObjectiveKey !in observedKeys) {
+        if (activeObjective != null &&
+            (activeObjectiveKey == null || activeObjectiveKey !in observedKeys)
+        ) {
             activeObjectiveMissingFrames++
             if (activeObjectiveMissingFrames >= OBJECTIVE_MISSING_FRAMES_TO_CLEAR) {
                 activeObjective = null
