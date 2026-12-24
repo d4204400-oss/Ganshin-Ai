@@ -796,11 +796,11 @@ class LearnedSkillLibrary {
         }
         val continuationsByTrigger = components.groupBy { it.triggerSignature }
         for (prefix in components) {
-            for (edge in prefix.steps) {
+            for ((edgeIndex, edge) in prefix.steps.withIndex()) {
                 val nextState = edge.nextStateSignature ?: continue
                 for (continuation in continuationsByTrigger[nextState].orEmpty()) {
                     if (continuation.skillId == prefix.skillId) continue
-                    composeAtMeasuredTransitions(gameId, prefix, continuation)
+                    composeAtMeasuredTransition(gameId, prefix, edgeIndex, continuation)
                 }
             }
         }
@@ -1028,9 +1028,10 @@ class LearnedSkillLibrary {
      * trigger matches a measured intermediate state. Every edge must be observed and
      * the resulting state trace must be continuous and acyclic.
      */
-    private fun composeAtMeasuredTransitions(
+    private fun composeAtMeasuredTransition(
         gameId: String,
         prefixRoute: LearnedSkillProgram,
+        prefixEdgeIndex: Int,
         continuation: LearnedSkillProgram
     ) {
         if (prefixRoute.gameId != gameId || continuation.gameId != gameId ||
@@ -1043,13 +1044,13 @@ class LearnedSkillLibrary {
             continuationScore <= 0.0 || prefixScore <= 0.0
         ) return
 
-        for (index in prefixRoute.steps.indices) {
-            val edge = prefixRoute.steps[index]
-            if (edge.nextStateSignature != continuation.triggerSignature) continue
-            val joined = prefixRoute.steps.take(index + 1) + continuation.steps
-            if (joined.isEmpty()) continue
-            val trigger = joined.first().expectedStateSignature ?: continue
-            if (trigger != prefixRoute.triggerSignature) continue
+        if (prefixEdgeIndex !in prefixRoute.steps.indices) return
+        val edge = prefixRoute.steps[prefixEdgeIndex]
+        if (edge.nextStateSignature != continuation.triggerSignature) return
+        val joined = prefixRoute.steps.take(prefixEdgeIndex + 1) + continuation.steps
+        if (joined.isEmpty()) return
+        val trigger = joined.first().expectedStateSignature ?: return
+        if (trigger != prefixRoute.triggerSignature) return
 
             val trace = mutableListOf<Long>()
             var connected = true
@@ -1092,13 +1093,12 @@ class LearnedSkillLibrary {
                 updatedAtMs = System.currentTimeMillis()
             )
             val previous = programs[composite.skillId]
-            programs[composite.skillId] = if (previous == null) composite else previous.copy(
-                // Re-discovering the same graph edge is not a new gameplay outcome.
-                // Keep its original prior and any measured replay history unchanged.
-                steps = composite.steps,
-                updatedAtMs = composite.updatedAtMs
-            )
-        }
+        programs[composite.skillId] = if (previous == null) composite else previous.copy(
+            // Re-discovering the same graph edge is not a new gameplay outcome.
+            // Keep its original prior and any measured replay history unchanged.
+            steps = composite.steps,
+            updatedAtMs = composite.updatedAtMs
+        )
     }
 
     private fun buildProgram(gameId: String, history: List<ObservedStep>): LearnedSkillProgram {
