@@ -245,7 +245,12 @@ class SceneEntityTracker(
         sceneMotionEnergy: Float = 0f
     ): EntityTrackUpdate {
         val regions = mergeAdjacent(detections)
-        val cameraMotionLikely = sceneMotionEnergy.isFinite() && sceneMotionEnergy >= 0.045f
+        // A coherent displacement shared by several tracked landmarks is a
+        // stronger camera-pan cue than raw frame-difference energy alone. This
+        // catches smooth pans that alter little pixel energy but move the whole scene.
+        val cameraMotionLikely =
+            (sceneMotionEnergy.isFinite() && sceneMotionEnergy >= 0.045f) ||
+                hasCoherentGlobalShift(regions)
         tracks.values.forEach { it.missedFrames++ }
         val expired = tracks.values.filter { it.missedFrames > maxMissedFrames }
         val events = mutableListOf<SceneTemporalEvent>()
@@ -335,6 +340,46 @@ class SceneEntityTracker(
                 )
             }
         return EntityTrackUpdate(active, events)
+    }
+
+    /**
+     * Detects shared screen-space translation across independently tracked regions.
+     * The estimate is deliberately conservative: at least three matched landmarks
+     * must agree, so one moving actor cannot masquerade as camera motion.
+     */
+    private fun hasCoherentGlobalShift(regions: List<NormalizedBox>): Boolean {
+        if (tracks.size < 3 || regions.size < 3) return false
+        val unmatchedRegions = regions.toMutableList()
+        val shifts = mutableListOf<Pair<Float, Float>>()
+        for (track in tracks.values) {
+            val match = unmatchedRegions
+                .asSequence()
+                .filter { it.label == track.detectionLabel }
+                .map { region ->
+                    region to kotlin.math.hypot(
+                        (track.box.centerX - region.centerX).toDouble(),
+                        (track.box.centerY - region.centerY).toDouble()
+                    ).toFloat()
+                }
+                .filter { it.second <= maxDistance }
+                .minByOrNull { it.second }
+                ?: continue
+            unmatchedRegions.remove(match.first)
+            shifts.add(
+                match.first.centerX - track.box.centerX to
+                    match.first.centerY - track.box.centerY
+            )
+        }
+        if (shifts.size < 3) return false
+        val medianX = shifts.map { it.first }.sorted()[shifts.size / 2]
+        val medianY = shifts.map { it.second }.sorted()[shifts.size / 2]
+        val globalMagnitude = kotlin.math.hypot(medianX.toDouble(), medianY.toDouble()).toFloat()
+        if (globalMagnitude < 0.025f) return false
+        val agreeing = shifts.count { (dx, dy) ->
+            kotlin.math.hypot((dx - medianX).toDouble(), (dy - medianY).toDouble()) <= 0.018f
+        }
+        val requiredAgreement = maxOf(3, (shifts.size * 0.65f).toInt())
+        return agreeing >= requiredAgreement
     }
 
     private fun mergeAdjacent(input: List<NormalizedBox>): List<NormalizedBox> {
