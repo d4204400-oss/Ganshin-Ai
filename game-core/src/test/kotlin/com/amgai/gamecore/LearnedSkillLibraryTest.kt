@@ -111,4 +111,12 @@ class LearnedSkillLibraryTest {
         assertEquals(1, library.size())
         assertEquals(0.5, library.snapshot().single().accumulatedOutcome, 1e-6)
     }
+    @Test
+    fun `negative outcome experiences remain stored but are not replayed as skills`() {
+        val library = LearnedSkillLibrary()
+        library.observe("game_negative", 12L, ActionType.MOVE_NORTH, floatArrayOf(0.1f), -0.8, true)
+
+        assertEquals(1, library.size())
+        assertNull(library.nextStep("game_negative", 12L))
+    }
 }
