@@ -187,8 +187,44 @@ class GameAccessibilityService : AccessibilityService() {
             if (x1 != x0 || y1 != y0) lineTo(x1, y1)
         }
         val duration = binding.holdMs.coerceIn(40L, 650L)
-        val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
-        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        val gestureBuilder = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, duration))
+
+        // Continuous outputs 0-1 steer movement; outputs 2-3 steer the camera.
+        // Android Accessibility dispatches both strokes together for simultaneous movement and view control.
+        val movementAction = action in setOf(
+            ActionType.MOVE_NORTH, ActionType.MOVE_SOUTH, ActionType.MOVE_WEST,
+            ActionType.MOVE_EAST, ActionType.CLIMB_VAULT, ActionType.EXPLORE_BURST
+        )
+        val cameraX = continuousAction.getOrElse(2) { 0f }.coerceIn(-1f, 1f)
+        val cameraY = continuousAction.getOrElse(3) { 0f }.coerceIn(-1f, 1f)
+        if (movementAction && kotlin.math.abs(cameraX) + kotlin.math.abs(cameraY) > 0.20f) {
+            val cameraAction = if (kotlin.math.abs(cameraX) >= kotlin.math.abs(cameraY)) {
+                if (cameraX < 0f) ActionType.CAM_LEFT else ActionType.CAM_RIGHT
+            } else {
+                if (cameraY < 0f) ActionType.CAM_UP else ActionType.CAM_DOWN
+            }
+            val cameraBinding = runCatching {
+                AmgaiRuntime.controlTracker.getBinding(cameraAction)
+            }.getOrNull()
+            if (cameraBinding != null) {
+                val cx = (cameraBinding.normX * w).coerceIn(10f, (w - 10).toFloat())
+                val cy = (cameraBinding.normY * h).coerceIn(10f, (h - 10).toFloat())
+                val dx = (cameraBinding.swipeDx + cameraX * 0.10f).coerceIn(-0.24f, 0.24f)
+                val dy = (cameraBinding.swipeDy + cameraY * 0.10f).coerceIn(-0.24f, 0.24f)
+                val cameraPath = Path().apply {
+                    moveTo(cx, cy)
+                    lineTo(
+                        (cx + dx * w).coerceIn(10f, (w - 10).toFloat()),
+                        (cy + dy * h).coerceIn(10f, (h - 10).toFloat())
+                    )
+                }
+                gestureBuilder.addStroke(
+                    GestureDescription.StrokeDescription(cameraPath, 0L, duration)
+                )
+            }
+        }
+        val gesture = gestureBuilder.build()
 
         isGestureInFlight = true
         gestureStartedElapsedMs = SystemClock.elapsedRealtime()

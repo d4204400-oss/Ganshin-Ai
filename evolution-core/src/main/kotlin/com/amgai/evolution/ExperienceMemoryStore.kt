@@ -306,7 +306,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                 val vector = step.continuousAction.joinToString(",") { value ->
                     if (value.isFinite()) value.toString() else "0.0"
                 }
-                "${step.action.name}:$vector"
+                "${step.action.name}:$vector:${step.expectedStateSignature ?: ""}"
             }
             listOf(
                 sanitizeField(program.skillId),
@@ -329,11 +329,12 @@ class ExperienceMemoryStore(val rootDir: File) {
             if (fields.size < 7) return@mapNotNull null
             runCatching {
                 val steps = fields[3].split('|').filter { it.isNotBlank() }.mapNotNull { raw ->
-                    val parts = raw.split(':', limit = 2)
+                    val parts = raw.split(':', limit = 3)
                     val action = ActionType.valueOf(parts[0])
                     val vector = parts.getOrNull(1).orEmpty().split(',')
                         .mapNotNull { value -> value.toFloatOrNull()?.takeIf { it.isFinite() } }
-                    LearnedSkillStep(action, vector)
+                    val expectedState = parts.getOrNull(2)?.toLongOrNull()
+                    LearnedSkillStep(action, vector, expectedState)
                 }
                 LearnedSkillProgram(
                     skillId = fields[0],
