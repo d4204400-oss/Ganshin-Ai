@@ -1,0 +1,79 @@
+package com.amgai.gamecore
+
+import com.amgai.aicore.ActionType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProgressionExplorationTest {
+
+    @Test
+    fun objectiveRequiresTwoDistinctOcrFramesBeforeInfluencingPolicy() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val line = RecognizedText(
+            "Defeat the nearby enemies",
+            NormalizedBox(0.04f, 0.12f, 0.42f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+
+        val first = coordinator.observe(listOf(line), 1_000L, null, null)
+        assertNull(first.activeObjective)
+
+        val confirmed = coordinator.observe(listOf(line), 2_200L, null, null)
+        assertEquals(QuestObjectiveKind.DEFEAT, confirmed.activeObjective)
+        assertTrue(confirmed.objectiveConfidence >= 0.68f)
+        assertTrue(confirmed.actionBias[ActionType.ATTACK_NORMAL.index] > 0f)
+    }
+
+    @Test
+    fun completionCueClearsPreviouslyConfirmedObjective() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val objective = RecognizedText(
+            "Go to the statue",
+            NormalizedBox(0.04f, 0.12f, 0.42f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        coordinator.observe(listOf(objective), 1_000L, null, null)
+        coordinator.observe(listOf(objective), 2_200L, null, null)
+        assertEquals(QuestObjectiveKind.NAVIGATE, coordinator.guidance().activeObjective)
+
+        val completed = RecognizedText(
+            "Quest completed",
+            NormalizedBox(0.30f, 0.20f, 0.32f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        val next = coordinator.observe(listOf(completed), 3_400L, null, null)
+        assertNull(next.activeObjective)
+        assertTrue(coordinator.drainNewQuestMarkers().any { it.contains("observed_completion") })
+    }
+
+    @Test
+    fun explorationMemoryRestoresVisualSignaturesAndLandmarkLabels() {
+        val first = ProgressionExplorationCoordinator()
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val scene = SceneAnalyzer().analyze(frame)
+        first.observe(emptyList(), 0L, scene, 123456L)
+        val worldMarkers = first.drainNewWorldMarkers()
+        assertTrue(worldMarkers.any { it.endsWith("123456") })
+
+        val restored = ProgressionExplorationCoordinator()
+        restored.restore(emptyList(), worldMarkers)
+        restored.observe(emptyList(), 0L, null, 123456L)
+        assertTrue(restored.drainNewWorldMarkers().isEmpty())
+    }
+
+    @Test
+    fun movingBlueCandidateCanBecomeHostileHypothesisAfterRepeatedMotion() {
+        val tracker = SceneEntityTracker()
+        fun candidate(x: Float) = NormalizedBox(
+            x, 0.30f, 0.10f, 0.12f, "blue_actor_candidate", 0.56f
+        )
+
+        tracker.updateWithEvents(listOf(candidate(0.20f)))
+        tracker.updateWithEvents(listOf(candidate(0.25f)))
+        val update = tracker.updateWithEvents(listOf(candidate(0.30f)))
+
+        assertTrue(update.tracks.any { it.box.label == "enemy_candidate" })
+    }
+}
