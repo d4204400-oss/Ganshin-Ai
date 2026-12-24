@@ -1830,4 +1830,50 @@ class LearnedSkillLibraryTest {
         assertEquals(ActionType.JUMP, library.nextStep("game_single_fragment", 20L)?.action)
     }
 
+
+    @Test
+    fun `shared fragments merge distinct parent evidence without recounting repeated routes`() {
+        val library = LearnedSkillLibrary()
+
+        fun observeFirstRoute() {
+            library.observe("game_shared_fragments", 10L, ActionType.MOVE_NORTH,
+                floatArrayOf(0.1f), 0.4, true, nextStateSignature = 20L)
+            library.observe("game_shared_fragments", 20L, ActionType.JUMP,
+                floatArrayOf(0.3f), 0.7, true, nextStateSignature = 30L)
+            library.observe("game_shared_fragments", 30L, ActionType.INTERACT,
+                floatArrayOf(0.4f), 0.6, false, nextStateSignature = 40L)
+        }
+
+        fun observeSecondRoute() {
+            library.observe("game_shared_fragments", 50L, ActionType.MOVE_EAST,
+                floatArrayOf(0.2f), 0.5, true, nextStateSignature = 20L)
+            library.observe("game_shared_fragments", 20L, ActionType.JUMP,
+                floatArrayOf(0.3f), 0.8, true, nextStateSignature = 30L)
+            library.observe("game_shared_fragments", 30L, ActionType.ATTACK_SKILL,
+                floatArrayOf(0.5f), 0.6, false, nextStateSignature = 60L)
+        }
+
+        observeFirstRoute()
+        observeSecondRoute()
+        val fragmentBeforeRepeat = library.snapshot().single {
+            it.skillId.startsWith("fragment_") &&
+                it.triggerSignature == 20L &&
+                it.steps.size == 1
+        }
+        assertEquals(2L, fragmentBeforeRepeat.steps.single().measuredOutcomeSamples)
+        assertEquals(1.5, fragmentBeforeRepeat.steps.single().measuredOutcomeSum, 1e-6)
+        assertEquals(2, fragmentBeforeRepeat.contributingSkillIds.size)
+
+        // The same deterministic parent route is a repeated observation, not a
+        // third independent source of fragment evidence.
+        observeSecondRoute()
+        val fragmentAfterRepeat = library.snapshot().single {
+            it.skillId == fragmentBeforeRepeat.skillId
+        }
+        assertEquals(2L, fragmentAfterRepeat.steps.single().measuredOutcomeSamples)
+        assertEquals(1.5, fragmentAfterRepeat.steps.single().measuredOutcomeSum, 1e-6)
+        assertEquals(fragmentBeforeRepeat.inheritedPriorOutcome,
+            fragmentAfterRepeat.inheritedPriorOutcome, 1e-6)
+    }
+
 }
