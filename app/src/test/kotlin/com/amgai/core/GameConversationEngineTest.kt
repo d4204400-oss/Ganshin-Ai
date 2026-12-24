@@ -1,0 +1,44 @@
+package com.amgai.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GameConversationEngineTest {
+
+    @Test
+    fun arabicAndEnglishCommandsResolveToStableIntents() {
+        val engine = GameConversationEngine()
+        assertEquals(ConversationIntent.START_REAL_GAME, engine.interpret("شغّل جينشن"))
+        assertEquals(ConversationIntent.STOP, engine.interpret("توقّف"))
+        assertEquals(ConversationIntent.DIAGNOSTICS, engine.interpret("run diagnostics"))
+    }
+
+    @Test
+    fun followUpContinueUsesThePreviousGameTopicAndCurrentRuntimeState() {
+        val engine = GameConversationEngine()
+        assertEquals(ConversationIntent.START_REAL_GAME, engine.interpret("Genshin"))
+        assertEquals(ConversationIntent.CONTINUE, engine.interpret("اكمل"))
+
+        val status = RobotStatus(
+            engineReady = true,
+            isRealGameMode = true,
+            realGesturesDispatched = 18,
+            totalTrainSteps = 42,
+            lastActionAr = "تحرك أمام/شمال"
+        )
+        val reply = engine.continueReply(status)
+        assertTrue(reply.contains("Genshin"))
+        assertTrue(reply.contains("18"))
+        assertTrue(reply.contains("42"))
+    }
+
+    @Test
+    fun statusReplyUsesLiveRuntimeStateInsteadOfGenericFallback() {
+        val engine = GameConversationEngine()
+        engine.interpret("ما الحالة؟")
+        val reply = engine.contextualStatus(RobotStatus(engineReady = false, isRunning = false))
+        assertTrue(reply.contains("متوقف"))
+        assertTrue(reply.contains("غير جاهز"))
+    }
+}
