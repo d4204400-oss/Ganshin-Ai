@@ -284,10 +284,10 @@ class ProgressionExplorationCoordinator(
         return when {
             containsAny(t, "adventure rank", "rank required", "required to unlock", "locked until", "area is locked", "region is locked", "must complete", "complete the archon quest", "requires a quest", "prerequisite", "متطلبات الفتح", "رتبة المغامرة") -> QuestObjectiveKind.PREREQUISITE
             containsAny(t, "defeat", "slay", "eliminate", "اهزم", "اقض على") -> QuestObjectiveKind.DEFEAT
-            containsAny(t, "talk to", "speak to", "interact", "talk with", "accept", "confirm", "select", "continue", "تحدث إلى", "تفاعل") -> QuestObjectiveKind.INTERACT
+            containsAny(t, "unlock", "activate", "open the", "unlock the", "unlock waypoint", "activate waypoint", "statue of the seven", "teleport waypoint", "افتح", "فعّل") -> QuestObjectiveKind.UNLOCK
+            containsAny(t, "talk", "speak to", "interact", "accept", "confirm", "select", "continue", "claim", "teleport", "تحدث إلى", "تفاعل") -> QuestObjectiveKind.INTERACT
             containsAny(t, "collect", "gather", "obtain", "pick up", "اجمع", "احصل على") -> QuestObjectiveKind.COLLECT
             containsAny(t, "investigate", "examine", "search", "تحقق", "افحص") -> QuestObjectiveKind.INVESTIGATE
-            containsAny(t, "unlock", "activate", "open the", "unlock the", "unlock waypoint", "activate waypoint", "statue of the seven", "teleport waypoint", "افتح", "فعّل") -> QuestObjectiveKind.UNLOCK
             containsAny(t, "navigate", "go to", "head to", "reach", "travel to", "اذهب إلى", "توجه إلى") -> QuestObjectiveKind.NAVIGATE
             containsAny(t, "explore", "discover", "explore the", "استكشف", "اكتشف") -> QuestObjectiveKind.EXPLORE
             else -> null
