@@ -1162,4 +1162,50 @@ class LearnedSkillLibraryTest {
         assertEquals(0L, extended.localOutcomeSamples)
     }
 
+    @Test
+    fun `alternative continuations remain available as separate learned branches`() {
+        val library = LearnedSkillLibrary()
+
+        // Learn a shared opening route.
+        library.observe(
+            "game_branches", 10L, ActionType.MOVE_NORTH,
+            floatArrayOf(0.1f), 0.5, false, nextStateSignature = 20L
+        )
+        library.flushPending("game_branches")
+
+        // Learn two distinct continuations from the same measured state.
+        library.observe(
+            "game_branches", 20L, ActionType.JUMP,
+            floatArrayOf(0.2f), 0.7, false, nextStateSignature = 30L
+        )
+        library.flushPending("game_branches")
+        library.observe(
+            "game_branches", 20L, ActionType.MOVE_EAST,
+            floatArrayOf(0.3f), 0.4, false, nextStateSignature = 40L
+        )
+        library.flushPending("game_branches")
+
+        val branches = library.snapshot().filter {
+            it.skillId.startsWith("compose_") &&
+                it.triggerSignature == 10L &&
+                it.steps.size == 2 &&
+                it.steps.first().action == ActionType.MOVE_NORTH
+        }
+        assertEquals(2, branches.size)
+        assertEquals(
+            setOf(ActionType.JUMP, ActionType.MOVE_EAST),
+            branches.map { it.steps.last().action }.toSet()
+        )
+
+        // The selector tries the least-used alternative first and then exposes
+        // the other branch on the same trigger visit instead of collapsing them.
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_branches", 10L)?.action)
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_branches", 20L)?.action)
+        val selectedBranchStep = library.nextStep("game_branches", 20L)
+        assertTrue(
+            selectedBranchStep?.action == ActionType.JUMP ||
+                selectedBranchStep?.action == ActionType.MOVE_EAST
+        )
+    }
+
 }
