@@ -53,9 +53,10 @@ class FirebaseAccountSync(private val context: Context) {
             error("تعذر الاحتفاظ بالنسخة المحلية السابقة أثناء التحديث.")
         }
         if (!temporary.renameTo(destination)) {
+            val expectedLength = temporary.length()
             runCatching { temporary.copyTo(destination, overwrite = true) }
             temporary.delete()
-            if (!destination.exists() || destination.length() == 0L) {
+            if (!destination.exists() || destination.length() != expectedLength) {
                 destination.delete()
                 if (previous.exists()) previous.renameTo(destination)
                 error("تعذر تثبيت النسخة المحلية الجديدة؛ تمت استعادة النسخة السابقة إن وجدت.")
@@ -141,8 +142,9 @@ class FirebaseAccountSync(private val context: Context) {
         }
 
         val pending = File(context.filesDir, PENDING_RESTORE_FILE)
+        val temporary = File(context.filesDir, "$PENDING_RESTORE_FILE.download")
         try {
-            FileOutputStream(pending).use { output ->
+            FileOutputStream(temporary).use { output ->
                 repeat(chunkCount) { index ->
                     val chunk = latest.collection("chunks")
                         .document(chunkDocumentId(versionId, index)).get().await()
@@ -160,10 +162,20 @@ class FirebaseAccountSync(private val context: Context) {
                     output.write(decoded)
                 }
             }
-            check(pending.length() == expectedBytes) { "حجم النسخة المنزّلة لا يطابق بياناتها." }
+            check(temporary.length() == expectedBytes) { "حجم النسخة المنزّلة لا يطابق بياناتها." }
+            val previous = File(context.filesDir, "$PENDING_RESTORE_FILE.previous")
+            previous.delete()
+            if (pending.exists() && !pending.renameTo(previous)) {
+                error("تعذر الاحتفاظ بملف الاستعادة السابق أثناء تنزيل النسخة الجديدة.")
+            }
+            if (!temporary.renameTo(pending)) {
+                temporary.copyTo(pending, overwrite = true)
+                temporary.delete()
+            }
+            previous.delete()
             return pending.length()
         } catch (error: Throwable) {
-            pending.delete()
+            temporary.delete()
             throw error
         }
     }
