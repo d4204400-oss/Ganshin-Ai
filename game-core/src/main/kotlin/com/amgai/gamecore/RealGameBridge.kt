@@ -147,6 +147,9 @@ class RealGameController(
             ?.map { it.box }
             ?: analysis.detectedEntities
         for (e in entitiesForTelemetry) {
+            // The current detector uses coarse color/salience cues, not an object model.
+            // Only spatially supported regions contribute to semantic telemetry.
+            if (e.confidence < 0.48f) continue
             when (e.label) {
                 "enemy_or_hazard" -> {
                     enemyCount++
@@ -163,7 +166,11 @@ class RealGameController(
             }
         }
         val totalCells = (12 * 8).toFloat()
-        out[0] = analysis.estimatedHealthBarRatio.coerceIn(0f, 1f)
+        out[0] = if (analysis.healthBarConfidence >= 0.45f) {
+            analysis.estimatedHealthBarRatio.coerceIn(0f, 1f)
+        } else {
+            0f
+        }
         out[1] = analysis.motionEnergy.coerceIn(0f, 1f)
         out[2] = analysis.edgeDensity.coerceIn(0f, 1f)
         out[3] = analysis.brightness.coerceIn(0f, 1f)

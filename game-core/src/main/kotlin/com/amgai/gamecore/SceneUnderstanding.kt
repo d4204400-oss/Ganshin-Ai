@@ -173,7 +173,13 @@ class SceneEntityTracker(
                     w = (component.maxOf { it.x + it.w } - component.minOf { it.x }).coerceIn(0f, 1f),
                     h = (component.maxOf { it.y + it.h } - component.minOf { it.y }).coerceIn(0f, 1f),
                     label = component.first().label,
-                    confidence = component.map { it.confidence }.average().toFloat().coerceIn(0f, 1f)
+                    // Color alone is weak semantic evidence. Require a spatially
+                    // supported region before assigning stronger confidence, and keep
+                    // color-derived labels below the threshold used for reward-critical signals.
+                    confidence = (
+                        component.map { it.confidence }.average().toFloat() *
+                            (component.size / 4f).coerceIn(0.35f, 1f)
+                        ).coerceIn(0f, 0.62f)
                 )
             )
         }
