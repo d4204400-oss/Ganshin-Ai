@@ -1,0 +1,215 @@
+package com.amgai.gamecore
+
+import com.amgai.aicore.ActionType
+import java.util.Locale
+
+/**
+ * Flexible objective categories inferred from repeated on-screen text.
+ * These are hints for the learned policy, never a fixed route or action mask.
+ */
+enum class QuestObjectiveKind {
+    NAVIGATE, DEFEAT, INTERACT, COLLECT, INVESTIGATE, UNLOCK, EXPLORE
+}
+
+/** Soft preferences and descriptive state supplied to the gameplay policy. */
+data class GameplayGuidance(
+    val actionBias: FloatArray = FloatArray(ActionType.COUNT),
+    val activeObjective: QuestObjectiveKind? = null,
+    val objectiveConfidence: Float = 0f,
+    val explorationEnabled: Boolean = true
+)
+
+/**
+ * On-device progression and exploration memory.
+ *
+ * OCR cues must be observed on two distinct recognition frames before they alter
+ * the active objective. World discoveries are visual signatures and coarse landmark
+ * labels, not fabricated map coordinates. All policy preferences remain soft.
+ */
+class ProgressionExplorationCoordinator(
+    private val maxRememberedSignatures: Int = 512
+) {
+    private val seenSignatures = linkedSetOf<Long>()
+    private val landmarkMarkers = linkedSetOf<String>()
+    private val questMarkers = linkedSetOf<String>()
+    private val candidateFrames = linkedMapOf<String, Int>()
+    private var lastTextFrameTimestamp = Long.MIN_VALUE
+    private var activeObjective: QuestObjectiveKind? = null
+    private var objectiveConfidence = 0f
+    private var objectiveStableFrames = 0
+
+    @Synchronized
+    fun restore(questHistory: Collection<String>, worldHistory: Collection<String>) {
+        questHistory.filter { it.startsWith(QUEST_PREFIX) }.forEach(questMarkers::add)
+        worldHistory.filter { it.startsWith(WORLD_PREFIX) }.forEach { marker ->
+            landmarkMarkers.add(marker)
+            marker.substringAfterLast(':').toLongOrNull()?.let(seenSignatures::add)
+        }
+        trimSignatures()
+    }
+
+    @Synchronized
+    fun observe(
+        recognizedText: List<RecognizedText>,
+        textFrameTimestampMs: Long,
+        scene: SceneAnalysis?,
+        stateSignature: Long?
+    ): GameplayGuidance {
+        if (textFrameTimestampMs > 0L && textFrameTimestampMs != lastTextFrameTimestamp) {
+            lastTextFrameTimestamp = textFrameTimestampMs
+            observeTextFrame(recognizedText)
+        }
+        observeWorld(scene, stateSignature)
+        return guidance()
+    }
+
+    @Synchronized
+    fun guidance(): GameplayGuidance {
+        val bias = FloatArray(ActionType.COUNT)
+        when (activeObjective) {
+            QuestObjectiveKind.NAVIGATE -> {
+                bias[ActionType.MOVE_NORTH.index] += 0.18f
+                bias[ActionType.EXPLORE_BURST.index] += 0.16f
+                bias[ActionType.CAM_UP.index] += 0.04f
+            }
+            QuestObjectiveKind.DEFEAT -> {
+                bias[ActionType.ATTACK_NORMAL.index] += 0.20f
+                bias[ActionType.ATTACK_SKILL.index] += 0.12f
+                bias[ActionType.MOVE_NORTH.index] += 0.06f
+            }
+            QuestObjectiveKind.INTERACT, QuestObjectiveKind.UNLOCK -> {
+                bias[ActionType.INTERACT.index] += 0.30f
+                bias[ActionType.MOVE_NORTH.index] += 0.06f
+            }
+            QuestObjectiveKind.COLLECT -> {
+                bias[ActionType.INTERACT.index] += 0.22f
+                bias[ActionType.EXPLORE_BURST.index] += 0.10f
+            }
+            QuestObjectiveKind.INVESTIGATE -> {
+                bias[ActionType.EXPLORE_BURST.index] += 0.18f
+                bias[ActionType.INTERACT.index] += 0.14f
+            }
+            QuestObjectiveKind.EXPLORE, null -> {
+                bias[ActionType.EXPLORE_BURST.index] += 0.14f
+                bias[ActionType.MOVE_NORTH.index] += 0.05f
+            }
+        }
+        return GameplayGuidance(
+            actionBias = bias,
+            activeObjective = activeObjective,
+            objectiveConfidence = objectiveConfidence.coerceIn(0f, 1f),
+            explorationEnabled = true
+        )
+    }
+
+    @Synchronized
+    fun drainNewQuestMarkers(): List<String> {
+        val result = pendingQuestMarkers.toList()
+        pendingQuestMarkers.clear()
+        return result
+    }
+
+    @Synchronized
+    fun drainNewWorldMarkers(): List<String> {
+        val result = pendingWorldMarkers.toList()
+        pendingWorldMarkers.clear()
+        return result
+    }
+
+    private val pendingQuestMarkers = linkedSetOf<String>()
+    private val pendingWorldMarkers = linkedSetOf<String>()
+
+    private fun observeTextFrame(lines: List<RecognizedText>) {
+        val candidates = lines.asSequence()
+            .filter { it.confidence >= MIN_TEXT_CONFIDENCE }
+            .mapNotNull { line ->
+                val normalized = line.text.lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").trim()
+                if (normalized.isBlank()) null else objectiveFrom(normalized)?.let { it to normalized }
+            }
+            .toList()
+
+        if (candidates.isEmpty()) return
+        for ((kind, normalized) in candidates) {
+            val key = "${kind.name}:${normalized.take(72)}"
+            val count = (candidateFrames[key] ?: 0) + 1
+            candidateFrames[key] = count
+            if (count < REQUIRED_TEXT_FRAMES) continue
+            activeObjective = kind
+            objectiveStableFrames = count
+            objectiveConfidence = (0.58f + count.coerceAtMost(5) * 0.07f).coerceAtMost(0.93f)
+            val marker = QUEST_PREFIX + kind.name.lowercase(Locale.ROOT)
+            if (questMarkers.add(marker)) pendingQuestMarkers.add(marker)
+        }
+
+        val completed = lines.any { line ->
+            line.confidence >= MIN_TEXT_CONFIDENCE && isCompletionCue(line.text.lowercase(Locale.ROOT))
+        }
+        if (completed && activeObjective != null) {
+            val marker = QUEST_PREFIX + "observed_completion:" + activeObjective!!.name.lowercase(Locale.ROOT)
+            if (questMarkers.add(marker)) pendingQuestMarkers.add(marker)
+            activeObjective = null
+            objectiveConfidence = 0f
+            objectiveStableFrames = 0
+        }
+        while (candidateFrames.size > 32) {
+            val oldest = candidateFrames.keys.firstOrNull() ?: break
+            candidateFrames.remove(oldest)
+        }
+    }
+
+    private fun observeWorld(scene: SceneAnalysis?, stateSignature: Long?) {
+        if (stateSignature != null && seenSignatures.add(stateSignature)) {
+            val marker = WORLD_PREFIX + "scene:" + stateSignature
+            if (landmarkMarkers.add(marker)) pendingWorldMarkers.add(marker)
+            trimSignatures()
+        }
+        scene?.trackedEntities.orEmpty()
+            .asSequence()
+            .filter { it.missedFrames == 0 && it.ageFrames >= 2 && it.box.confidence >= 0.54f }
+            .map { it.box.label }
+            .filter { it in KNOWN_LANDMARK_LABELS }
+            .distinct()
+            .forEach { label ->
+                val marker = WORLD_PREFIX + "landmark:" + label
+                if (landmarkMarkers.add(marker)) pendingWorldMarkers.add(marker)
+            }
+    }
+
+    private fun objectiveFrom(text: String): QuestObjectiveKind? {
+        val t = text
+        return when {
+            containsAny(t, "defeat", "slay", "eliminate", "اهزم", "اقض على") -> QuestObjectiveKind.DEFEAT
+            containsAny(t, "talk to", "speak to", "interact", "talk with", "تحدث إلى", "تفاعل") -> QuestObjectiveKind.INTERACT
+            containsAny(t, "collect", "gather", "obtain", "pick up", "اجمع", "احصل على") -> QuestObjectiveKind.COLLECT
+            containsAny(t, "investigate", "examine", "search", "تحقق", "افحص") -> QuestObjectiveKind.INVESTIGATE
+            containsAny(t, "unlock", "activate", "open the", "unlock the", "افتح", "فعّل") -> QuestObjectiveKind.UNLOCK
+            containsAny(t, "navigate", "go to", "head to", "reach", "travel to", "اذهب إلى", "توجه إلى") -> QuestObjectiveKind.NAVIGATE
+            containsAny(t, "explore", "discover", "explore the", "استكشف", "اكتشف") -> QuestObjectiveKind.EXPLORE
+            else -> null
+        }
+    }
+
+    private fun isCompletionCue(text: String): Boolean =
+        containsAny(text, "quest completed", "objective completed", "commission complete", "completed the quest", "اكتملت المهمة", "اكتمل الهدف")
+
+    private fun containsAny(text: String, vararg needles: String): Boolean =
+        needles.any(text::contains)
+
+    private fun trimSignatures() {
+        while (seenSignatures.size > maxRememberedSignatures) {
+            val oldest = seenSignatures.firstOrNull() ?: break
+            seenSignatures.remove(oldest)
+            landmarkMarkers.remove(WORLD_PREFIX + "scene:" + oldest)
+        }
+    }
+
+    companion object {
+        private const val MIN_TEXT_CONFIDENCE = 0.68f
+        private const val REQUIRED_TEXT_FRAMES = 2
+        private const val QUEST_PREFIX = "amgai:quest:"
+        private const val WORLD_PREFIX = "amgai:world:"
+        private val KNOWN_LANDMARK_LABELS = setOf(
+            "chest_or_reward", "energy_or_portal", "salient_object", "player_or_safe"
+        )
+    }
+}
