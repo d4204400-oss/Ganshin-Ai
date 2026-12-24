@@ -645,13 +645,20 @@ object AmgaiRuntime {
                         )
                     }
 
-                    clearPendingSession()
-                    // The live tracker/controller still belong to the foreground game.
+                    // Persist every dependent artifact before removing the recovery journal.
+                    // If the process dies during these writes, startup can safely retry the
+                    // already-committed episode and finish the remaining persistence work.
                     memoryStore.saveControlBindings(activeGameId, finalTracker.allBindings())
                     memoryStore.saveDiscoveredStates(activeGameId, finalController.exportDiscoveredSignatures())
                     learnedSkillLibrary.flushPending(finalGameId)
                     memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
-                    if (net != null) runCatching { CheckpointIO.save(net, activeModelFile) }
+                    if (net != null) {
+                        val checkpointSaved = runCatching { CheckpointIO.save(net, activeModelFile) }.isSuccess
+                        if (!checkpointSaved) {
+                            throw IllegalStateException("تعذر حفظ نقطة استعادة النموذج.")
+                        }
+                    }
+                    clearPendingSession()
                 }
                 lastControlStopReason = "أوقفه المستخدم يدوياً"
                 updateStatus {
