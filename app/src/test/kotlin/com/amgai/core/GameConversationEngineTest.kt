@@ -15,6 +15,29 @@ class GameConversationEngineTest {
     }
 
     @Test
+    fun negatedStartPhrasesNeverLaunchARealGameOrSimulation() {
+        val engine = GameConversationEngine()
+        assertEquals(ConversationIntent.STATUS, engine.interpret("لا تشغل Genshin"))
+        assertEquals(ConversationIntent.STATUS, engine.interpret("لا تبدأ اللعبة الحقيقية"))
+        assertEquals(ConversationIntent.STATUS, engine.interpret("do not start the real game"))
+    }
+
+    @Test
+    fun stopWinsWhenACommandAlsoMentionsTheGame() {
+        val engine = GameConversationEngine()
+        assertEquals(ConversationIntent.STOP, engine.interpret("stop Genshin"))
+        assertEquals(ConversationIntent.STOP, engine.interpret("أوقف تشغيل اللعبة الحقيقية"))
+    }
+
+    @Test
+    fun negatedStopDoesNotStopAnActiveSession() {
+        val engine = GameConversationEngine()
+        assertEquals(ConversationIntent.START_REAL_GAME, engine.interpret("Genshin"))
+        assertEquals(ConversationIntent.STATUS, engine.interpret("لا توقف اللعبة"))
+        assertEquals(ConversationIntent.CONTINUE, engine.interpret("اكمل"))
+    }
+
+    @Test
     fun followUpContinueUsesThePreviousGameTopicAndCurrentRuntimeState() {
         val engine = GameConversationEngine()
         assertEquals(ConversationIntent.START_REAL_GAME, engine.interpret("Genshin"))
