@@ -38,7 +38,9 @@ data class LearnedSkillProgram(
     val derivedFromComposition: Boolean = false,
     /** Immediate source route(s) used to derive this hypothesis; not transfer metadata. */
     val derivedFromSkillId: String? = null,
-    val secondaryDerivedFromSkillId: String? = null
+    val secondaryDerivedFromSkillId: String? = null,
+    /** Distinct parent routes contributing evidence to a reusable fragment. */
+    val contributingSkillIds: Set<String> = emptySet()
 )
 
 /** Per-game open-ended skill memory with visual-state validation at every replayed step. */
@@ -884,10 +886,38 @@ class LearnedSkillLibrary {
                     updatedAtMs = System.currentTimeMillis()
                 )
                 val previous = programs[fragmentProgram.skillId]
-                programs[fragmentProgram.skillId] = if (previous == null) fragmentProgram else previous.copy(
-                    steps = fragmentProgram.steps,
-                    updatedAtMs = fragmentProgram.updatedAtMs
-                )
+                if (previous == null) {
+                    programs[fragmentProgram.skillId] = fragmentProgram.copy(
+                        contributingSkillIds = setOf(route.skillId)
+                    )
+                } else {
+                    val contributors = (previous.contributingSkillIds +
+                        listOfNotNull(previous.derivedFromSkillId) + route.skillId).toSet()
+                    val isNewContributor = route.skillId !in previous.contributingSkillIds &&
+                        route.skillId != previous.derivedFromSkillId
+                    // Count a parent route once. Re-observing that same route updates its
+                    // own direct evidence, but must not duplicate the fragment's inherited
+                    // evidence. Distinct parent routes can contribute independent samples.
+                    val mergedSteps = if (isNewContributor) {
+                        previous.steps.zip(fragmentProgram.steps).map { (oldStep, newStep) ->
+                            val sum = oldStep.measuredOutcomeSum + newStep.measuredOutcomeSum
+                            oldStep.copy(
+                                measuredOutcomeSum = sum.takeIf { it.isFinite() } ?: oldStep.measuredOutcomeSum,
+                                measuredOutcomeSamples = (oldStep.measuredOutcomeSamples +
+                                    newStep.measuredOutcomeSamples).coerceAtMost(Long.MAX_VALUE)
+                            )
+                        }
+                    } else previous.steps
+                    programs[fragmentProgram.skillId] = previous.copy(
+                        steps = mergedSteps,
+                        inheritedPriorOutcome = if (isNewContributor) {
+                            (previous.inheritedPriorOutcome + fragmentProgram.inheritedPriorOutcome)
+                                .takeIf { it.isFinite() } ?: previous.inheritedPriorOutcome
+                        } else previous.inheritedPriorOutcome,
+                        contributingSkillIds = contributors.take(64).toSet(),
+                        updatedAtMs = fragmentProgram.updatedAtMs
+                    )
+                }
             }
         }
     }
