@@ -837,6 +837,15 @@ object AmgaiRuntime {
                 }
 
                 val climbTag = if (step.climbAssistTriggered) " | تسلق/تجاوز تلقائي" else ""
+                val objectiveTag = when (stepCoordinator?.guidance()?.activeObjective) {
+                    com.amgai.gamecore.QuestObjectiveKind.NAVIGATE -> "المهمة: تنقل إلى الهدف"
+                    com.amgai.gamecore.QuestObjectiveKind.DEFEAT -> "المهمة: قتال"
+                    com.amgai.gamecore.QuestObjectiveKind.INTERACT -> "المهمة: تفاعل"
+                    com.amgai.gamecore.QuestObjectiveKind.COLLECT -> "المهمة: جمع"
+                    com.amgai.gamecore.QuestObjectiveKind.INVESTIGATE -> "المهمة: تحقيق"
+                    com.amgai.gamecore.QuestObjectiveKind.UNLOCK -> "المهمة: فتح"
+                    com.amgai.gamecore.QuestObjectiveKind.EXPLORE, null -> "استكشاف تلقائي"
+                }
                 updateStatus {
                     it.copy(
                         isRunning = true,
@@ -855,7 +864,7 @@ object AmgaiRuntime {
                         totalTrainSteps = net.totalTrainSteps,
                         lastLoss = net.lastLoss,
                         weightGeneration = net.generationTag,
-                        realLoopHint = "تحكم نشط | Δ: ${"%.3f".format(Locale.US, step.visualDelta)} | تكيفات: ${stepController.totalAdaptations}$climbTag"
+                        realLoopHint = "تحكم نشط | Δ: ${"%.3f".format(Locale.US, step.visualDelta)} | تكيفات: ${stepController.totalAdaptations} | $objectiveTag$climbTag"
                     )
                 }
 
