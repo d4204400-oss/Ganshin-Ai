@@ -473,7 +473,8 @@ class RealGameController(
         waitAfterAction: () -> Unit = {},
         rng: Random = Random.Default,
         recognizedText: List<RecognizedText> = emptyList(),
-        gameplayGuidance: GameplayGuidance = GameplayGuidance()
+        gameplayGuidance: GameplayGuidance = GameplayGuidance(),
+        onPendingTransitionsChanged: ((List<Transition>) -> Unit)? = null
     ): RealGameStepResult {
         if (!frameSource.isActive()) {
             return RealGameStepResult(
@@ -813,6 +814,8 @@ class RealGameController(
                             )
                     )
                 )
+                // Persist the complete batch before a threshold-triggered optimizer update.
+                onPendingTransitionsChanged?.invoke(exportPendingTransitions())
             }
         }
         hiddenState = policy.hiddenOut
