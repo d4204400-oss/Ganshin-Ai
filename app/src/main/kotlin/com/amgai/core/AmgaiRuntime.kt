@@ -585,7 +585,9 @@ object AmgaiRuntime {
                     stateSignature = step.stateSignature,
                     lastAction = step.action,
                     actionDispatched = step.dispatched,
-                    outcomeMeasured = step.outcomeMeasured
+                    outcomeMeasured = step.outcomeMeasured,
+                    stateChanged = step.stateChanged,
+                    routeOutcome = step.extrinsicReward + step.intrinsicReward
                 )
                 val newQuestMarkers = stepCoordinator?.drainNewQuestMarkers().orEmpty()
                 val newWorldMarkers = stepCoordinator?.drainNewWorldMarkers().orEmpty()
