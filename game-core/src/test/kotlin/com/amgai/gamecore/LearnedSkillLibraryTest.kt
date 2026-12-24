@@ -301,13 +301,20 @@ class LearnedSkillLibraryTest {
                 accumulatedOutcome = 2.0
             )
         ))
+        val observedTargetRoute = listOf(
+            LearnedSkillStep(
+                ActionType.MOVE_EAST,
+                expectedStateSignature = 99L,
+                nextStateSignature = 100L
+            )
+        )
         val first = library.transferSuccessfulSkillsToGame(
-            "target_game", 99L, setOf(ActionType.MOVE_EAST)
+            "target_game", observedTargetRoute
         )
         assertEquals(1, first.size)
         assertEquals(99L, first.single().triggerSignature)
         assertTrue(library.transferSuccessfulSkillsToGame(
-            "target_game", 99L, setOf(ActionType.MOVE_EAST)
+            "target_game", observedTargetRoute
         ).isEmpty())
     }
 
