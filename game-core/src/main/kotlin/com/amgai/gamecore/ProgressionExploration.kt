@@ -447,7 +447,7 @@ class ProgressionExplorationCoordinator(
         routeOutcome: Float
     ) {
         pendingResourceInteractionAge++
-        if (!actionDispatched || !outcomeMeasured || lastAction == null) {
+        if (stateSignature == null || !actionDispatched || !outcomeMeasured || lastAction == null) {
             previousMeasuredRouteStep = null
         }
         targetInteractionAligned = false
@@ -716,7 +716,7 @@ class ProgressionExplorationCoordinator(
         val to = parts[4].toLongOrNull() ?: return
         val bucket = parts[5].toIntOrNull() ?: return
         val samples = parts[6].toIntOrNull()?.takeIf { it > 0 } ?: return
-        // The final field is reserved for format validation and must be zero.
+        // Version the compact marker so future formats can be rejected safely.
         if (parts[7] != "v1") return
         val key = SequenceKey(from, firstAction, middle, secondAction, to)
         val evidence = sequenceEvidence.getOrPut(key) { RouteEvidence() }
