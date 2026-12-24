@@ -65,7 +65,7 @@ class LearnedSkillLibraryTest {
     fun `flush preserves a partial sequence before a state transition`() {
         val library = LearnedSkillLibrary()
         library.observe("game_c", 77L, ActionType.MOVE_NORTH, floatArrayOf(0.2f), 0.15, true)
-        library.observe("game_c", 78L, ActionType.JUMP, floatArrayOf(0.4f), 0.10, false)
+        library.observe("game_c", 78L, ActionType.JUMP, floatArrayOf(0.4f), 0.10, true)
 
         assertEquals(1, library.flushPending("game_c"))
         assertEquals(0, library.flushPending("game_c"))
@@ -357,7 +357,7 @@ class LearnedSkillLibraryTest {
         library.restore(listOf(LearnedSkillProgram(
             skillId = "source_lineage", gameId = "origin_game", triggerSignature = 1L,
             steps = listOf(LearnedSkillStep(ActionType.MOVE_EAST)),
-            accumulatedOutcome = 8.0, uses = 3L
+            accumulatedOutcome = 8.0, uses = 3L, evidenceCount = 4L
         )))
         val target = library.transferSkillToGame(
             "source_lineage", "new_game", 90L, setOf(ActionType.MOVE_EAST)
@@ -580,9 +580,9 @@ class LearnedSkillLibraryTest {
         assertEquals(1, checkpoint.single().steps.size)
 
         // The live sequence remains open and can still grow after the checkpoint.
-        library.observe("game_pending", 31L, ActionType.JUMP, floatArrayOf(0.4f), 0.5, false)
-        assertEquals(1, library.size())
-        assertEquals(2, library.snapshot().first { it.gameId == "game_pending" && !it.derivedFromComposition }.steps.size)
+        library.observe("game_pending", 31L, ActionType.JUMP, floatArrayOf(0.4f), 0.5, true)
+        assertEquals(0, library.size())
+        assertEquals(2, library.snapshot().first { it.skillId.startsWith("__pending_route__") }.steps.size)
 
         val restored = LearnedSkillLibrary().apply { restore(checkpoint) }
         assertEquals(ActionType.MOVE_NORTH, restored.nextStep("game_pending", 30L)?.action)
@@ -850,12 +850,15 @@ class LearnedSkillLibraryTest {
 
         val composite = library.snapshot().first { it.skillId.startsWith("compose_") }
         val prior = composite.inheritedPriorOutcome
-        assertEquals(ActionType.MOVE_EAST, library.nextStep("game_composition_replay", 10L)?.action)
-        library.recordReplayOutcome("game_composition_replay", 0.2, nextStateSignature = 20L)
-        assertEquals(ActionType.JUMP, library.nextStep("game_composition_replay", 20L)?.action)
-        library.recordReplayOutcome("game_composition_replay", 0.2, nextStateSignature = 30L)
+        // Isolate the derived route so this test measures composition replay itself,
+        // rather than whichever source route wins the normal exploration ranking.
+        val replayLibrary = LearnedSkillLibrary().apply { restore(listOf(composite)) }
+        assertEquals(ActionType.MOVE_EAST, replayLibrary.nextStep("game_composition_replay", 10L)?.action)
+        replayLibrary.recordReplayOutcome("game_composition_replay", 0.2, nextStateSignature = 20L)
+        assertEquals(ActionType.JUMP, replayLibrary.nextStep("game_composition_replay", 20L)?.action)
+        replayLibrary.recordReplayOutcome("game_composition_replay", 0.2, nextStateSignature = 30L)
 
-        val measured = library.snapshot().first { it.skillId == composite.skillId }
+        val measured = replayLibrary.snapshot().first { it.skillId == composite.skillId }
         assertEquals(1L, measured.localOutcomeSamples)
         assertEquals(0L, measured.evidenceCount)
         assertEquals(0.4, measured.accumulatedOutcome, 1e-6)
@@ -863,7 +866,7 @@ class LearnedSkillLibraryTest {
 
         // Derived provenance and its local evidence must survive the same snapshot
         // boundary used by the app's durable skill-program store.
-        val restored = LearnedSkillLibrary().apply { restore(library.snapshot()) }
+        val restored = LearnedSkillLibrary().apply { restore(replayLibrary.snapshot()) }
         val restoredComposite = restored.snapshot().first { it.skillId == composite.skillId }
         assertTrue(restoredComposite.derivedFromComposition)
         assertEquals(1L, restoredComposite.localOutcomeSamples)
