@@ -757,10 +757,10 @@ object AmgaiRuntime {
                     )
                 }
                 if (!step.stateChanged && step.dispatched) pendingSessionStuck++
-                // Keep the learned-skill recovery snapshot at least as current as the
-                // active-session journal for every successfully measured real action.
-                persistLearnedSkillPrograms()
+                // Commit the reward/step journal first so a crash during the larger
+                // learned-skill snapshot cannot leave the measured action unaccounted for.
                 persistPendingSession(activeGid)
+                persistLearnedSkillPrograms()
 
                 if (step.adaptedBinding != null) {
                     memoryStore.saveControlBindings(activeGid, stepTracker.allBindings())
