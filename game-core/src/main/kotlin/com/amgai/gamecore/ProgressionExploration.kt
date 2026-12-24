@@ -281,7 +281,7 @@ class ProgressionExplorationCoordinator(
     private fun objectiveFrom(text: String): QuestObjectiveKind? {
         val t = text
         return when {
-            containsAny(t, "adventure rank", "rank required", "required to unlock", "locked until", "area is locked", "region is locked", "متطلبات الفتح", "رتبة المغامرة") -> QuestObjectiveKind.PREREQUISITE
+            containsAny(t, "adventure rank", "rank required", "required to unlock", "locked until", "area is locked", "region is locked", "must complete", "complete the archon quest", "requires a quest", "prerequisite", "متطلبات الفتح", "رتبة المغامرة") -> QuestObjectiveKind.PREREQUISITE
             containsAny(t, "defeat", "slay", "eliminate", "اهزم", "اقض على") -> QuestObjectiveKind.DEFEAT
             containsAny(t, "talk to", "speak to", "interact", "talk with", "accept", "confirm", "select", "continue", "تحدث إلى", "تفاعل") -> QuestObjectiveKind.INTERACT
             containsAny(t, "collect", "gather", "obtain", "pick up", "اجمع", "احصل على") -> QuestObjectiveKind.COLLECT
