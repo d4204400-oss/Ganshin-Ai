@@ -49,7 +49,9 @@ data class Transition(
     /** Exact behavior-policy distribution used when this action was sampled. */
     val behaviorProbs: FloatArray = FloatArray(0),
     /** Temperature applied to logits when behaviorProbs was produced. */
-    val policyTemperature: Float = 1.0f
+    val policyTemperature: Float = 1.0f,
+    /** Whether this action actually consumed the continuous movement/camera head. */
+    val continuousControlActive: Boolean = true
 ) {
     val totalReward: Float get() = extrinsicReward + intrinsicReward
 }
@@ -423,10 +425,12 @@ class AmgaiNetwork(
             // d(-A log pi)/d(mean) = A * (mean - sample) / sigma^2.
             val dContPre = FloatArray(config.continuousActionDim)
             val variance = CONTINUOUS_POLICY_STD * CONTINUOUS_POLICY_STD
-            for (c in 0 until config.continuousActionDim) {
-                val sampled = tr.continuousAction.getOrElse(c) { 0f }.coerceIn(-0.999f, 0.999f)
-                val sampledPre = 0.5f * ln(((1f + sampled) / (1f - sampled)).toDouble()).toFloat()
-                dContPre[c] = normAdv[t] * (cache.contPre[c] - sampledPre) / variance * invN
+            if (tr.continuousControlActive) {
+                for (c in 0 until config.continuousActionDim) {
+                    val sampled = tr.continuousAction.getOrElse(c) { 0f }.coerceIn(-0.999f, 0.999f)
+                    val sampledPre = 0.5f * ln(((1f + sampled) / (1f - sampled)).toDouble()).toFloat()
+                    dContPre[c] = normAdv[t] * (cache.contPre[c] - sampledPre) / variance * invN
+                }
             }
 
             val dHFromDiscrete = actorDiscrete.backward(cache.hiddenOut, dLogits)
