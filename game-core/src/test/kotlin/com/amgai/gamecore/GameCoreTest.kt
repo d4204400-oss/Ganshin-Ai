@@ -105,8 +105,8 @@ class GameCoreTest {
                 accumulatedOutcome = 2.5
             )
         ))
-        val transferred = registry.transferSuccessfulSkills(
-            library, "sandbox_platform_puzzle", 777L
+        val transferred = registry.transferSkill(
+            library, "source_jump_move", "sandbox_platform_puzzle", 777L
         )
         assertTrue(transferred.isNotEmpty())
         assertEquals(777L, transferred.first().triggerSignature)
