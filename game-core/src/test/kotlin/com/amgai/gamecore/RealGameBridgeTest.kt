@@ -549,6 +549,7 @@ class RealGameBridgeTest {
         )
         assertTrue(result.dispatched)
         assertFalse(result.outcomeMeasured)
+        assertFalse("An accepted but incomplete gesture is not reported as executed", result.policyActionExecuted)
         assertEquals(0, controller.pendingTransitionsCount())
         assertTrue(result.skippedReason!!.contains("لم يؤكد Android"))
         assertTrue(tracker.allBindings().values.all { it.trials == 0 })
