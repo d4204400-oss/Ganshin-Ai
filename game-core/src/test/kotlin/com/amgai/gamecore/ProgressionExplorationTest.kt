@@ -224,7 +224,7 @@ class ProgressionExplorationTest {
         assertEquals(2, secondMove.motionEvidence)
 
         val thirdMove = tracker.update(listOf(detection(0.32f))).single()
-        assertEquals("enemy_candidate", thirdMove.box.label)
+        assertEquals("moving_actor_candidate", thirdMove.box.label)
         assertEquals(3, thirdMove.motionEvidence)
     }
 
@@ -448,6 +448,63 @@ class ProgressionExplorationTest {
         tracker.updateWithEvents(listOf(candidate(0.25f)))
         val update = tracker.updateWithEvents(listOf(candidate(0.30f)))
 
-        assertTrue(update.tracks.any { it.box.label == "enemy_candidate" })
+        assertTrue(update.tracks.any { it.box.label == "moving_actor_candidate" })
+        assertTrue(update.tracks.none { it.box.label == "enemy_candidate" })
     }
+    @Test
+    fun defeatObjectiveDoesNotAttackUntilReliableHostileTargetIsVisible() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val line = RecognizedText(
+            "Defeat the nearby enemies",
+            NormalizedBox(0.04f, 0.12f, 0.42f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        coordinator.observe(listOf(line), 1_000L, null, null)
+        val noTarget = coordinator.observe(listOf(line), 2_200L, null, null)
+        assertEquals(0f, noTarget.actionBias[ActionType.ATTACK_NORMAL.index], 1e-6f)
+        assertEquals(0f, noTarget.actionBias[ActionType.ATTACK_SKILL.index], 1e-6f)
+
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val hostileScene = SceneAnalyzer().analyze(frame).copy(
+            trackedEntities = listOf(
+                EntityTrack(
+                    id = 901L,
+                    box = NormalizedBox(0.44f, 0.42f, 0.12f, 0.14f, "enemy_or_hazard", 0.60f),
+                    ageFrames = 3,
+                    missedFrames = 0
+                )
+            )
+        )
+        val withTarget = coordinator.observe(emptyList(), 3_400L, hostileScene, null)
+        assertTrue(withTarget.actionBias[ActionType.ATTACK_NORMAL.index] > 0f)
+        assertTrue(withTarget.actionBias[ActionType.ATTACK_SKILL.index] > 0f)
+    }
+
+    @Test
+    fun movingBlueActorHypothesisDoesNotEnableCombatTargeting() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val line = RecognizedText(
+            "Defeat the nearby enemies",
+            NormalizedBox(0.04f, 0.12f, 0.42f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        coordinator.observe(listOf(line), 1_000L, null, null)
+        coordinator.observe(listOf(line), 2_200L, null, null)
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val movingBlueScene = SceneAnalyzer().analyze(frame).copy(
+            trackedEntities = listOf(
+                EntityTrack(
+                    id = 902L,
+                    box = NormalizedBox(0.44f, 0.42f, 0.12f, 0.14f, "moving_actor_candidate", 0.52f),
+                    ageFrames = 4,
+                    missedFrames = 0,
+                    motionEvidence = 5
+                )
+            )
+        )
+        val guidance = coordinator.observe(emptyList(), 3_400L, movingBlueScene, null)
+        assertEquals(0f, guidance.actionBias[ActionType.ATTACK_NORMAL.index], 1e-6f)
+        assertEquals(0f, guidance.actionBias[ActionType.ATTACK_SKILL.index], 1e-6f)
+    }
+
 }
