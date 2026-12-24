@@ -26,4 +26,19 @@ class CombatControlsTest {
         assertEquals(22, ActionType.SWITCH_CHARACTER_4.index)
         assertEquals(23, ActionType.COUNT)
     }
+
+    @Test
+    fun `forward movement and climb assistance use the same joystick zone`() {
+        val controls = GenshinImpactPlugin().defaultControls
+        val forward = controls.getValue(ActionType.MOVE_NORTH)
+        val climbAssist = controls.getValue(ActionType.CLIMB_VAULT)
+
+        // Genshin climbing is entered by pushing the movement joystick into a wall;
+        // CLIMB_VAULT is only a longer forward-stick suggestion, not a separate button.
+        assertEquals(forward.normX, climbAssist.normX)
+        assertEquals(forward.normY, climbAssist.normY)
+        assertTrue(forward.swipeDy < 0f)
+        assertTrue(climbAssist.swipeDy < 0f)
+        assertTrue(climbAssist.holdMs >= forward.holdMs)
+    }
 }
