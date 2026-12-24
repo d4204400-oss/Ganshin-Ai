@@ -67,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     private var trainWhilePlaying = true
     private var lastModBackupId: String? = null
     private val chatHistory = mutableListOf<String>()
+    private val conversationEngine = GameConversationEngine()
 
     private val captureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -806,44 +807,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleChatCommand(raw: String, speakReply: Boolean) {
-        val cmd = raw.trim().lowercase(Locale.ROOT)
         chatHistory.add("أنت: $raw")
-        val reply = when {
-            cmd.contains("حقيقي") || cmd.contains("real game") || cmd.contains("genshin") -> {
+        val intent = conversationEngine.interpret(raw)
+        val reply = when (intent) {
+            ConversationIntent.START_REAL_GAME -> {
                 stopAutonomousPlay()
                 val (_, msg) = AmgaiRuntime.startRealGameLoop(selectedRealProfileId)
                 msg
             }
-            cmd.contains("ابدأ") || cmd.contains("شغل") || cmd.contains("start") -> {
+            ConversationIntent.START_SIMULATION -> {
                 startAutonomousPlay()
-                "تم بدء اللعب والاستكشاف داخل بيئة المحاكاة الآمنة."
+                "تم بدء اللعب والاستكشاف داخل بيئة المحاكاة."
             }
-            cmd.contains("توقف") || cmd.contains("ايقاف") || cmd.contains("إيقاف") || cmd.contains("stop") -> {
+            ConversationIntent.STOP -> {
                 stopAutonomousPlay()
                 AmgaiRuntime.stopRealGameLoop()
                 "تم إيقاف التشغيل وحفظ الأوزان ومعايرة الأزرار."
             }
-            cmd.contains("تشخيص") || cmd.contains("فحص") -> {
+            ConversationIntent.DIAGNOSTICS -> {
                 val issues = DiagnosticsEngine.runFullScan(this).filter { it.severity != "OK" }
                 if (issues.isEmpty()) "جميع الفحوصات الأساسية سليمة."
                 else "رُصدت ملاحظات: " + issues.joinToString(" | ") { it.title }
             }
-            cmd.contains("تطور") -> {
+            ConversationIntent.EVOLUTION -> {
                 currentTab = 1
                 renderCurrentTab()
                 "انتقلت إلى لوحة التطور التلقائي والذاكرة."
             }
-            cmd.contains("تطبيق") || cmd.contains("apk") -> {
+            ConversationIntent.DEVELOPMENT -> {
                 currentTab = 2
                 renderCurrentTab()
                 "انتقلت إلى محرك التطوير وبناء APK."
             }
-            else -> {
-                val st = AmgaiRuntime.status
-                "الحالة: ${if (st.isRealGameMode) "تحكم حقيقي" else if (st.isRunning) "محاكاة" else "متوقف"}، " +
-                    "المحرك ${if (st.engineReady) "جاهز" else "غير جاهز"}، " +
-                    "إيماءات ${st.realGesturesDispatched}، تدريب ${st.totalTrainSteps}، آخر فعل ${st.lastActionAr}."
-            }
+            ConversationIntent.CONTINUE -> conversationEngine.continueReply(AmgaiRuntime.status)
+            ConversationIntent.STATUS -> conversationEngine.contextualStatus(AmgaiRuntime.status)
+            ConversationIntent.HELP -> conversationEngine.helpText()
+            ConversationIntent.UNKNOWN -> conversationEngine.contextualStatus(AmgaiRuntime.status)
         }
         chatHistory.add("AMGAI: $reply")
         if (speakReply) voiceManager.speak(reply)
