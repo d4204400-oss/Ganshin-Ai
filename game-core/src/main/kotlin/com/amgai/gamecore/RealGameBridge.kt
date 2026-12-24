@@ -300,6 +300,9 @@ class RealGameController(
         private set
 
     fun resetSession(network: AmgaiNetwork, preserveDiscoveredStates: Boolean = true) {
+        check(trajectoryBuffer.isEmpty()) {
+            "Cannot reset the game controller while untrained transitions are pending; flush them first."
+        }
         sceneAnalyzer.reset()
         hiddenState = network.newHiddenState()
         prevHealthRatio = null
@@ -808,7 +811,8 @@ class RealGameController(
     fun flushTrainingBatch(network: AmgaiNetwork, trainEnabled: Boolean): Triple<Boolean, Double, Double> {
         if (trajectoryBuffer.isEmpty()) return Triple(false, 0.0, 0.0)
         if (!trainEnabled) {
-            trajectoryBuffer.clear()
+            // Keep measured transitions in memory until training is re-enabled.
+            // Clearing here silently discards valid policy experience.
             return Triple(false, 0.0, 0.0)
         }
         // Keep the transitions available if validation/training throws; only commit
