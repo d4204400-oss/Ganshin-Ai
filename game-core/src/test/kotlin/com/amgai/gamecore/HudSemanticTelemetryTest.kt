@@ -40,6 +40,14 @@ class HudSemanticTelemetryTest {
     }
 
     @Test
+    fun `low confidence OCR is ignored and stronger duplicate wins`() {
+        val weak = RecognizedText("Boss", line("Boss").box, confidence = 0.30f)
+        val medium = RecognizedText("Boss", line("Boss").box, confidence = 0.60f)
+        val strong = RecognizedText("HP", line("HP").box, confidence = 0.90f)
+        assertEquals(0.45f, hudSemanticSignal(listOf(weak, medium, strong)), 1e-6f)
+    }
+
+    @Test
     fun `multiple distinct HUD categories are combined deterministically`() {
         val signal = hudSemanticSignal(listOf(line("Interact"), line("Boss"), line("75%")))
         assertEquals((0.25f + 0.50f + 1.0f) / 3f, signal, 1e-6f)
