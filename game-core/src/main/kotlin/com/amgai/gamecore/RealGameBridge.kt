@@ -6,7 +6,6 @@ import com.amgai.aicore.LearningEventType
 import com.amgai.aicore.Transition
 import kotlin.math.hypot
 import kotlin.random.Random
-import java.util.Locale
 
 /**
  * Encodes coarse OCR categories into the existing HUD telemetry channel.
@@ -68,32 +67,20 @@ internal fun hudSemanticSignal(recognizedText: List<RecognizedText>): Float {
  */
 internal fun contextualGameplayBias(
     analysis: SceneAnalysis,
-    recognizedText: List<RecognizedText>,
     gameplayGuidance: GameplayGuidance = GameplayGuidance()
 ): FloatArray {
     val bias = FloatArray(ActionType.COUNT)
-    val confirmedHostile = analysis.trackedEntities.any {
+    val trackedHostile = analysis.trackedEntities.any {
         it.ageFrames >= 2 &&
             it.missedFrames == 0 &&
             it.box.confidence >= 0.54f &&
             (it.box.label == "enemy_or_hazard" || it.box.label == "enemy_candidate")
     }
-    val interactionPrompt = recognizedText.any {
-        it.confidence >= 0.62f && it.semanticTag == "interaction_prompt"
-    }
-    val objectiveCue = recognizedText.any { line ->
-        if (line.confidence < 0.62f) false else {
-            val text = line.text.lowercase(Locale.ROOT)
-            listOf(
-                "quest", "objective", "navigate", "complete", "go to",
-                "find", "defeat", "talk to", "investigate", "unlock",
-                "commission", "domain", "statue", "waypoint"
-            ).any(text::contains)
-        }
-    }
 
+    // OCR-derived objectives enter only through GameplayGuidance, which requires
+    // two distinct recognition frames before changing the active objective.
     val objectiveRequiresCombat = gameplayGuidance.activeObjective == QuestObjectiveKind.DEFEAT
-    if (!confirmedHostile && !objectiveRequiresCombat) {
+    if (!trackedHostile && !objectiveRequiresCombat) {
         bias[ActionType.ATTACK_NORMAL.index] -= 1.10f
         bias[ActionType.ATTACK_SKILL.index] -= 0.85f
         bias[ActionType.ELEMENTAL_SKILL.index] -= 0.55f
@@ -103,15 +90,8 @@ internal fun contextualGameplayBias(
         bias[ActionType.ATTACK_SKILL.index] += 0.12f
     }
 
-    // These are preferences, not hard action restrictions: the policy can still
-    // discover a different response from its visual state and learned experience.
-    if (objectiveCue) {
-        bias[ActionType.MOVE_NORTH.index] += 0.18f
-        bias[ActionType.EXPLORE_BURST.index] += 0.12f
-    } else {
-        bias[ActionType.EXPLORE_BURST.index] += 0.10f
-    }
-    if (interactionPrompt) bias[ActionType.INTERACT.index] += 0.35f
+    // Soft preferences only: the policy retains every action and can discover
+    // different responses from visual input and its own learned experience.
     for (index in bias.indices) {
         bias[index] += gameplayGuidance.actionBias.getOrElse(index) { 0f }
     }
@@ -418,7 +398,7 @@ class RealGameController(
         val obsBefore = preliminary.observation.copy(telemetry = telemetry)
 
         val curHidden = hiddenState ?: network.newHiddenState().also { hiddenState = it }
-        val contextualBias = contextualGameplayBias(preliminary, recognizedText, gameplayGuidance)
+        val contextualBias = contextualGameplayBias(preliminary, gameplayGuidance)
         val combinedActionBias = FloatArray(ActionType.COUNT) { index ->
             (actionBias?.getOrNull(index) ?: 0f) + contextualBias[index]
         }
