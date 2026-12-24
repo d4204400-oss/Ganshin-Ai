@@ -207,9 +207,10 @@ class ExperienceMemoryStore(val rootDir: File) {
             line.substringAfterLast('\t', missingDelimiterValue = "").trim() == record.episodeId
         }
         if (alreadyRecorded) {
-            // The episode log is the commit point. Reconcile aggregate profile metrics
-            // from it so a crash after log commit but before profile save is recoverable.
+            // Repair both derived profile metrics and the audit event if the process
+            // stopped after committing the episode ledger.
             reconcileEpisodeMetrics(record.gameId, epFile)
+            ensureEpisodeAudit(record)
             return true
         }
 
@@ -256,19 +257,35 @@ class ExperienceMemoryStore(val rootDir: File) {
         // the narrow crash window between committing the ledger and saving the profile.
         reconcileEpisodeMetrics(record.gameId, epFile)
 
-        recordAudit(
-            LearningAuditRecord(
-                timestampMs = record.timestampMs,
-                type = record.learningType,
-                gameId = record.gameId,
-                step = record.episodeIndex.toLong(),
-                weightL2Delta = record.weightDelta,
-                loss = record.loss,
-                reward = record.totalReward,
-                note = "episode_${record.episodeIndex}"
-            )
-        )
+        ensureEpisodeAudit(record)
         return true
+    }
+
+    /**
+     * Writes exactly one audit row for an episode. The episode id is embedded in the
+     * note so recovery can repair a missing audit row without duplicating an existing one.
+     */
+    @Synchronized
+    private fun ensureEpisodeAudit(record: EpisodeRecord) {
+        val note = "episode_${record.episodeIndex}_${sanitizeField(record.episodeId)}"
+        val lines = if (auditLog.exists()) auditLog.readLines() else emptyList()
+        val exists = lines.drop(1).any { line ->
+            val fields = line.split('\t')
+            fields.size >= 8 && fields[2] == sanitizeField(record.gameId) && fields[7] == note
+        }
+        if (exists) return
+        val header = "ts\ttype\tgameId\tstep\twDelta\tloss\treward\tnote\n"
+        val safeDelta = if (record.weightDelta.isFinite()) record.weightDelta else 0.0
+        val safeLoss = if (record.loss.isFinite()) record.loss else 0.0
+        val safeReward = if (record.totalReward.isFinite()) record.totalReward else 0.0
+        val row = String.format(
+            Locale.US,
+            "%d\t%s\t%s\t%d\t%.6f\t%.5f\t%.4f\t%s\n",
+            record.timestampMs, record.learningType.name, sanitizeField(record.gameId),
+            record.episodeIndex.toLong(), safeDelta, safeLoss, safeReward, note
+        )
+        val content = if (lines.isEmpty()) header else auditLog.readText()
+        atomicWriteText(auditLog, content + row)
     }
 
     /** Rebuilds episode-derived counters from the append-only episode ledger. */
