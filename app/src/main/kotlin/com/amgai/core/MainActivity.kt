@@ -584,13 +584,10 @@ class MainActivity : AppCompatActivity() {
                     "تُحفظ البيانات داخل مساحة التطبيق الخاصة وتُستعاد عند فتحه مجدداً."
             ))
             addView(makeActionBtn("احفظ الذاكرة الآن على الهاتف", "#167B64") {
-                val button = it as? Button
-                button?.isEnabled = false
                 uiScope.launch {
                     val result = withContext(Dispatchers.IO) {
                         AmgaiRuntime.saveDeviceMemoryNow()
                     }
-                    button?.isEnabled = true
                     android.widget.Toast.makeText(
                         this@MainActivity,
                         result.second,
