@@ -144,6 +144,25 @@ class GamePluginRegistry {
     fun listAll(): List<GameProfilePlugin> = plugins.values.toList()
 
     /**
+     * Adapts a learned source-game skill using the target profile's actual control map.
+     * The target trigger must come from a freshly analyzed target-game frame.
+     */
+    fun transferSkill(
+        library: LearnedSkillLibrary,
+        sourceSkillId: String,
+        targetGameId: String,
+        targetTriggerSignature: Long
+    ): LearnedSkillProgram? {
+        val target = getById(targetGameId) ?: return null
+        return library.transferSkillToGame(
+            sourceSkillId = sourceSkillId,
+            targetGameId = targetGameId,
+            targetTriggerSignature = targetTriggerSignature,
+            targetSupportedActions = target.defaultControls.keys
+        )
+    }
+
+    /**
      * Detects which game plugin matches the foreground Android package name.
      * Automatically registers an adaptive profile for unknown games.
      */

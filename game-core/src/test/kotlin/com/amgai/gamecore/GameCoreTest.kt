@@ -37,6 +37,31 @@ class GameCoreTest {
     }
 
     @Test
+    fun `registry transfers a skill only through target calibrated action support`() {
+        val registry = GamePluginRegistry()
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "move_and_jump",
+                gameId = "sandbox_open_world",
+                triggerSignature = 1L,
+                steps = listOf(
+                    LearnedSkillStep(ActionType.MOVE_EAST),
+                    LearnedSkillStep(ActionType.JUMP)
+                ),
+                accumulatedOutcome = 2.0
+            )
+        ))
+
+        val transferred = registry.transferSkill(
+            library, "move_and_jump", "sandbox_platform_puzzle", 500L
+        )
+        assertTrue(transferred != null)
+        assertEquals("sandbox_platform_puzzle", transferred!!.gameId)
+        assertEquals(500L, transferred.triggerSignature)
+    }
+
+    @Test
     fun `all three simulated games run distinct mechanics and produce valid observations`() {
         val envs = listOf(OpenWorldArenaSim(), PlatformPuzzleSim(), TacticalArenaSim())
         val analyzer = SceneAnalyzer()

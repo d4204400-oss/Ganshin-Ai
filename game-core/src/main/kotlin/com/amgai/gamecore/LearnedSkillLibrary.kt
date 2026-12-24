@@ -68,6 +68,48 @@ class LearnedSkillLibrary {
 
     @Synchronized fun size(): Int = programs.size
 
+    /**
+     * Creates a target-game variant of a successful skill. Visual signatures and touch
+     * coordinates are game-specific, so they are deliberately discarded; the caller
+     * supplies a freshly observed target trigger and the target's calibrated action set.
+     * A skill transfers only when every semantic action is supported by the target.
+     */
+    @Synchronized
+    fun transferSkillToGame(
+        sourceSkillId: String,
+        targetGameId: String,
+        targetTriggerSignature: Long,
+        targetSupportedActions: Set<ActionType>
+    ): LearnedSkillProgram? {
+        val source = programs[sourceSkillId] ?: return null
+        if (source.gameId == targetGameId || source.steps.isEmpty()) return null
+        val meanOutcome = source.accumulatedOutcome / (source.uses + 1.0)
+        if (!meanOutcome.isFinite() || meanOutcome <= 0.0) return null
+        if (source.steps.any { it.action !in targetSupportedActions }) return null
+
+        val adaptedSteps = source.steps.map { step ->
+            LearnedSkillStep(
+                action = step.action,
+                continuousAction = emptyList(),
+                expectedStateSignature = null,
+                nextStateSignature = null
+            )
+        }
+        val targetId = "transfer_" + targetGameId + "_" +
+            source.skillId.hashCode().toUInt().toString(16) + "_" +
+            targetTriggerSignature.toULong().toString(16)
+        val existing = programs[targetId]
+        if (existing != null) return existing
+        return LearnedSkillProgram(
+            skillId = targetId,
+            gameId = targetGameId,
+            triggerSignature = targetTriggerSignature,
+            steps = adaptedSteps,
+            accumulatedOutcome = meanOutcome,
+            uses = 0L
+        ).also { programs[targetId] = it }
+    }
+
     @Synchronized
     fun nextStep(gameId: String, stateSignature: Long): LearnedSkillStep? {
         val previous = lastSignatureByGame.put(gameId, stateSignature)

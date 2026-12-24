@@ -133,9 +133,9 @@ class EvolutionCoreTest {
                 gameId = "game_x",
                 triggerSignature = 123L,
                 steps = listOf(
-                    LearnedSkillStep(ActionType.MOVE_NORTH, listOf(0.1f, 0.2f)),
-                    LearnedSkillStep(ActionType.JUMP, listOf(0.3f, 0.4f)),
-                    LearnedSkillStep(ActionType.INTERACT, listOf(0.5f))
+                    LearnedSkillStep(ActionType.MOVE_NORTH, listOf(0.1f, 0.2f), 100L, 101L),
+                    LearnedSkillStep(ActionType.JUMP, listOf(0.3f, 0.4f), 101L, 102L),
+                    LearnedSkillStep(ActionType.INTERACT, listOf(0.5f), 102L, 103L)
                 ),
                 accumulatedOutcome = 1.25,
                 uses = 2L,
@@ -148,6 +148,7 @@ class EvolutionCoreTest {
             assertEquals(program.skillId, restored.single().skillId)
             assertEquals(program.triggerSignature, restored.single().triggerSignature)
             assertEquals(program.steps, restored.single().steps)
+            assertEquals(101L, restored.single().steps.first().nextStateSignature)
             assertEquals(program.accumulatedOutcome, restored.single().accumulatedOutcome, 1e-6)
         } finally {
             tmp.deleteRecursively()

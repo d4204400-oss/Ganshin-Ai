@@ -99,6 +99,41 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `successful skills transfer only across supported actions and reset game specific data`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "source_skill",
+                gameId = "source_game",
+                triggerSignature = 10L,
+                steps = listOf(
+                    LearnedSkillStep(ActionType.MOVE_EAST, listOf(0.8f, 0.9f), 10L, 11L),
+                    LearnedSkillStep(ActionType.JUMP, listOf(0.7f), 11L, 12L)
+                ),
+                accumulatedOutcome = 4.0,
+                uses = 1L
+            )
+        ))
+
+        assertNull(library.transferSkillToGame(
+            "source_skill", "target_game", 90L, setOf(ActionType.MOVE_EAST)
+        ))
+        val adapted = library.transferSkillToGame(
+            "source_skill", "target_game", 90L,
+            setOf(ActionType.MOVE_EAST, ActionType.JUMP)
+        )
+        assertNotNull(adapted)
+        assertEquals("target_game", adapted!!.gameId)
+        assertEquals(90L, adapted.triggerSignature)
+        assertTrue(adapted.steps.all {
+            it.continuousAction.isEmpty() &&
+                it.expectedStateSignature == null &&
+                it.nextStateSignature == null
+        })
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("target_game", 90L)?.action)
+    }
+
+    @Test
     fun `learned programs can be restored after restart`() {
         val source = LearnedSkillLibrary()
         source.observe("game_b", 7L, ActionType.MOVE_EAST, floatArrayOf(0.2f), 0.1, true)
