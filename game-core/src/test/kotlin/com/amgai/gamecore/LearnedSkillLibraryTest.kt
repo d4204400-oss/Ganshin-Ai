@@ -1800,7 +1800,7 @@ class LearnedSkillLibraryTest {
 
 
     @Test
-    fun `interior single actions are retained as independently replayable fragments`() {
+    fun `single action suffixes are not extracted as reusable fragments`() {
         val library = LearnedSkillLibrary()
         library.observe(
             "game_single_fragment", 10L, ActionType.MOVE_NORTH,
@@ -1816,18 +1816,18 @@ class LearnedSkillLibraryTest {
         )
         library.flushPending("game_single_fragment")
 
-        val fragment = library.snapshot().firstOrNull {
+        val fragments = library.snapshot().filter {
             it.skillId.startsWith("fragment_") &&
-                it.triggerSignature == 20L &&
-                it.steps.size == 1
+                it.gameId == "game_single_fragment"
         }
-        assertNotNull(fragment)
-        assertEquals(ActionType.JUMP, fragment!!.steps.single().action)
-        assertEquals(20L, fragment.steps.single().expectedStateSignature)
-        assertEquals(30L, fragment.steps.single().nextStateSignature)
-        assertEquals(0L, fragment.evidenceCount)
-        assertTrue(fragment.inheritedPriorOutcome > 0.0)
-        assertEquals(ActionType.JUMP, library.nextStep("game_single_fragment", 20L)?.action)
+        assertTrue(fragments.isNotEmpty())
+        assertTrue(fragments.all { it.steps.size >= 2 })
+        assertTrue(fragments.any {
+            it.triggerSignature == 10L && it.steps.size == 2
+        })
+        assertFalse(fragments.any {
+            it.triggerSignature == 20L && it.steps.size == 1
+        })
     }
 
 
