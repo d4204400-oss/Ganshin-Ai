@@ -16,6 +16,7 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.amgai.gamecore.FrameBuffer
@@ -69,6 +70,8 @@ class ScreenCaptureService : Service() {
     private var imageReader: ImageReader? = null
     private var handlerThread: HandlerThread? = null
     private var projectionCallback: MediaProjection.Callback? = null
+    private var lastCapturedAtElapsedMs: Long = 0L
+    private val minimumCaptureIntervalMs = 100L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -155,6 +158,7 @@ class ScreenCaptureService : Service() {
             projection = proj
             lastError = null
             framesCapturedCount = 0L
+            lastCapturedAtElapsedMs = 0L
 
             val (capW, capH) = computeCaptureSize()
             val thread = HandlerThread("AmgaiScreenCap").apply { start() }
@@ -177,6 +181,13 @@ class ScreenCaptureService : Service() {
             reader.setOnImageAvailableListener({ ir ->
                 val img = ir.acquireLatestImage() ?: return@setOnImageAvailableListener
                 try {
+                    // Keep the newest frame while bounding per-frame IntArray allocation and
+                    // conversion work on mid-range phones. Skipped Image objects are still closed.
+                    val captureNow = SystemClock.elapsedRealtime()
+                    if (captureNow - lastCapturedAtElapsedMs < minimumCaptureIntervalMs) {
+                        return@setOnImageAvailableListener
+                    }
+                    lastCapturedAtElapsedMs = captureNow
                     val plane = img.planes[0]
                     val buf = plane.buffer
                     val pixelStride = plane.pixelStride

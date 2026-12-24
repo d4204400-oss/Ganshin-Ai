@@ -390,7 +390,7 @@ object AmgaiRuntime {
 
         realGameJob = runtimeScope.launch {
             var lastOcrFrameTimestampMs = 0L
-            val latestRecognizedText = java.util.concurrent.atomic.AtomicReference(emptyList<com.amgai.gamecore.RecognizedText>())
+            val latestRecognizedText = java.util.concurrent.atomic.AtomicReference<Pair<Long, List<com.amgai.gamecore.RecognizedText>>?>(null)
             var ocrJob: Job? = null
             var lastSaveMs = System.currentTimeMillis()
             var pendingGameId = pendingSessionGameId.ifBlank { currentControlGameId }
@@ -412,7 +412,9 @@ object AmgaiRuntime {
                             val recognized = runCatching {
                                 OnDeviceTextRecognizer.recognize(ocrFrame)
                             }.getOrNull()
-                            if (recognized != null) latestRecognizedText.set(recognized)
+                            if (recognized != null) {
+                                latestRecognizedText.set(ocrFrameTimestamp to recognized)
+                            }
                         }
                     }
                 }
@@ -443,6 +445,9 @@ object AmgaiRuntime {
                         },
                         rng = Random,
                         recognizedText = latestRecognizedText.get()
+                            ?.takeIf { (frameSource.latestFrameTimestampMs() - it.first) in 0L..3000L }
+                            ?.second
+                            .orEmpty()
                     )
                     Triple(stepGameId, measuredStep, stepController to controlTracker)
                 }
