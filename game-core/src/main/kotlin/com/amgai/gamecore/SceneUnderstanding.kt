@@ -330,7 +330,7 @@ class SceneEntityTracker(
     }
 
     private fun mergeAdjacent(input: List<NormalizedBox>): List<NormalizedBox> {
-        if (input.size < 2) return input
+        if (input.isEmpty()) return emptyList()
         val visited = BooleanArray(input.size)
         val output = ArrayList<NormalizedBox>()
         for (start in input.indices) {
