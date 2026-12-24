@@ -437,15 +437,19 @@ class LearnedSkillLibrary {
                 val generated = buildProgram(gameId, history)
                 val fragmentProgram = generated.copy(
                     skillId = "fragment_" + generated.skillId,
-                    accumulatedOutcome = parentScore *
+                    // A fragment inherits a prorated prior from its parent route.
+                    // It is not a new observation until the fragment is replayed itself.
+                    accumulatedOutcome = 0.0,
+                    evidenceCount = 0L,
+                    inheritedPriorOutcome = parentScore *
                         fragment.size.toDouble() / route.steps.size.toDouble(),
+                    localOutcomeSamples = 0L,
+                    derivedFromComposition = true,
                     updatedAtMs = System.currentTimeMillis()
                 )
                 val previous = programs[fragmentProgram.skillId]
                 programs[fragmentProgram.skillId] = if (previous == null) fragmentProgram else previous.copy(
                     steps = fragmentProgram.steps,
-                    accumulatedOutcome = previous.accumulatedOutcome + fragmentProgram.accumulatedOutcome,
-                    evidenceCount = previous.evidenceCount + 1L,
                     updatedAtMs = fragmentProgram.updatedAtMs
                 )
             }

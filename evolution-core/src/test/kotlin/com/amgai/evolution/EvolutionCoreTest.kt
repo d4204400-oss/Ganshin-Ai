@@ -355,6 +355,11 @@ class EvolutionCoreTest {
             assertTrue(reloaded.derivedFromComposition)
             assertEquals(0L, reloaded.evidenceCount)
             assertEquals(1.5, reloaded.inheritedPriorOutcome, 1e-6)
+            assertEquals(0L, reloaded.localOutcomeSamples)
+
+            // Zero is a meaningful direct-evidence count for a derived hypothesis.
+            val rawLine = tmp.resolve("shared/learned_programs.tsv").readLines().single()
+            assertEquals("0", rawLine.split('\t')[11])
         } finally {
             tmp.deleteRecursively()
         }

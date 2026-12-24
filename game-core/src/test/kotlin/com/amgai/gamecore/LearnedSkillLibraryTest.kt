@@ -783,4 +783,32 @@ class LearnedSkillLibraryTest {
         assertEquals(prior, measured.inheritedPriorOutcome, 1e-6)
     }
 
+
+
+    @Test
+    fun `extracted fragments inherit a prior without claiming direct observations`() {
+        val library = LearnedSkillLibrary()
+        library.observe(
+            "game_fragment_provenance", 1L, ActionType.MOVE_EAST,
+            floatArrayOf(0.1f), 1.0, true, nextStateSignature = 2L
+        )
+        library.observe(
+            "game_fragment_provenance", 2L, ActionType.JUMP,
+            floatArrayOf(0.2f), 1.0, true, nextStateSignature = 3L
+        )
+        library.observe(
+            "game_fragment_provenance", 3L, ActionType.ATTACK,
+            floatArrayOf(0.3f), 1.0, false, nextStateSignature = 4L
+        )
+
+        val fragment = library.snapshot().first {
+            it.skillId.startsWith("fragment_") && it.steps.size == 2
+        }
+        assertTrue(fragment.derivedFromComposition)
+        assertEquals(0L, fragment.evidenceCount)
+        assertEquals(0L, fragment.localOutcomeSamples)
+        assertEquals(0.0, fragment.accumulatedOutcome, 1e-6)
+        assertTrue(fragment.inheritedPriorOutcome > 0.0)
+    }
+
 }

@@ -341,7 +341,8 @@ class ExperienceMemoryStore(val rootDir: File) {
                 sanitizeField(program.sourceGameId.orEmpty()),
                 (if (program.inheritedPriorOutcome.isFinite()) program.inheritedPriorOutcome else 0.0).toString(),
                 program.localOutcomeSamples.toString(),
-                program.evidenceCount.coerceAtLeast(1L).toString(),
+                (if (program.derivedFromComposition) program.evidenceCount.coerceAtLeast(0L)
+                    else program.evidenceCount.coerceAtLeast(1L)).toString(),
                 program.targetCalibrationSamples.coerceAtLeast(0L).toString(),
                 program.derivedFromComposition.toString()
             ).joinToString("\t")
@@ -378,8 +379,9 @@ class ExperienceMemoryStore(val rootDir: File) {
                     inheritedPriorOutcome = fields.getOrNull(9)?.toDoubleOrNull()
                         ?.takeIf { it.isFinite() } ?: 0.0,
                     localOutcomeSamples = fields.getOrNull(10)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
-                    evidenceCount = fields.getOrNull(11)?.toLongOrNull()?.coerceAtLeast(1L)
-                        ?: ((fields[5].toLongOrNull()?.coerceAtLeast(0L) ?: 0L) + 1L),
+                    evidenceCount = fields.getOrNull(11)?.toLongOrNull()?.coerceAtLeast(
+                        if (fields.getOrNull(13)?.toBooleanStrictOrNull() == true) 0L else 1L
+                    ) ?: ((fields[5].toLongOrNull()?.coerceAtLeast(0L) ?: 0L) + 1L),
                     targetCalibrationSamples = fields.getOrNull(12)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
                     // Older TSV rows end at column 12 and remain valid.
                     derivedFromComposition = fields.getOrNull(13)?.toBooleanStrictOrNull() ?: false
