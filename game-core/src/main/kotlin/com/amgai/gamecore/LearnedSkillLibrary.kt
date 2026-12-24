@@ -690,8 +690,18 @@ class LearnedSkillLibrary {
                         measuredOutcomeSum = combinedSum.takeIf { it.isFinite() }
                             ?: previous.measuredOutcomeSum,
                         measuredOutcomeSamples = (
-                            previous.measuredOutcomeSamples + current.measuredOutcomeSamples
-                        ).coerceAtLeast(previous.measuredOutcomeSamples)
+                            previous.measuredOutcomeSamples.coerceAtLeast(0L) +
+                                current.measuredOutcomeSamples.coerceAtLeast(0L)
+                        ).let { if (it < 0L) Long.MAX_VALUE else it },
+                        delayedOutcomeSum = (previous.delayedOutcomeSum + current.delayedOutcomeSum)
+                            .takeIf { it.isFinite() } ?: previous.delayedOutcomeSum,
+                        delayedOutcomeSamples = if (
+                            Long.MAX_VALUE - previous.delayedOutcomeSamples.coerceAtLeast(0L) >=
+                            current.delayedOutcomeSamples.coerceAtLeast(0L)
+                        ) {
+                            previous.delayedOutcomeSamples.coerceAtLeast(0L) +
+                                current.delayedOutcomeSamples.coerceAtLeast(0L)
+                        } else Long.MAX_VALUE
                     )
                 }
             },
