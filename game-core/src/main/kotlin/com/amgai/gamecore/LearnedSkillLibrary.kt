@@ -113,8 +113,9 @@ class LearnedSkillLibrary {
                 activeReplaySnapshots += item
             } else if (item.skillId.startsWith(PENDING_SNAPSHOT_PREFIX)) {
                 // Restore the unfinished route as observations, not as a completed skill.
-                // Per-step rewards are not encoded in the legacy skill format, so recovered
-                // observations carry zero outcome until fresh measured evidence arrives.
+                // The current snapshot format persists immediate and delayed per-step
+                // reward sums and sample counts. Rebuild each observation from those
+                // measurements, then preserve the route aggregate separately below.
                 val restoredSteps = item.steps.mapNotNull { step ->
                     val signature = step.expectedStateSignature ?: return@mapNotNull null
                     val measured = step.measuredOutcomeSamples > 0L &&
