@@ -1,6 +1,8 @@
 package com.amgai.evolution
 
 import com.amgai.aicore.ActionType
+import com.amgai.aicore.NetworkObservation
+import com.amgai.aicore.Transition
 import com.amgai.gamecore.LearnedSkillProgram
 import com.amgai.gamecore.LearnedSkillStep
 import java.nio.file.Files
