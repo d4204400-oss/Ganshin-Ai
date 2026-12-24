@@ -374,4 +374,13 @@ class RealGameBridgeTest {
             it == ActionType.MOVE_NORTH || it == ActionType.EXPLORE_BURST
         })
     }
+    @Test
+    fun `recovery reward requires measurable forward obstacle relief not general pixel motion`() {
+        assertEquals(0.40f, recoveryProgressReward(0.40f, 0.30f)!!, 1e-6f)
+        assertEquals(null, recoveryProgressReward(0.40f, 0.40f))
+        assertEquals(null, recoveryProgressReward(0.40f, 0.39f))
+        assertEquals(null, recoveryProgressReward(0.10f, 0.00f))
+        assertEquals(null, recoveryProgressReward(Float.NaN, 0.10f))
+    }
+
 }
