@@ -36,6 +36,8 @@ class ProgressionExplorationCoordinator(
     private var lastTextFrameTimestamp = Long.MIN_VALUE
     private var lastWorldSignature: Long? = null
     private var activeObjective: QuestObjectiveKind? = null
+    private var activeObjectiveKey: String? = null
+    private var objectiveEpoch = 0
     private var objectiveConfidence = 0f
     private var objectiveStableFrames = 0
 
@@ -45,11 +47,24 @@ class ProgressionExplorationCoordinator(
             questMarkers.add(marker)
             val value = marker.removePrefix(QUEST_PREFIX)
             if (value.startsWith("observed_completion:")) {
+                value.split(':').getOrNull(1)?.toIntOrNull()?.let {
+                    objectiveEpoch = maxOf(objectiveEpoch, it)
+                }
                 activeObjective = null
+                activeObjectiveKey = null
                 objectiveConfidence = 0f
             } else {
+                val activeValue = if (value.startsWith("active:")) {
+                    val parts = value.split(':')
+                    if (parts.size >= 3) {
+                        parts.getOrNull(1)?.toIntOrNull()?.let {
+                            objectiveEpoch = maxOf(objectiveEpoch, it)
+                        }
+                        parts.last()
+                    } else value
+                } else value
                 val restored = runCatching {
-                    QuestObjectiveKind.valueOf(value.uppercase(Locale.ROOT))
+                    QuestObjectiveKind.valueOf(activeValue.uppercase(Locale.ROOT))
                 }.getOrNull()
                 if (restored != null) {
                     activeObjective = restored
@@ -155,20 +170,25 @@ class ProgressionExplorationCoordinator(
             val count = (candidateFrames[key] ?: 0) + 1
             candidateFrames[key] = count
             if (count < REQUIRED_TEXT_FRAMES) continue
-            activeObjective = kind
+            if (activeObjective != kind || activeObjectiveKey != key) {
+                objectiveEpoch++
+                activeObjective = kind
+                activeObjectiveKey = key
+                val marker = QUEST_PREFIX + "active:" + objectiveEpoch + ":" + kind.name.lowercase(Locale.ROOT)
+                if (questMarkers.add(marker)) pendingQuestMarkers.add(marker)
+            }
             objectiveStableFrames = count
             objectiveConfidence = (0.58f + count.coerceAtMost(5) * 0.07f).coerceAtMost(0.93f)
-            val marker = QUEST_PREFIX + kind.name.lowercase(Locale.ROOT)
-            if (questMarkers.add(marker)) pendingQuestMarkers.add(marker)
         }
 
         val completed = lines.any { line ->
             line.confidence >= MIN_TEXT_CONFIDENCE && isCompletionCue(line.text.lowercase(Locale.ROOT))
         }
         if (completed && activeObjective != null) {
-            val marker = QUEST_PREFIX + "observed_completion:" + activeObjective!!.name.lowercase(Locale.ROOT)
+            val marker = QUEST_PREFIX + "observed_completion:" + objectiveEpoch + ":" + activeObjective!!.name.lowercase(Locale.ROOT)
             if (questMarkers.add(marker)) pendingQuestMarkers.add(marker)
             activeObjective = null
+            activeObjectiveKey = null
             objectiveConfidence = 0f
             objectiveStableFrames = 0
         }
