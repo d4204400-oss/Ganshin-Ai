@@ -600,7 +600,7 @@ object AmgaiRuntime {
                         if (marker !in profile.discoveredRoutes) profile.discoveredRoutes.add(marker)
                     }
                     while (profile.learnedStrategies.size > 64) profile.learnedStrategies.removeAt(0)
-                    while (profile.discoveredRoutes.size > 80) profile.discoveredRoutes.removeAt(0)
+                    while (profile.discoveredRoutes.size > 1024) profile.discoveredRoutes.removeAt(0)
                     // A measured dispatched step is persisted moments later by
                     // recordActionOutcome(); save immediately only when that path
                     // will be skipped, avoiding a second disk write per gameplay tick.
