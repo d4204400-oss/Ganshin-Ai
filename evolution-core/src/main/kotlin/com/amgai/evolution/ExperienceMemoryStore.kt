@@ -273,6 +273,24 @@ class ExperienceMemoryStore(val rootDir: File) {
     }
 
     /**
+     * Returns a bounded prior signal from durable measured outcomes, or null before
+     * an action has any recorded evidence. This lets live adaptation reuse prior sessions.
+     */
+    @Synchronized
+    fun actionOutcomePriorSignal(gameId: String, actionName: String): Float? {
+        val action = actionName.takeIf { it.matches(Regex("[A-Z0-9_]{1,64}")) } ?: return null
+        val mem = loadOrCreateProfile(gameId)
+        val samples = mem.actionOutcomeSamples[action]?.coerceAtLeast(0L) ?: return null
+        if (samples == 0L) return null
+        val rewardSum = mem.actionOutcomeRewardSum[action]?.takeIf { it.isFinite() } ?: 0.0
+        val stateChanges = mem.actionOutcomeStateChanges[action]?.coerceIn(0L, samples) ?: 0L
+        val meanReward = rewardSum / samples.toDouble()
+        val changeRate = stateChanges.toDouble() / samples.toDouble()
+        return (kotlin.math.tanh(meanReward) * 0.5 + changeRate * 0.15)
+            .toFloat().coerceIn(-0.5f, 0.65f)
+    }
+
+    /**
      * Records a completed valid episode into the game's isolated history and logs the exact learning event type.
      * Rejects empty (0-step) or non-finite records so incomplete experiences cannot corrupt long-term statistics.
      */
