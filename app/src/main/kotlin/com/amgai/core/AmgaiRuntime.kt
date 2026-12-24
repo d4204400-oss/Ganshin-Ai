@@ -387,7 +387,7 @@ object AmgaiRuntime {
                     memoryStore.saveControlBindings(activeGid, controlTracker.allBindings())
                     memoryStore.saveDiscoveredStates(activeGid, realGameController.exportDiscoveredSignatures())
                     learnedSkillLibrary.flushPending(activeGid)
-            memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
+                    memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
                     memoryStore.recordEpisode(
                         EpisodeRecord(
                             timestampMs = System.currentTimeMillis(),

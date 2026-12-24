@@ -1,6 +1,7 @@
 package com.amgai.gamecore
 
 import com.amgai.aicore.ActionType
+import kotlin.math.roundToInt
 
 /**
  * A reusable behavior discovered from observed gameplay.
@@ -49,6 +50,8 @@ class LearnedSkillLibrary {
         items.forEach { programs[it.skillId] = it }
         activeSkillId = null
         activeStepIndex = 0
+        currentTriggerByGame.clear()
+        completedSkillsByGame.clear()
     }
 
     @Synchronized
@@ -155,7 +158,13 @@ class LearnedSkillLibrary {
             append('_')
             append(signature.toULong().toString(16))
             append('_')
-            append(steps.joinToString("") { it.action.index.toString(16) })
+            append(steps.joinToString("_") { step ->
+                val continuousSignature = step.continuousAction.joinToString(",") { value ->
+                    // Quantize to 0.05 increments: ignore tiny frame noise but retain distinct steering.
+                    (value * 20f).roundToInt().toString(16)
+                }
+                "${step.action.index.toString(16)}[$continuousSignature]"
+            })
         }
         val outcome = history.sumOf { it.outcome }
         val old = programs[id]

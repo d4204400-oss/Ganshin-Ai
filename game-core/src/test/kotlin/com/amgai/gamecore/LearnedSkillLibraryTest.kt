@@ -88,4 +88,27 @@ class LearnedSkillLibraryTest {
         assertNotNull(restored.nextStep("game_b", 7L))
         assertTrue(restored.snapshot().single().steps.size == 3)
     }
+    @Test
+    fun `different continuous controls produce distinct learned skills`() {
+        val library = LearnedSkillLibrary()
+        library.observe("game_controls", 5L, ActionType.MOVE_NORTH, floatArrayOf(0.10f, 0.20f), 0.4, true)
+        library.observe("game_controls", 5L, ActionType.MOVE_NORTH, floatArrayOf(0.80f, 0.90f), 0.6, true)
+
+        assertEquals(2, library.size())
+        val first = library.nextStep("game_controls", 5L)
+        val second = library.nextStep("game_controls", 5L)
+        assertNotNull(first)
+        assertNotNull(second)
+        assertTrue(first!!.continuousAction != second!!.continuousAction)
+    }
+
+    @Test
+    fun `nearby continuous controls reuse a quantized skill signature`() {
+        val library = LearnedSkillLibrary()
+        library.observe("game_quantized", 6L, ActionType.MOVE_EAST, floatArrayOf(0.101f), 0.2, true)
+        library.observe("game_quantized", 6L, ActionType.MOVE_EAST, floatArrayOf(0.102f), 0.3, true)
+
+        assertEquals(1, library.size())
+        assertEquals(0.5, library.snapshot().single().accumulatedOutcome, 1e-6)
+    }
 }
