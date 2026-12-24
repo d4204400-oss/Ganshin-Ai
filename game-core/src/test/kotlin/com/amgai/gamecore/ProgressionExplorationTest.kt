@@ -603,4 +603,38 @@ class ProgressionExplorationTest {
         }
     }
 
+    @Test
+    fun restoredWorldMemoryRedirectsExplorationAfterRepeatedlySeeingKnownScene() {
+        val original = ProgressionExplorationCoordinator()
+        original.observe(emptyList(), 0L, null, 4242L)
+        val persistedWorldHistory = original.drainNewWorldMarkers()
+        assertTrue(persistedWorldHistory.any { it == "amgai:world:scene:4242" })
+
+        val restored = ProgressionExplorationCoordinator()
+        restored.restore(emptyList(), persistedWorldHistory)
+
+        val first = restored.observe(emptyList(), 0L, null, 4242L)
+        val second = restored.observe(emptyList(), 0L, null, 4242L)
+        val repeated = restored.observe(emptyList(), 0L, null, 4242L)
+
+        assertTrue(first.actionBias[ActionType.EXPLORE_BURST.index] >
+            repeated.actionBias[ActionType.EXPLORE_BURST.index])
+        assertTrue(second.actionBias[ActionType.EXPLORE_BURST.index] >=
+            repeated.actionBias[ActionType.EXPLORE_BURST.index])
+        assertTrue(repeated.actionBias[ActionType.MOVE_WEST.index] > 0f)
+        assertTrue(repeated.actionBias[ActionType.CAM_LEFT.index] > 0f)
+    }
+
+    @Test
+    fun discoveringDifferentSceneResetsRepeatedViewExplorationNudge() {
+        val coordinator = ProgressionExplorationCoordinator()
+        repeat(4) { coordinator.observe(emptyList(), 0L, null, 4242L) }
+        val revisiting = coordinator.guidance()
+        assertTrue(revisiting.actionBias[ActionType.MOVE_WEST.index] > 0f)
+
+        val newScene = coordinator.observe(emptyList(), 0L, null, 4243L)
+        assertEquals(0f, newScene.actionBias[ActionType.MOVE_WEST.index], 1e-6f)
+        assertEquals(0.14f, newScene.actionBias[ActionType.EXPLORE_BURST.index], 1e-6f)
+    }
+
 }
