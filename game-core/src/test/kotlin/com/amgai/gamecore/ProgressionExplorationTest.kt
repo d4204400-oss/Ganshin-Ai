@@ -214,7 +214,7 @@ class ProgressionExplorationTest {
         tracker.update(listOf(detection(0.28f)))
         val stationary = tracker.update(listOf(detection(0.28f))).single()
         assertEquals(1, stationary.motionEvidence)
-        assertEquals("enemy_candidate", stationary.box.label)
+        assertEquals("blue_actor_candidate", stationary.box.label)
     }
 
     @Test
