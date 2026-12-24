@@ -340,7 +340,7 @@ class RealGameController(
         check(trajectoryBuffer.isEmpty()) {
             "Cannot restore pending transitions into a non-empty controller buffer."
         }
-        require(transitions.size < batchTrainSize) {
+        require(transitions.size <= batchTrainSize) {
             "Persisted pending trajectory must be smaller than the configured training batch."
         }
         transitions.forEachIndexed { index, transition ->
