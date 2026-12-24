@@ -34,6 +34,7 @@ class ProgressionExplorationCoordinator(
     private val questMarkers = linkedSetOf<String>()
     private val candidateFrames = linkedMapOf<String, Int>()
     private var lastTextFrameTimestamp = Long.MIN_VALUE
+    private var lastWorldSignature: Long? = null
     private var activeObjective: QuestObjectiveKind? = null
     private var objectiveConfidence = 0f
     private var objectiveStableFrames = 0
@@ -59,7 +60,12 @@ class ProgressionExplorationCoordinator(
         }
         worldHistory.filter { it.startsWith(WORLD_PREFIX) }.forEach { marker ->
             landmarkMarkers.add(marker)
-            marker.substringAfterLast(':').toLongOrNull()?.let(seenSignatures::add)
+            if (marker.startsWith(WORLD_PREFIX + "scene:")) {
+                marker.substringAfterLast(':').toLongOrNull()?.let {
+                    seenSignatures.add(it)
+                    lastWorldSignature = it
+                }
+            }
         }
         trimSignatures()
     }
@@ -173,10 +179,18 @@ class ProgressionExplorationCoordinator(
     }
 
     private fun observeWorld(scene: SceneAnalysis?, stateSignature: Long?) {
-        if (stateSignature != null && seenSignatures.add(stateSignature)) {
-            val marker = WORLD_PREFIX + "scene:" + stateSignature
-            if (landmarkMarkers.add(marker)) pendingWorldMarkers.add(marker)
-            trimSignatures()
+        if (stateSignature != null) {
+            val previous = lastWorldSignature
+            if (seenSignatures.add(stateSignature)) {
+                val marker = WORLD_PREFIX + "scene:" + stateSignature
+                if (landmarkMarkers.add(marker)) pendingWorldMarkers.add(marker)
+                trimSignatures()
+            }
+            if (previous != null && previous != stateSignature) {
+                val edge = WORLD_PREFIX + "edge:" + previous + ">" + stateSignature
+                if (landmarkMarkers.add(edge)) pendingWorldMarkers.add(edge)
+            }
+            lastWorldSignature = stateSignature
         }
         scene?.trackedEntities.orEmpty()
             .asSequence()
@@ -185,7 +199,13 @@ class ProgressionExplorationCoordinator(
             .filter { it in KNOWN_LANDMARK_LABELS }
             .distinct()
             .forEach { label ->
-                val marker = WORLD_PREFIX + "landmark:" + label
+                val entity = scene.trackedEntities.firstOrNull {
+                    it.missedFrames == 0 && it.ageFrames >= 2 &&
+                        it.box.confidence >= 0.54f && it.box.label == label
+                } ?: return@forEach
+                val x = (entity.box.centerX * 10f).toInt().coerceIn(0, 10)
+                val y = (entity.box.centerY * 10f).toInt().coerceIn(0, 10)
+                val marker = WORLD_PREFIX + "landmark:" + label + ":$x:$y"
                 if (landmarkMarkers.add(marker)) pendingWorldMarkers.add(marker)
             }
     }
