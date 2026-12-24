@@ -389,11 +389,23 @@ object AmgaiRuntime {
         }
 
         realGameJob = runtimeScope.launch {
+            var lastOcrFrameTimestampMs = 0L
+            var latestRecognizedText = emptyList<com.amgai.gamecore.RecognizedText>()
             var lastSaveMs = System.currentTimeMillis()
             var pendingGameId = pendingSessionGameId.ifBlank { currentControlGameId }
             var episodeIdx = memoryStore.loadOrCreateProfile(pendingGameId).episodesPlayed + 1
 
             while (isActive) {
+                val ocrFrameTimestamp = frameSource.latestFrameTimestampMs()
+                if (ocrFrameTimestamp > 0L && ocrFrameTimestamp - lastOcrFrameTimestampMs >= 1200L) {
+                    val ocrFrame = frameSource.latestFrame()
+                    if (ocrFrame != null) {
+                        latestRecognizedText = runCatching {
+                            OnDeviceTextRecognizer.recognize(ocrFrame)
+                        }.getOrDefault(latestRecognizedText)
+                        lastOcrFrameTimestampMs = ocrFrameTimestamp
+                    }
+                }
                 var activeGid = currentControlGameId
                 val tsAtStart = frameSource.latestFrameTimestampMs()
                 val stepContext = synchronized(networkLock) {
@@ -419,7 +431,8 @@ object AmgaiRuntime {
                                 Thread.sleep(40L)
                             }
                         },
-                        rng = Random
+                        rng = Random,
+                        recognizedText = latestRecognizedText
                     )
                     Triple(stepGameId, measuredStep, stepController to controlTracker)
                 }

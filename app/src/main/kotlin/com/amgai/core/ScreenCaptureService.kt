@@ -130,7 +130,9 @@ class ScreenCaptureService : Service() {
         val dm = resources.displayMetrics
         val dw = dm.widthPixels.coerceAtLeast(1)
         val dh = dm.heightPixels.coerceAtLeast(1)
-        val maxDim = 192f
+        // Keep enough source detail for bundled on-device OCR; SceneAnalyzer still reduces
+        // the image to its fixed network grid, so checkpoint dimensions remain unchanged.
+        val maxDim = 640f
         val scale = maxDim / maxOf(dw, dh).toFloat()
         // Keep even dimensions >= 64 preserving screen aspect ratio for accurate normalized coordinates
         val w = (((dw * scale).toInt() / 2) * 2).coerceIn(64, 192)

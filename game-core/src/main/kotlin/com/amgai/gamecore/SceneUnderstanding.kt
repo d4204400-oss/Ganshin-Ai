@@ -37,6 +37,12 @@ data class NormalizedBox(
 /**
  * Structured understanding extracted from a single game frame.
  */
+data class RecognizedText(
+    val text: String,
+    val box: NormalizedBox,
+    val confidence: Float = 1f
+)
+
 data class SceneAnalysis(
     val observation: NetworkObservation,
     val motionEnergy: Float,
@@ -47,7 +53,8 @@ data class SceneAnalysis(
     val estimatedHealthBarRatio: Float,
     val uiOverlayRatio: Float,
     val frameChanged: Boolean,
-    val frontObstacleDensity: Float = 0f
+    val frontObstacleDensity: Float = 0f,
+    val recognizedText: List<RecognizedText> = emptyList()
 )
 
 /**

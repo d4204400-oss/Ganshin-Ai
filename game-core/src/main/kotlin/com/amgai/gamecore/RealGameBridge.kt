@@ -194,7 +194,8 @@ class RealGameController(
         actionBias: FloatArray? = null,
         trainWhilePlaying: Boolean = true,
         waitAfterAction: () -> Unit = {},
-        rng: Random = Random.Default
+        rng: Random = Random.Default,
+        recognizedText: List<RecognizedText> = emptyList()
     ): RealGameStepResult {
         if (!frameSource.isActive()) {
             return RealGameStepResult(
@@ -274,7 +275,7 @@ class RealGameController(
         }
 
         // Run first pass to compute pure visual telemetry, then feed cleanly into network
-        val preliminary = sceneAnalyzer.analyze(frameBefore)
+        val preliminary = sceneAnalyzer.analyze(frameBefore).copy(recognizedText = recognizedText)
         val telemetry = buildVisualTelemetry(
             preliminary,
             consecutiveStuckCount,
