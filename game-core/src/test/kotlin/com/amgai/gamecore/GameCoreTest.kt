@@ -42,6 +42,22 @@ class GameCoreTest {
     }
 
     @Test
+    fun `single cell color proposals stay weak until spatially supported`() {
+        val single = SceneEntityTracker().update(listOf(
+            NormalizedBox(0.20f, 0.30f, 0.05f, 0.05f, "enemy_or_hazard", 0.58f)
+        )).single()
+        assertTrue("A lone color cell must not qualify as a reliable hostile", single.box.confidence < 0.54f)
+
+        val supported = SceneEntityTracker().update(listOf(
+            NormalizedBox(0.20f, 0.30f, 0.05f, 0.05f, "enemy_or_hazard", 0.58f),
+            NormalizedBox(0.25f, 0.30f, 0.05f, 0.05f, "enemy_or_hazard", 0.58f),
+            NormalizedBox(0.20f, 0.35f, 0.05f, 0.05f, "enemy_or_hazard", 0.58f),
+            NormalizedBox(0.25f, 0.35f, 0.05f, 0.05f, "enemy_or_hazard", 0.58f)
+        )).single()
+        assertTrue("Spatially supported regions may accumulate stronger evidence", supported.box.confidence > single.box.confidence)
+    }
+
+    @Test
     fun `entity tracker expires objects after bounded missed frames`() {
         val tracker = SceneEntityTracker(maxMissedFrames = 1)
         tracker.update(listOf(NormalizedBox(0.2f, 0.2f, 0.1f, 0.1f, "chest_or_reward", 0.9f)))
