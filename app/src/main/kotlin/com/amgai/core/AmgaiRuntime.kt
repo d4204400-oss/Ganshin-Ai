@@ -484,9 +484,9 @@ object AmgaiRuntime {
 
         realGameJob = runtimeScope.launch {
             var lastOcrFrameTimestampMs = 0L
-            val latestRecognizedText = java.util.concurrent.atomic.AtomicReference<Pair<Long, List<com.amgai.gamecore.RecognizedText>>?>(null)
+            val latestRecognizedText = java.util.concurrent.atomic.AtomicReference<Triple<Long, String, List<com.amgai.gamecore.RecognizedText>>?>(null)
             val hudTextTracker = HudTextTracker()
-            val latestHudEvents = java.util.concurrent.atomic.AtomicReference<List<String>>(emptyList())
+            val latestHudEvents = java.util.concurrent.atomic.AtomicReference<Pair<String, List<String>>?>(null)
             var ocrJob: Job? = null
             var lastSaveMs = System.currentTimeMillis()
             var pendingGameId = pendingSessionGameId.ifBlank { currentControlGameId }
@@ -504,15 +504,18 @@ object AmgaiRuntime {
                         lastOcrFrameTimestampMs = ocrFrameTimestamp
                         // OCR runs as a single child task; the gameplay loop consumes the
                         // latest completed result and never waits for ML Kit inference.
+                        val ocrGameId = currentControlGameId
                         ocrJob = launch(Dispatchers.Default) {
                             val recognized = runCatching {
                                 OnDeviceTextRecognizer.recognize(ocrFrame)
                             }.getOrNull()
-                            if (recognized != null) {
-                                latestRecognizedText.set(ocrFrameTimestamp to recognized)
+                            // Tag every asynchronous result with the game that owned
+                            // its source frame; consumers reject late results after a switch.
+                            if (recognized != null && currentControlGameId == ocrGameId) {
+                                latestRecognizedText.set(Triple(ocrFrameTimestamp, ocrGameId, recognized))
                                 val transitions = hudTextTracker.update(recognized)
                                     .map { "hud_transition:${it.semanticTag}:${it.transition}" }
-                                if (transitions.isNotEmpty()) latestHudEvents.set(transitions)
+                                if (transitions.isNotEmpty()) latestHudEvents.set(ocrGameId to transitions)
                             }
                         }
                     }
@@ -544,8 +547,11 @@ object AmgaiRuntime {
                         },
                         rng = Random,
                         recognizedText = latestRecognizedText.get()
-                            ?.takeIf { (frameSource.latestFrameTimestampMs() - it.first) in 0L..3000L }
-                            ?.second
+                            ?.takeIf {
+                                it.second == stepGameId &&
+                                    (frameSource.latestFrameTimestampMs() - it.first) in 0L..3000L
+                            }
+                            ?.third
                             .orEmpty()
                     )
                     Triple(stepGameId, measuredStep, stepController to controlTracker)
@@ -593,7 +599,7 @@ object AmgaiRuntime {
                     ocrJob = null
                     lastOcrFrameTimestampMs = 0L
                     latestRecognizedText.set(null)
-                    latestHudEvents.set(emptyList())
+                    latestHudEvents.set(null)
                     hudTextTracker.reset()
                 }
 
@@ -637,7 +643,9 @@ object AmgaiRuntime {
                 val sceneEvents = step.analysis?.temporalEvents.orEmpty().map { event ->
                     "scene_transition:${event.label}:${event.transition}"
                 }
-                val experienceMarkers = latestHudEvents.getAndSet(emptyList()) + sceneEvents
+                val hudSnapshot = latestHudEvents.getAndSet(null)
+                val experienceMarkers =
+                    hudSnapshot?.takeIf { it.first == activeGid }?.second.orEmpty() + sceneEvents
                 if (experienceMarkers.isNotEmpty()) {
                     val profile = memoryStore.loadOrCreateProfile(activeGid)
                     var profileChanged = false
