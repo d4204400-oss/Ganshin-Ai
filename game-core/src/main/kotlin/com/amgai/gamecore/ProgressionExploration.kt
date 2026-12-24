@@ -154,6 +154,7 @@ class ProgressionExplorationCoordinator(
     private var targetApproachTrend = 0f
     private var targetStallFrames = 0
     private var objectiveStableFrames = 0
+    private var activeObjectiveMissingFrames = 0
 
     @Synchronized
     fun restore(questHistory: Collection<String>, worldHistory: Collection<String>) {
@@ -402,6 +403,22 @@ class ProgressionExplorationCoordinator(
         }
         candidateFrames.keys.retainAll(observedKeys)
 
+        // The objective prompt can disappear when a quest is completed, the HUD
+        // changes, or the player enters another screen. Do not keep steering toward
+        // an objective that has vanished from several distinct fresh OCR frames.
+        if (activeObjectiveKey != null && activeObjectiveKey !in observedKeys) {
+            activeObjectiveMissingFrames++
+            if (activeObjectiveMissingFrames >= OBJECTIVE_MISSING_FRAMES_TO_CLEAR) {
+                activeObjective = null
+                activeObjectiveKey = null
+                objectiveConfidence = 0f
+                objectiveStableFrames = 0
+                activeObjectiveMissingFrames = 0
+            }
+        } else if (activeObjectiveKey != null) {
+            activeObjectiveMissingFrames = 0
+        }
+
         for ((kind, normalized) in candidates) {
             val key = "${kind.name}:${normalized.take(72)}"
             val count = (candidateFrames[key] ?: 0) + 1
@@ -411,6 +428,7 @@ class ProgressionExplorationCoordinator(
                 objectiveEpoch++
                 activeObjective = kind
                 activeObjectiveKey = key
+                activeObjectiveMissingFrames = 0
                 val marker = QUEST_PREFIX + "active:" + objectiveEpoch + ":" + kind.name.lowercase(Locale.ROOT)
                 if (questMarkers.add(marker)) pendingQuestMarkers.add(marker)
             }
@@ -428,6 +446,7 @@ class ProgressionExplorationCoordinator(
             activeObjectiveKey = null
             objectiveConfidence = 0f
             objectiveStableFrames = 0
+            activeObjectiveMissingFrames = 0
             candidateFrames.clear()
         }
         while (candidateFrames.size > 32) {
@@ -964,6 +983,7 @@ class ProgressionExplorationCoordinator(
         private const val APPROACH_PROGRESS_EPSILON = 0.08f
         private const val MIN_TEXT_CONFIDENCE = 0.68f
         private const val REQUIRED_TEXT_FRAMES = 2
+        private const val OBJECTIVE_MISSING_FRAMES_TO_CLEAR = 4
         private const val QUEST_PREFIX = "amgai:quest:"
         private const val WORLD_PREFIX = "amgai:world:"
         private val KNOWN_LANDMARK_LABELS = setOf(
