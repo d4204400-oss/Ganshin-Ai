@@ -547,7 +547,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                 val vector = step.continuousAction.joinToString(",") { value ->
                     if (value.isFinite()) value.toString() else "0.0"
                 }
-                "${step.action.name}:$vector:${step.expectedStateSignature ?: ""}:${step.nextStateSignature ?: ""}:${if (step.measuredOutcomeSum.isFinite()) step.measuredOutcomeSum else 0.0}:${step.measuredOutcomeSamples.coerceAtLeast(0L)}"
+                "${step.action.name}:$vector:${step.expectedStateSignature ?: ""}:${step.nextStateSignature ?: ""}:${if (step.measuredOutcomeSum.isFinite()) step.measuredOutcomeSum else 0.0}:${step.measuredOutcomeSamples.coerceAtLeast(0L)}:${if (step.delayedOutcomeSum.isFinite()) step.delayedOutcomeSum else 0.0}:${step.delayedOutcomeSamples.coerceAtLeast(0L)}"
             }
             listOf(
                 sanitizeField(program.skillId),
@@ -634,7 +634,12 @@ class ExperienceMemoryStore(val rootDir: File) {
                         val nextState = parts.getOrNull(3)?.toLongOrNull()
                         val outcomeSum = parts.getOrNull(4)?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
                         val outcomeSamples = parts.getOrNull(5)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
-                        LearnedSkillStep(action, vector, expectedState, nextState, outcomeSum, outcomeSamples)
+                        val delayedSum = parts.getOrNull(6)?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
+                        val delayedSamples = parts.getOrNull(7)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+                        LearnedSkillStep(
+                            action, vector, expectedState, nextState, outcomeSum, outcomeSamples,
+                            delayedSum, delayedSamples
+                        )
                     }.getOrNull()
                 }
                 LearnedSkillProgram(
