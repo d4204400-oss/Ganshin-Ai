@@ -240,8 +240,11 @@ class GameAccessibilityService : AccessibilityService() {
                         (cy + dy * h).coerceIn(10f, (h - 10).toFloat())
                     )
                 }
+                // Camera calibration has its own hold duration. Reusing the longer
+                // joystick duration can over-rotate the view during sustained movement.
+                val cameraDuration = cameraBinding.holdMs.coerceIn(40L, 650L)
                 gestureBuilder.addStroke(
-                    GestureDescription.StrokeDescription(cameraPath, 0L, duration)
+                    GestureDescription.StrokeDescription(cameraPath, 0L, cameraDuration)
                 )
             }
         }
