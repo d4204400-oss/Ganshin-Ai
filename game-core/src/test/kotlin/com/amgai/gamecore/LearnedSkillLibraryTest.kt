@@ -1208,4 +1208,41 @@ class LearnedSkillLibraryTest {
         )
     }
 
+    @Test
+    fun `measured failed branch loses preference to a better alternative after equal trials`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "branch_a",
+                gameId = "game_feedback",
+                triggerSignature = 10L,
+                steps = listOf(LearnedSkillStep(ActionType.MOVE_NORTH)),
+                accumulatedOutcome = 8.0,
+                evidenceCount = 2L
+            ),
+            LearnedSkillProgram(
+                skillId = "branch_b",
+                gameId = "game_feedback",
+                triggerSignature = 10L,
+                steps = listOf(LearnedSkillStep(ActionType.MOVE_EAST)),
+                accumulatedOutcome = 2.0,
+                evidenceCount = 2L
+            )
+        ))
+
+        // The stronger historical branch is tried first.
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_feedback", 10L)?.action)
+        library.recordReplayOutcome("game_feedback", -6.0)
+
+        // Visit another state and return to the same trigger to unlock alternatives.
+        library.nextStep("game_feedback", 11L)
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("game_feedback", 10L)?.action)
+        library.recordReplayOutcome("game_feedback", 2.0)
+
+        // Both branches now have one replay. Their measured averages, not their
+        // original priors, determine which one is preferred on the next visit.
+        library.nextStep("game_feedback", 11L)
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("game_feedback", 10L)?.action)
+    }
+
 }
