@@ -474,7 +474,7 @@ object AmgaiRuntime {
                                 totalReward = pendingSessionExt + pendingSessionInt,
                                 extrinsicReward = pendingSessionExt,
                                 intrinsicReward = pendingSessionInt,
-                                explorationCoverage = 0.0,
+                                explorationCoverage = 0.0f,
                                 enemiesDefeated = 0,
                                 itemsCollected = 0,
                                 puzzlesSolved = 0,
@@ -591,12 +591,13 @@ object AmgaiRuntime {
                     if (profileChanged) memoryStore.saveProfile(profile)
                 }
 
+                val sampledPolicyAction = step.policyAction
                 if (step.dispatched && step.outcomeMeasured &&
-                    step.policyAction != null && step.policyActionExecuted
+                    sampledPolicyAction != null && step.policyActionExecuted
                 ) {
                     evolutionSystem.observeRealGameplay(
                         gameId = activeGid,
-                        action = step.policyAction,
+                        action = sampledPolicyAction,
                         intrinsicReward = step.intrinsicReward,
                         noveltyScore = step.noveltyScore,
                         stateChanged = step.stateChanged,
@@ -642,7 +643,7 @@ object AmgaiRuntime {
                             totalReward = pendingSessionExt + pendingSessionInt,
                             extrinsicReward = pendingSessionExt,
                             intrinsicReward = pendingSessionInt,
-                            explorationCoverage = 0.0, // No fixed exploration target is defined.
+                            explorationCoverage = 0.0f, // No fixed exploration target is defined.
                             enemiesDefeated = 0,
                             itemsCollected = 0,
                             puzzlesSolved = 0,
@@ -670,7 +671,7 @@ object AmgaiRuntime {
                             totalReward = pendingSessionExt + pendingSessionInt,
                             extrinsicReward = pendingSessionExt,
                             intrinsicReward = pendingSessionInt,
-                            explorationCoverage = 0.0, // No fixed exploration target is defined.
+                            explorationCoverage = 0.0f, // No fixed exploration target is defined.
                             enemiesDefeated = 0,
                             itemsCollected = 0,
                             puzzlesSolved = 0,
@@ -773,7 +774,7 @@ object AmgaiRuntime {
                                 totalReward = pendingSessionExt + pendingSessionInt,
                                 extrinsicReward = pendingSessionExt,
                                 intrinsicReward = pendingSessionInt,
-                                explorationCoverage = 0.0,
+                                explorationCoverage = 0.0f,
                                 enemiesDefeated = 0,
                                 itemsCollected = 0,
                                 puzzlesSolved = 0,
