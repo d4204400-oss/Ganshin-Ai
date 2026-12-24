@@ -161,7 +161,7 @@ object CheckpointIO {
         val backup = backupFile(file)
         try {
             return load(backup)
-        } catch (backupFailure: Throwable) {
+        } catch (backupFailure: Exception) {
             primaryFailure.addSuppressed(backupFailure)
             throw primaryFailure
         }
