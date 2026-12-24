@@ -215,7 +215,7 @@ object CheckpointIO {
             val optSteps = inp.readLong()
             require(cumDelta.isFinite() && cumDelta >= 0.0 && lastLoss.isFinite() &&
                 lr.isFinite() && lr > 0f && wd.isFinite() && wd >= 0f &&
-                maxGradNorm.isFinite() && maxGradNorm > 0f &&
+                maxGradNorm.isFinite() && maxGradNorm >= 0f &&
                 net.totalTrainSteps >= 0L && net.totalEnvironmentSteps >= 0L && optSteps >= 0L
             ) {
                 "Checkpoint metadata contains invalid numeric values"
