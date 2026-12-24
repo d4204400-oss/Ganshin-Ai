@@ -49,7 +49,15 @@ class GameConversationEngine {
             else -> ConversationIntent.UNKNOWN
         }
         if (intent != ConversationIntent.CONTINUE && intent != ConversationIntent.UNKNOWN) {
-            previousIntent = intent
+            if (intent in setOf(
+                    ConversationIntent.START_REAL_GAME,
+                    ConversationIntent.START_SIMULATION,
+                    ConversationIntent.EVOLUTION,
+                    ConversationIntent.DEVELOPMENT
+                )
+            ) {
+                previousIntent = intent
+            }
             previousTopic = when (intent) {
                 ConversationIntent.START_REAL_GAME -> "Genshin Impact"
                 ConversationIntent.START_SIMULATION -> "المحاكاة"
