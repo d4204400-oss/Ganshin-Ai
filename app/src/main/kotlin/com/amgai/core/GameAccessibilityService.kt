@@ -219,15 +219,20 @@ class GameAccessibilityService : AccessibilityService() {
             val cameraBinding = runCatching {
                 AmgaiRuntime.controlTracker.getBinding(cameraAction)
             }.getOrNull()
-            if (cameraBinding != null) {
-                val cameraNormX = cameraBinding.normX.takeIf { it.isFinite() }?.coerceIn(0.05f, 0.95f) ?: 0.62f
-                val cameraNormY = cameraBinding.normY.takeIf { it.isFinite() }?.coerceIn(0.05f, 0.95f) ?: 0.42f
+            if (cameraBinding != null &&
+                cameraBinding.normX.isFinite() &&
+                cameraBinding.normY.isFinite() &&
+                cameraBinding.swipeDx.isFinite() &&
+                cameraBinding.swipeDy.isFinite()
+            ) {
+                // A broken camera calibration must not fall back to a guessed screen
+                // location. Keep the primary movement stroke, and omit only camera input.
+                val cameraNormX = cameraBinding.normX.coerceIn(0.05f, 0.95f)
+                val cameraNormY = cameraBinding.normY.coerceIn(0.05f, 0.95f)
                 val cx = (cameraNormX * w).coerceIn(10f, (w - 10).toFloat())
                 val cy = (cameraNormY * h).coerceIn(10f, (h - 10).toFloat())
-                val cameraSwipeDx = cameraBinding.swipeDx.takeIf { it.isFinite() } ?: 0f
-                val cameraSwipeDy = cameraBinding.swipeDy.takeIf { it.isFinite() } ?: 0f
-                val dx = (cameraSwipeDx + cameraX * 0.10f).coerceIn(-0.24f, 0.24f)
-                val dy = (cameraSwipeDy + cameraY * 0.10f).coerceIn(-0.24f, 0.24f)
+                val dx = (cameraBinding.swipeDx + cameraX * 0.10f).coerceIn(-0.24f, 0.24f)
+                val dy = (cameraBinding.swipeDy + cameraY * 0.10f).coerceIn(-0.24f, 0.24f)
                 val cameraPath = Path().apply {
                     moveTo(cx, cy)
                     lineTo(
