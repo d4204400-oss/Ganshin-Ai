@@ -945,6 +945,15 @@ class LearnedSkillLibrary {
                                 ) {
                                     oldStep.measuredOutcomeSamples.coerceAtLeast(0L) +
                                         newStep.measuredOutcomeSamples.coerceAtLeast(0L)
+                                } else Long.MAX_VALUE,
+                                delayedOutcomeSum = (oldStep.delayedOutcomeSum + newStep.delayedOutcomeSum)
+                                    .takeIf { it.isFinite() } ?: oldStep.delayedOutcomeSum,
+                                delayedOutcomeSamples = if (
+                                    Long.MAX_VALUE - oldStep.delayedOutcomeSamples.coerceAtLeast(0L) >=
+                                    newStep.delayedOutcomeSamples.coerceAtLeast(0L)
+                                ) {
+                                    oldStep.delayedOutcomeSamples.coerceAtLeast(0L) +
+                                        newStep.delayedOutcomeSamples.coerceAtLeast(0L)
                                 } else Long.MAX_VALUE
                             )
                         }
