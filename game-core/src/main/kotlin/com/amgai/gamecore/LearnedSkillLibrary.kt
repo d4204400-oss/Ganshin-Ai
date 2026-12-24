@@ -403,20 +403,25 @@ class LearnedSkillLibrary {
      */
     private fun selectionScore(program: LearnedSkillProgram): Double {
         val routeScore = skillScore(program)
-        var weightedOutcome = 0.0
+        var weightedMean = 0.0
         var sampleCount = 0L
         for (step in program.steps) {
             val samples = step.measuredOutcomeSamples.coerceAtLeast(0L)
             if (samples == 0L || !step.measuredOutcomeSum.isFinite()) continue
             val average = step.measuredOutcomeSum / samples.toDouble()
             if (!average.isFinite()) continue
-            weightedOutcome += average * samples.toDouble()
-            sampleCount = (sampleCount + samples).coerceAtMost(Long.MAX_VALUE)
+            val nextCount = (sampleCount + samples).coerceAtMost(Long.MAX_VALUE)
+            val oldWeight = sampleCount.toDouble() / nextCount.toDouble()
+            val newWeight = samples.toDouble() / nextCount.toDouble()
+            // A normalized online mean avoids multiplying a large finite reward
+            // by its sample count, which could overflow and discard valid evidence.
+            weightedMean = weightedMean * oldWeight + average * newWeight
+            sampleCount = nextCount
         }
-        if (sampleCount <= 0L || !weightedOutcome.isFinite()) return routeScore
+        if (sampleCount <= 0L || !weightedMean.isFinite()) return routeScore
         // A step backed by ten observations contributes ten times as much as a
         // one-off measurement; sparse steps cannot dominate a well-observed route.
-        val stepScore = weightedOutcome / sampleCount.toDouble()
+        val stepScore = weightedMean
         val confidence = sampleCount.toDouble() / (sampleCount.toDouble() + 2.0)
         return routeScore * (1.0 - confidence) + stepScore * confidence
     }
