@@ -146,6 +146,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        voiceManager.stopListening()
         super.onPause()
         AmgaiRuntime.saveActiveCheckpoint()
     }
