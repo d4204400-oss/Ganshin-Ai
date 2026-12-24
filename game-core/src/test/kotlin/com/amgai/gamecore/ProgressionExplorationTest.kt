@@ -711,4 +711,43 @@ class ProgressionExplorationTest {
         assertTrue(coordinator.drainNewWorldMarkers().none { it.contains(":resource:likely_collected:") })
     }
 
+    @Test
+    fun measuredTransitionIsPersistedAndRestoredAsSoftRoutePreference() {
+        val original = ProgressionExplorationCoordinator()
+        original.observe(
+            emptyList(), 0L, null, 200L,
+            lastAction = ActionType.MOVE_EAST,
+            actionDispatched = true,
+            outcomeMeasured = true,
+            stateChanged = true,
+            routeOutcome = 0.65f
+        )
+        val markers = original.drainNewWorldMarkers()
+        assertTrue(markers.any { it.startsWith("amgai:world:path_edge:200:") })
+
+        val restored = ProgressionExplorationCoordinator()
+        restored.restore(emptyList(), markers)
+        restored.observe(emptyList(), 0L, null, 200L)
+        assertTrue(restored.guidance().actionBias[ActionType.MOVE_EAST.index] > 0f)
+        assertTrue(restored.guidance().actionBias[ActionType.MOVE_WEST.index] == 0f)
+    }
+
+    @Test
+    fun routeMemoryPrefersMeasuredPositiveTransitionWithoutBlockingOtherActions() {
+        val coordinator = ProgressionExplorationCoordinator()
+        coordinator.observe(
+            emptyList(), 0L, null, 300L,
+            lastAction = ActionType.MOVE_NORTH,
+            actionDispatched = true,
+            outcomeMeasured = true,
+            stateChanged = true,
+            routeOutcome = 0.8f
+        )
+        coordinator.observe(emptyList(), 0L, null, 300L)
+        val guidance = coordinator.guidance()
+        assertTrue(guidance.actionBias[ActionType.MOVE_NORTH.index] > 0f)
+        assertTrue(guidance.actionBias[ActionType.MOVE_EAST.index] == 0f)
+        assertTrue(guidance.actionBias[ActionType.ATTACK_NORMAL.index] == 0f)
+    }
+
 }
