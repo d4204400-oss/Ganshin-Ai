@@ -35,7 +35,6 @@ interface RealGameActionDispatcher {
 data class RealGameStepResult(
     val gameId: String,
     val action: ActionType,
-    val policyAction: ActionType? = null,
     val binding: ControlBinding,
     val dispatched: Boolean,
     val skippedReason: String? = null,
@@ -55,7 +54,8 @@ data class RealGameStepResult(
     val learningType: LearningEventType = LearningEventType.EXPERIENCE_STORAGE,
     val outcomeMeasured: Boolean = true,
     val climbAssistTriggered: Boolean = false,
-    val frameAgeMs: Long = 0L
+    val frameAgeMs: Long = 0L,
+    val policyAction: ActionType? = null
 )
 
 /**
