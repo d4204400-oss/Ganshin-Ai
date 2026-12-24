@@ -62,6 +62,29 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `repeated snapshots after recovery contain one pending route marker`() {
+        val source = LearnedSkillLibrary()
+        source.observe(
+            "game_pending_snapshot", 77L, ActionType.MOVE_NORTH,
+            floatArrayOf(0.2f), 0.15, true, nextStateSignature = 78L
+        )
+        source.observe(
+            "game_pending_snapshot", 78L, ActionType.JUMP,
+            floatArrayOf(0.4f), 0.10, true, nextStateSignature = 79L
+        )
+
+        val restored = LearnedSkillLibrary().apply { restore(source.snapshot()) }
+        val repeatedSnapshot = restored.snapshot()
+        val pending = repeatedSnapshot.filter { it.skillId.startsWith("__pending_route__") }
+
+        assertEquals(1, pending.size)
+        assertEquals(2, pending.single().steps.size)
+        assertEquals(1, repeatedSnapshot.count {
+            it.skillId == pending.single().skillId
+        })
+    }
+
+    @Test
     fun `flush preserves a partial sequence before a state transition`() {
         val library = LearnedSkillLibrary()
         library.observe("game_c", 77L, ActionType.MOVE_NORTH, floatArrayOf(0.2f), 0.15, true)
