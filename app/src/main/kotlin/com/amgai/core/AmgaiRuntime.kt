@@ -844,6 +844,7 @@ object AmgaiRuntime {
                     com.amgai.gamecore.QuestObjectiveKind.COLLECT -> "المهمة: جمع"
                     com.amgai.gamecore.QuestObjectiveKind.INVESTIGATE -> "المهمة: تحقيق"
                     com.amgai.gamecore.QuestObjectiveKind.UNLOCK -> "المهمة: فتح"
+                    com.amgai.gamecore.QuestObjectiveKind.PREREQUISITE -> "المهمة: البحث عن المتطلب السابق"
                     com.amgai.gamecore.QuestObjectiveKind.EXPLORE, null -> "استكشاف تلقائي"
                 }
                 updateStatus {
