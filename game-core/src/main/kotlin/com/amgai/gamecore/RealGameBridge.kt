@@ -217,7 +217,7 @@ class RealGameController(
                 "player_or_safe" -> playerCount++
             }
         }
-        val totalCells = (12 * 8).toFloat()
+        val totalCells = (analysis.observation.visualGrid.size / 6).coerceAtLeast(1).toFloat()
         out[0] = if (analysis.healthBarConfidence >= 0.45f) {
             analysis.estimatedHealthBarRatio.coerceIn(0f, 1f)
         } else {
