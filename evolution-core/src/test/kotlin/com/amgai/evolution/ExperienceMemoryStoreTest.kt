@@ -22,7 +22,9 @@ class ExperienceMemoryStoreTest {
                     expectedStateSignature = 20L,
                     nextStateSignature = 30L,
                     measuredOutcomeSum = 1.5,
-                    measuredOutcomeSamples = 2L
+                    measuredOutcomeSamples = 2L,
+                    delayedOutcomeSum = 0.8525,
+                    delayedOutcomeSamples = 2L
                 )),
                 accumulatedOutcome = 0.0,
                 inheritedPriorOutcome = 1.25,
@@ -39,6 +41,8 @@ class ExperienceMemoryStoreTest {
             assertEquals(original.contributingSkillIds, restored.contributingSkillIds)
             assertEquals(2L, restored.steps.single().measuredOutcomeSamples)
             assertEquals(1.5, restored.steps.single().measuredOutcomeSum, 1e-9)
+            assertEquals(0.8525, restored.steps.single().delayedOutcomeSum, 1e-9)
+            assertEquals(2L, restored.steps.single().delayedOutcomeSamples)
         } finally {
             root.deleteRecursively()
         }
