@@ -27,6 +27,25 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun lateralAlignmentPreferenceFavorsTargetSideAndFadesNearRange() {
+        val left = lateralAlignmentPreference(-0.30f, 0.001f, 0.02f)
+        val right = lateralAlignmentPreference(0.30f, 0.001f, 0.02f)
+        val near = lateralAlignmentPreference(0.30f, 0.019f, 0.02f)
+        val centered = lateralAlignmentPreference(0.50f, 0.001f, 0.02f)
+        assertTrue(left > 0f)
+        assertTrue(right > 0f)
+        assertTrue(kotlin.math.abs(left - right) < 0.0001f)
+        assertTrue(right > near)
+        assertEquals(0f, centered, 0.0001f)
+    }
+
+    @Test
+    fun lateralAlignmentPreferenceIgnoresInvalidMeasurements() {
+        assertEquals(0f, lateralAlignmentPreference(Float.NaN, 0.01f, 0.02f), 0.0001f)
+        assertEquals(0f, lateralAlignmentPreference(0.4f, 0.01f, Float.NaN), 0.0001f)
+    }
+
+    @Test
     fun stableTargetSelectionRetainsPreviousTrackWithinHysteresis() {
         val previous = EntityTrack(
             id = 7L,
