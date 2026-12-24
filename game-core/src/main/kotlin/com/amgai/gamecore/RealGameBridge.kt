@@ -174,8 +174,10 @@ class RealGameController(
         out[1] = analysis.motionEnergy.coerceIn(0f, 1f)
         out[2] = analysis.edgeDensity.coerceIn(0f, 1f)
         out[3] = analysis.brightness.coerceIn(0f, 1f)
-        // OCR line density augments the visual HUD estimate without changing network dimensions.
-        val textUiDensity = (analysis.recognizedText.size / 12f).coerceIn(0f, 1f)
+        // OCR contributes only conservative HUD-category metadata; recognized words
+        // never become direct action or reward commands.
+        val meaningfulHudLines = analysis.recognizedText.count { it.semanticTag != "unknown" }
+        val textUiDensity = (meaningfulHudLines / 12f).coerceIn(0f, 1f)
         out[4] = maxOf(analysis.uiOverlayRatio, textUiDensity).coerceIn(0f, 1f)
         out[5] = (enemyCount / totalCells).coerceIn(0f, 1f)
         out[6] = (rewardCount / totalCells).coerceIn(0f, 1f)

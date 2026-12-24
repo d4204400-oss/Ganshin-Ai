@@ -5,7 +5,7 @@ import com.amgai.aicore.AmgaiConfig
 import com.amgai.aicore.NetworkObservation
 import kotlin.math.abs
 import kotlin.math.hypot
-import kotlin.math.sqrt
+import kotlin.math.sqrt\nimport java.util.Locale
 
 /**
  * Raw ARGB frame container decoupled from Android Bitmap so it runs everywhere (JVM + Android).
@@ -41,7 +41,30 @@ data class RecognizedText(
     val text: String,
     val box: NormalizedBox,
     val confidence: Float = 1f
-)
+) {
+    val semanticTag: String get() = HudTextInterpreter.classify(text)
+}
+
+/**
+ * Conservative, language-agnostic-enough Latin HUD hint classifier.
+ * It emits categories only; OCR text never directly selects actions or rewards.
+ */
+object HudTextInterpreter {
+    private val percentPattern = Regex("""\\b\\d{1,3}\\s*%""")
+    private val numericPattern = Regex("""\\b\\d{1,4}(?:[.,]\\d{1,2})?\\b""")
+    private val interactionWords = listOf("interact", "open", "talk", "investigate", "claim", "teleport")
+    private val combatWords = listOf("defeated", "immune", "level", "challenge", "boss", "hp")
+
+    fun classify(rawText: String): String {
+        val text = rawText.lowercase(Locale.ROOT).trim()
+        if (text.isEmpty()) return "unknown"
+        if (percentPattern.containsMatchIn(text)) return "numeric_percent"
+        if (interactionWords.any { text.contains(it) }) return "interaction_prompt"
+        if (combatWords.any { text.contains(it) }) return "combat_status"
+        if (numericPattern.containsMatchIn(text)) return "numeric_hud"
+        return "unknown"
+    }
+}
 
 data class EntityTrack(
     val id: Long,

@@ -522,6 +522,26 @@ object AmgaiRuntime {
                 pendingSessionInt += step.intrinsicReward
                 pendingSessionSteps++
 
+                // Persist only coarse OCR categories (never raw recognized strings) in
+                // the active game's experience profile. This is descriptive memory, not
+                // an action/reward override, and is deduplicated to avoid unbounded growth.
+                val hudTags = step.analysis?.recognizedText.orEmpty()
+                    .map { it.semanticTag }
+                    .filter { it != "unknown" }
+                    .distinct()
+                if (hudTags.isNotEmpty()) {
+                    val profile = memoryStore.loadOrCreateProfile(activeGid)
+                    var profileChanged = false
+                    hudTags.forEach { tag ->
+                        val marker = "hud_signal:$tag"
+                        if (marker !in profile.learnedStrategies) {
+                            profile.learnedStrategies.add(marker)
+                            profileChanged = true
+                        }
+                    }
+                    if (profileChanged) memoryStore.saveProfile(profile)
+                }
+
                 // Feed measured real-play outcomes into open-ended behavioral evolution.
                 // The evolution system updates bounded per-game action priors; it does not
                 // mutate network weights here or race the controller's locked training step.
