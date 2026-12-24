@@ -138,6 +138,19 @@ data class EntityTrack(
     val missedFrames: Int
 )
 
+data class SceneTemporalEvent(
+    val trackId: Long,
+    val label: String,
+    val transition: String,
+    val box: NormalizedBox,
+    val confidence: Float
+)
+
+data class EntityTrackUpdate(
+    val tracks: List<EntityTrack>,
+    val events: List<SceneTemporalEvent>
+)
+
 data class SceneAnalysis(
     val observation: NetworkObservation,
     val motionEnergy: Float,
@@ -151,6 +164,7 @@ data class SceneAnalysis(
     val frontObstacleDensity: Float = 0f,
     val recognizedText: List<RecognizedText> = emptyList(),
     val trackedEntities: List<EntityTrack> = emptyList(),
+    val temporalEvents: List<SceneTemporalEvent> = emptyList(),
     val healthBarBox: NormalizedBox? = null,
     val healthBarConfidence: Float = 0f
 )
@@ -194,10 +208,23 @@ class SceneEntityTracker(
     }
 
     @Synchronized
-    fun update(detections: List<NormalizedBox>): List<EntityTrack> {
+    fun update(detections: List<NormalizedBox>): List<EntityTrack> =
+        updateWithEvents(detections).tracks
+
+    @Synchronized
+    fun updateWithEvents(detections: List<NormalizedBox>): EntityTrackUpdate {
         val regions = mergeAdjacent(detections)
         tracks.values.forEach { it.missedFrames++ }
-        tracks.entries.removeAll { it.value.missedFrames > maxMissedFrames }
+        val expired = tracks.values.filter { it.missedFrames > maxMissedFrames }
+        val events = mutableListOf<SceneTemporalEvent>()
+        expired.forEach { track ->
+            events.add(SceneTemporalEvent(
+                track.id, track.box.label, "disappeared", track.box,
+                track.box.confidence.coerceIn(0f, 1f)
+            ))
+            tracks.remove(track.id)
+        }
+
         val unmatched = tracks.values.toMutableList()
         for (region in regions.sortedByDescending { it.confidence }) {
             val candidate = unmatched
@@ -212,19 +239,38 @@ class SceneEntityTracker(
                 .filter { it.second <= maxDistance }
                 .minByOrNull { it.second }
                 ?.first
+
             if (candidate == null) {
-                tracks[nextId] = MutableTrack(nextId, region)
-                nextId++
+                val id = nextId++
+                tracks[id] = MutableTrack(id, region)
+                events.add(SceneTemporalEvent(id, region.label, "appeared", region, region.confidence))
             } else {
+                val previousBox = candidate.box
+                val displacement = kotlin.math.hypot(
+                    (previousBox.centerX - region.centerX).toDouble(),
+                    (previousBox.centerY - region.centerY).toDouble()
+                ).toFloat()
                 candidate.box = region
                 candidate.ageFrames++
                 candidate.missedFrames = 0
                 unmatched.remove(candidate)
+                if (candidate.ageFrames >= 2 && displacement >= 0.035f) {
+                    events.add(SceneTemporalEvent(
+                        candidate.id, region.label, "moved", region, region.confidence
+                    ))
+                }
             }
         }
-        return tracks.values
+
+        // Keep the tracker bounded even if a scene produces many transient detections.
+        while (tracks.size > 96) {
+            val oldest = tracks.values.minByOrNull { it.ageFrames } ?: break
+            tracks.remove(oldest.id)
+        }
+        val active = tracks.values
             .filter { it.missedFrames == 0 }
             .map { EntityTrack(it.id, it.box, it.ageFrames, it.missedFrames) }
+        return EntityTrackUpdate(active, events)
     }
 
     private fun mergeAdjacent(input: List<NormalizedBox>): List<NormalizedBox> {
@@ -546,6 +592,7 @@ class SceneAnalyzer(
             paddedTelemetry[i] = telemetry[i]
         }
 
+        val entityUpdate = entityTracker.updateWithEvents(detectedEntities)
         return SceneAnalysis(
             observation = NetworkObservation(grid, paddedTelemetry),
             motionEnergy = avgMotion,
@@ -557,7 +604,8 @@ class SceneAnalyzer(
             uiOverlayRatio = uiRatio,
             frameChanged = avgMotion > 0.015f,
             frontObstacleDensity = frontObstacleDensity,
-            trackedEntities = entityTracker.update(detectedEntities),
+            trackedEntities = entityUpdate.tracks,
+            temporalEvents = entityUpdate.events,
             healthBarBox = healthBox,
             healthBarConfidence = healthBox?.confidence ?: 0f
         )
