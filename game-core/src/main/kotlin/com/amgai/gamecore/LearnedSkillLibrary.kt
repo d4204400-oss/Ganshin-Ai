@@ -91,7 +91,7 @@ class LearnedSkillLibrary {
             val skillId = marker.sourceSkillId ?: return@forEach
             val program = programs[skillId] ?: return@forEach
             val nextIndex = marker.uses.toInt().coerceIn(0, program.steps.size)
-            if (nextIndex <= 0 || nextIndex >= program.steps.size) return@forEach
+            if (nextIndex < 0 || nextIndex >= program.steps.size) return@forEach
             activeSkillByGame[marker.gameId] = skillId
             activeStepByGame[marker.gameId] = nextIndex
             activeTriggerByGame[marker.gameId] = marker.triggerSignature

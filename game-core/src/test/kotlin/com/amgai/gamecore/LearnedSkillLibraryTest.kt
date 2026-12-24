@@ -1027,6 +1027,28 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `active replay snapshot before first measured outcome resumes first action`() {
+        val original = LearnedSkillLibrary()
+        original.restore(listOf(LearnedSkillProgram(
+            skillId = "resume_before_first_measurement",
+            gameId = "game_resume_first",
+            triggerSignature = 5L,
+            steps = listOf(
+                LearnedSkillStep(ActionType.MOVE_EAST),
+                LearnedSkillStep(ActionType.JUMP)
+            ),
+            accumulatedOutcome = 1.0
+        )))
+
+        assertEquals(ActionType.MOVE_EAST, original.nextStep("game_resume_first", 5L)?.action)
+        val restored = LearnedSkillLibrary().apply { restore(original.snapshot()) }
+
+        // The snapshot was taken after dispatch but before measurement. The cursor
+        // must remain at step zero so the same action is retried, not forgotten.
+        assertEquals(ActionType.MOVE_EAST, restored.nextStep("game_resume_first", 5L)?.action)
+    }
+
+    @Test
     fun `active multi-step replay resumes after snapshot restoration without duplicating outcomes`() {
         val original = LearnedSkillLibrary()
         original.restore(listOf(
