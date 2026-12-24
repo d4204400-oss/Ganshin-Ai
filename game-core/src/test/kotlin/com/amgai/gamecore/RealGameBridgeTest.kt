@@ -443,4 +443,25 @@ class RealGameBridgeTest {
         assertTrue(bias[ActionType.MOVE_EAST.index] > 0f)
     }
 
+
+    @Test
+    fun `learned skills and recovery remain soft preferences for the neural policy`() {
+        val base = FloatArray(ActionType.COUNT) { index -> index * 0.01f }
+        val result = policyActionBiasWithSuggestions(
+            base = base,
+            learnedSkillAction = ActionType.INTERACT,
+            recoveryAction = ActionType.MOVE_NORTH
+        )
+
+        assertEquals(ActionType.COUNT, result.size)
+        for (action in ActionType.values()) {
+            val expected = base[action.index] +
+                (if (action == ActionType.INTERACT) 0.45f else 0f) +
+                (if (action == ActionType.MOVE_NORTH) 0.55f else 0f)
+            assertEquals(expected, result[action.index], 1e-6f)
+        }
+        // The actor still receives a finite logit for every action, including IDLE.
+        assertTrue(result.all { it.isFinite() })
+        assertEquals(base[ActionType.IDLE.index], result[ActionType.IDLE.index], 1e-6f)
+    }
 }
