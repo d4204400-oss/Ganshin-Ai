@@ -114,6 +114,22 @@ class AmgaiNetwork(
 
     val optimizer = AdamOptimizer(learningRate = 1.5e-3f, weightDecay = 1e-4f, maxGradNorm = 1.0f)
 
+    init {
+        require(config.gridH >= 3 && config.gridW >= 3) {
+            "Visual grid dimensions must be at least 3x3 for convolution and pooling."
+        }
+        require(config.gridChannels > 0 && config.convOutChannels > 0) {
+            "Visual channel counts must be positive."
+        }
+        require(config.telemetryDim > 0 && config.latentDim > 0 && config.hiddenDim > 0) {
+            "Telemetry, latent, and hidden dimensions must be positive."
+        }
+        require(config.actionCount > 0 && config.continuousActionDim >= 0) {
+            "Action dimensions are invalid."
+        }
+        require(config.version.isNotBlank()) { "Model version must not be blank." }
+    }
+
     var totalTrainSteps: Long = 0L
     var totalEnvironmentSteps: Long = 0L
     var cumulativeWeightDelta: Double = 0.0
@@ -150,6 +166,18 @@ class AmgaiNetwork(
 
     fun newHiddenState(): FloatArray = FloatArray(config.hiddenDim)
 
+    private fun validateObservation(obs: NetworkObservation) {
+        require(obs.visualGrid.size == config.visualInputSize) {
+            "Visual grid size mismatch: ${obs.visualGrid.size} != ${config.visualInputSize}"
+        }
+        require(obs.telemetry.size == config.telemetryDim) {
+            "Telemetry size mismatch: ${obs.telemetry.size} != ${config.telemetryDim}"
+        }
+        require(obs.visualGrid.all { it.isFinite() } && obs.telemetry.all { it.isFinite() }) {
+            "Observation values must all be finite."
+        }
+    }
+
     data class ForwardCache(
         val obs: NetworkObservation,
         val convOut: FloatArray,
@@ -167,11 +195,9 @@ class AmgaiNetwork(
     )
 
     fun forwardWithCache(obs: NetworkObservation, hiddenIn: FloatArray): ForwardCache {
-        require(obs.visualGrid.size == config.visualInputSize) {
-            "Visual grid size mismatch: ${obs.visualGrid.size} != ${config.visualInputSize}"
-        }
-        require(obs.telemetry.size == config.telemetryDim) {
-            "Telemetry size mismatch: ${obs.telemetry.size} != ${config.telemetryDim}"
+        validateObservation(obs)
+        require(hiddenIn.size == config.hiddenDim) {
+            "Hidden state size mismatch: ${hiddenIn.size} != ${config.hiddenDim}"
         }
         val convOut = conv.forward(obs.visualGrid)
         val poolOut = pool.forward(convOut)
@@ -211,6 +237,7 @@ class AmgaiNetwork(
      * Encodes an observation into the latent vector z_t without updating GRU memory.
      */
     fun encodeLatent(obs: NetworkObservation): FloatArray {
+        validateObservation(obs)
         val convOut = conv.forward(obs.visualGrid)
         val poolOut = pool.forward(convOut)
         val combined = FloatArray(config.combinedInputDim)
@@ -323,6 +350,29 @@ class AmgaiNetwork(
     ): TrainStepResult {
         if (trajectory.isEmpty()) {
             return TrainStepResult(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, totalTrainSteps, optimizer.stepCount)
+        }
+
+        require(gamma.isFinite() && gamma in 0f..1f) { "Gamma must be finite and within [0, 1]." }
+        require(gaeLambda.isFinite() && gaeLambda in 0f..1f) { "GAE lambda must be finite and within [0, 1]." }
+        require(entropyCoef.isFinite() && entropyCoef >= 0f) { "Entropy coefficient must be finite and non-negative." }
+        require(valueCoef.isFinite() && valueCoef >= 0f) { "Value coefficient must be finite and non-negative." }
+        require(curiosityCoef.isFinite() && curiosityCoef >= 0f) { "Curiosity coefficient must be finite and non-negative." }
+        trajectory.forEachIndexed { index, transition ->
+            require(transition.actionIndex in 0 until config.actionCount) {
+                "Transition $index has invalid action index ${transition.actionIndex}."
+            }
+            require(transition.hiddenIn.size == config.hiddenDim) {
+                "Transition $index has an invalid recurrent hidden-state size."
+            }
+            require(transition.continuousAction.size <= config.continuousActionDim &&
+                transition.continuousAction.all { it.isFinite() }) {
+                "Transition $index has invalid continuous-action values."
+            }
+            require(
+                transition.extrinsicReward.isFinite() &&
+                transition.intrinsicReward.isFinite() &&
+                transition.value.isFinite()
+            ) { "Transition $index contains non-finite training values." }
         }
 
         val n = trajectory.size
