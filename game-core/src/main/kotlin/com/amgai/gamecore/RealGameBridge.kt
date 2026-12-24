@@ -273,6 +273,8 @@ interface RealGameActionDispatcher {
     fun isReady(): Boolean
     fun activePackageName(): String?
     fun isBusy(): Boolean = false
+    /** True only after Android reports completion of the most recently accepted gesture. */
+    fun isLastDispatchCompleted(): Boolean = true
     fun dispatch(
         action: ActionType,
         binding: ControlBinding,
@@ -698,7 +700,8 @@ class RealGameController(
 
         val frameAfter = frameSource.latestFrame()
         val tsAfter = frameSource.latestFrameTimestampMs()
-        val outcomeFrameFresh = frameAfter != null && tsAfter > tsBefore
+        val gestureCompleted = !dispatched || dispatcher.isLastDispatchCompleted()
+        val outcomeFrameFresh = frameAfter != null && tsAfter > tsBefore && gestureCompleted
         val actionOutcomeMeasured = hasMeasuredActionOutcome(dispatched, outcomeFrameFresh)
 
         // If we dispatched a real gesture but no new frame arrived afterward, do NOT fabricate
@@ -712,7 +715,11 @@ class RealGameController(
                 action = effectiveAction,
                 binding = modulatedBinding,
                 dispatched = true,
-                skippedReason = "لم يصل إطار جديد بعد الإجراء — لم تُحتسب مكافأة أو معايرة",
+                skippedReason = if (!gestureCompleted) {
+                    "لم يؤكد Android اكتمال الإيماءة — لم تُحتسب مكافأة أو معايرة"
+                } else {
+                    "لم يصل إطار جديد بعد الإجراء — لم تُحتسب مكافأة أو معايرة"
+                },
                 frameTimestampMs = tsAfter,
                 frame = frameAfter ?: frameBefore,
                 analysis = preliminary,
