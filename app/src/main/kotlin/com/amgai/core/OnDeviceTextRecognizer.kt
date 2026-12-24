@@ -68,7 +68,7 @@ object OnDeviceTextRecognizer {
                                             label = "recognized_text",
                                             confidence = line.confidence.coerceIn(0f, 1f)
                                         )
-                                        RecognizedText(line.text, box, (line.confidence ?: 0f).coerceIn(0f, 1f))
+                                        RecognizedText(line.text, box, line.confidence.coerceIn(0f, 1f))
                                     }
                                 }
                                 continuation.resume(lines)
