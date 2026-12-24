@@ -189,7 +189,7 @@ class ProgressionExplorationCoordinator(
         ) {
             bias[ActionType.EXPLORE_BURST.index] =
                 (bias[ActionType.EXPLORE_BURST.index] - REVISIT_EXPLORE_REDUCTION).coerceAtLeast(0f)
-            val turnLeft = (lastWorldSignature ?: 0L) and 1L == 0L
+            val turnLeft = ((lastWorldSignature ?: 0L) and 1L) == 0L
             if (turnLeft) {
                 bias[ActionType.MOVE_WEST.index] += REVISIT_LATERAL_BIAS
                 bias[ActionType.CAM_LEFT.index] += REVISIT_CAMERA_BIAS
