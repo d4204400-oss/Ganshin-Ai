@@ -42,6 +42,21 @@ class GameModSandbox(private val registry: GamePluginRegistry) {
             )
         }
 
+        val configValid = desired.gameId == env.gameId &&
+            desired.startingGems >= 0 && desired.startingGold >= 0 &&
+            desired.maxHealth.isFinite() && desired.maxHealth > 0f &&
+            desired.attackDamage.isFinite() && desired.attackDamage >= 0f &&
+            desired.moveSpeedMultiplier.isFinite() && desired.moveSpeedMultiplier > 0f &&
+            desired.rewardMultiplier.isFinite() && desired.rewardMultiplier >= 0f
+        if (!configValid) {
+            return ModVerificationResult(
+                allowed = true,
+                verified = false,
+                gameId = env.gameId,
+                summary = "رُفضت الإعدادات: يجب أن تطابق هوية اللعبة وأن تكون الموارد والقيم الرقمية ضمن نطاق صالح."
+            )
+        }
+
         // Save backup snapshot prior to modification
         val backupId = "${env.gameId}_${UUID.randomUUID()}"
         val original = env.currentModConfig()
