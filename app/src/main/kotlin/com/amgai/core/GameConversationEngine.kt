@@ -28,7 +28,7 @@ class GameConversationEngine {
     fun interpret(raw: String): ConversationIntent {
         val text = normalize(raw)
         val intent = when {
-            containsAny(text, "genshin", "جينشن", "قنشن", "اللعبة الحقيقية", "تحكم حقيقي", "real game") ->
+            containsAny(text, "genshin", "جينشن", "قنشن", "اللعبة الحقيقية", "تحكم حقيقي", "حقيقي", "real game") ->
                 ConversationIntent.START_REAL_GAME
             containsAny(text, "توقف", "ايقاف", "وقف", "stop", "pause") ->
                 ConversationIntent.STOP
