@@ -952,6 +952,7 @@ object AmgaiRuntime {
 class AmgaiApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        runCatching { FirebaseAccountSync.applyPendingRestore(this) }
         AmgaiRuntime.init(this)
     }
 

@@ -20,6 +20,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.text.InputType
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -58,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var contentContainer: LinearLayout
     private lateinit var headerStatusTv: TextView
     private var currentTab = 0
+    private val accountSync by lazy { FirebaseAccountSync(applicationContext) }
 
     private var selectedGameId = "sandbox_open_world"
     private var liveArenaView: ArenaView? = null
@@ -186,7 +188,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(8), 0, dp(8))
         }
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val labels = listOf("الرئيسية واللعب", "التطور والذاكرة", "التطوير وAPK", "تعديل تجريبي", "الصوت والمحادثة", "التشخيص")
+        val labels = listOf("الرئيسية واللعب", "التطور والذاكرة", "التطوير وAPK", "تعديل تجريبي", "الصوت والمحادثة", "التشخيص", "الحساب والمزامنة")
         labels.forEachIndexed { idx, label ->
             val b = Button(this).apply {
                 text = label
@@ -235,6 +237,7 @@ class MainActivity : AppCompatActivity() {
             3 -> renderModTab()
             4 -> renderVoiceTab()
             5 -> renderDiagnosticsTab()
+            6 -> renderAccountTab()
         }
     }
 
@@ -845,6 +848,93 @@ class MainActivity : AppCompatActivity() {
         chatHistory.add("AMGAI: $reply")
         if (speakReply) voiceManager.speak(reply)
         if (currentTab == 4) renderCurrentTab()
+    }
+
+
+    private fun renderAccountTab() {
+        val emailInput = EditText(this).apply {
+            hint = "البريد الإلكتروني"
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        }
+        val passwordInput = EditText(this).apply {
+            hint = "كلمة المرور"
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val status = bodyText(
+            if (accountSync.isSignedIn) "الحساب الحالي: ${accountSync.currentEmail ?: "مسجّل الدخول"}"
+            else "لم يتم تسجيل الدخول. أنشئ حساب AMGAI أو سجّل الدخول بحساب موجود."
+        )
+
+        fun runAccountTask(task: suspend () -> String) {
+            status.text = "جارٍ تنفيذ العملية..."
+            uiScope.launch {
+                status.text = try {
+                    task()
+                } catch (error: Throwable) {
+                    "تعذر إكمال العملية: ${error.message ?: error.javaClass.simpleName}"
+                }
+            }
+        }
+
+        contentContainer.addView(makeCard("#131D31", "#38BDF8").apply {
+            addView(sectionTitle("حساب AMGAI والمزامنة السحابية"))
+            addView(bodyText(
+                "يُستخدم البريد لتسجيل الدخول فقط. كلمة المرور تُرسل مباشرة إلى Firebase Authentication ولا تُحفظ داخل التطبيق أو في قاعدة البيانات. تبقى الذاكرة المحلية فعالة دون إنترنت."
+            ))
+            addView(emailInput)
+            addView(passwordInput)
+            addView(makeActionBtn("إنشاء حساب بالبريد الإلكتروني", "#0284C7") {
+                val email = emailInput.text.toString()
+                val password = passwordInput.text.toString()
+                runAccountTask {
+                    accountSync.register(email, password)
+                    "تم إنشاء الحساب وتسجيل الدخول. يمكنك الآن رفع نسخة من ذاكرة AMGAI."
+                }
+            })
+            addView(makeActionBtn("تسجيل الدخول", "#059669") {
+                val email = emailInput.text.toString()
+                val password = passwordInput.text.toString()
+                runAccountTask {
+                    accountSync.signIn(email, password)
+                    "تم تسجيل الدخول: ${accountSync.currentEmail ?: ""}"
+                }
+            })
+            addView(makeActionBtn("إرسال رابط إعادة تعيين كلمة المرور", "#4F46E5") {
+                val email = emailInput.text.toString()
+                runAccountTask {
+                    accountSync.sendPasswordReset(email)
+                    "إذا كان البريد مسجلاً، فسيصلك رابط إعادة تعيين كلمة المرور."
+                }
+            })
+            addView(status)
+        })
+
+        contentContainer.addView(makeCard("#131D31", "#10B981").apply {
+            addView(sectionTitle("نسخة الذاكرة السحابية"))
+            addView(bodyText(
+                "تتضمن النسخة مجلد experience_memory ونقاط استعادة النموذج داخل checkpoints. تُحفظ في مساحة خاصة بحسابك، ولا يستطيع حساب آخر الوصول إليها."
+            ))
+            addView(makeActionBtn("رفع الذاكرة الحالية إلى السحابة", "#059669") {
+                runAccountTask {
+                    val bytes = accountSync.uploadMemorySnapshot()
+                    "اكتمل رفع النسخة السحابية (${bytes / 1024} KB)."
+                }
+            })
+            addView(makeActionBtn("تنزيل واستعادة آخر نسخة سحابية", "#0284C7") {
+                runAccountTask {
+                    val bytes = accountSync.downloadMemorySnapshot()
+                    "تم تنزيل النسخة (${bytes / 1024} KB). أغلق التطبيق وافتحه مجدداً لتطبيق الاستعادة قبل تحميل الذاكرة."
+                }
+            })
+            addView(makeActionBtn("تسجيل الخروج", "#475569") {
+                accountSync.signOut()
+                status.text = "تم تسجيل الخروج. ستبقى بيانات الهاتف المحلية كما هي."
+            })
+        })
     }
 
     private fun renderDiagnosticsTab() {
