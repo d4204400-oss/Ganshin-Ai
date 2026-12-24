@@ -21,7 +21,8 @@ data class LearnedSkillProgram(
     val sourceSkillId: String? = null,
     val sourceGameId: String? = null,
     val inheritedPriorOutcome: Double = 0.0,
-    val localOutcomeSamples: Long = 0L
+    val localOutcomeSamples: Long = 0L,
+    val evidenceCount: Long = 1L
 )
 
 /** Per-game open-ended skill memory with visual-state validation at every replayed step. */
@@ -234,7 +235,11 @@ class LearnedSkillLibrary {
      */
     private fun skillScore(program: LearnedSkillProgram): Double {
         if (program.sourceSkillId == null) {
-            return program.accumulatedOutcome / (program.uses + 1.0)
+            return if (program.skillId.startsWith("fragment_")) {
+                program.accumulatedOutcome / program.evidenceCount.coerceAtLeast(1L).toDouble()
+            } else {
+                program.accumulatedOutcome / (program.uses + 1.0)
+            }
         }
         val priorWeight = 2.0
         val localSamples = program.localOutcomeSamples.toDouble()
@@ -369,7 +374,8 @@ class LearnedSkillLibrary {
                 val previous = programs[fragmentProgram.skillId]
                 programs[fragmentProgram.skillId] = if (previous == null) fragmentProgram else previous.copy(
                     steps = fragmentProgram.steps,
-                    accumulatedOutcome = maxOf(previous.accumulatedOutcome, fragmentProgram.accumulatedOutcome),
+                    accumulatedOutcome = previous.accumulatedOutcome + fragmentProgram.accumulatedOutcome,
+                    evidenceCount = previous.evidenceCount + 1L,
                     updatedAtMs = fragmentProgram.updatedAtMs
                 )
             }

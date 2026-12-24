@@ -189,6 +189,7 @@ class LearnedSkillLibraryTest {
         assertEquals(30L, middle.steps[0].nextStateSignature)
         assertTrue(middle.accumulatedOutcome > 0.0)
         assertTrue(middle.accumulatedOutcome < 1.2)
+        assertEquals(1L, middle.evidenceCount)
     }
 
     @Test

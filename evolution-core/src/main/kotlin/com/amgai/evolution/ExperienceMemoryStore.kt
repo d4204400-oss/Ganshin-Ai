@@ -340,7 +340,8 @@ class ExperienceMemoryStore(val rootDir: File) {
                 sanitizeField(program.sourceSkillId.orEmpty()),
                 sanitizeField(program.sourceGameId.orEmpty()),
                 (if (program.inheritedPriorOutcome.isFinite()) program.inheritedPriorOutcome else 0.0).toString(),
-                program.localOutcomeSamples.toString()
+                program.localOutcomeSamples.toString(),
+                program.evidenceCount.coerceAtLeast(1L).toString()
             ).joinToString("\t")
         } + if (programs.isEmpty()) "" else "\n"
         atomicWriteText(learnedProgramsFile, content)
@@ -374,7 +375,8 @@ class ExperienceMemoryStore(val rootDir: File) {
                     sourceGameId = fields.getOrNull(8)?.takeIf { it.isNotBlank() },
                     inheritedPriorOutcome = fields.getOrNull(9)?.toDoubleOrNull()
                         ?.takeIf { it.isFinite() } ?: 0.0,
-                    localOutcomeSamples = fields.getOrNull(10)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+                    localOutcomeSamples = fields.getOrNull(10)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
+                    evidenceCount = fields.getOrNull(11)?.toLongOrNull()?.coerceAtLeast(1L) ?: 1L
                 )
             }.getOrNull()
         }
