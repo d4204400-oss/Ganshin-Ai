@@ -53,7 +53,6 @@ class LearnedSkillLibrary {
         const val ACTIVE_REPLAY_SNAPSHOT_PREFIX = "__active_replay__"
         const val RECOVERY_EVIDENCE_PREFIX = "__recovery_evidence__"
         val RECOVERY_ACTIONS = listOf(ActionType.MOVE_WEST, ActionType.MOVE_EAST, ActionType.MOVE_NORTH)
-        const val MAX_RECOVERY_SIGNATURES = 256
     }
 
     private data class RecoveryEvidence(var rewardSum: Double = 0.0, var samples: Long = 0L) {
@@ -110,11 +109,8 @@ class LearnedSkillLibrary {
                 val byAction = recoveryEvidence.getOrPut(key) { linkedMapOf() }
                 byAction[action] = RecoveryEvidence(
                     rewardSum = item.accumulatedOutcome.coerceIn(-2.0 * item.uses, 2.0 * item.uses),
-                    samples = item.uses.coerceAtMost(1_000_000L)
+                    samples = item.uses.coerceAtLeast(0L)
                 )
-                while (recoveryEvidence.size > MAX_RECOVERY_SIGNATURES) {
-                    recoveryEvidence.remove(recoveryEvidence.keys.first())
-                }
             } else if (item.skillId.startsWith(ACTIVE_REPLAY_SNAPSHOT_PREFIX)) {
                 activeReplaySnapshots += item
             } else if (item.skillId.startsWith(PENDING_SNAPSHOT_PREFIX)) {
