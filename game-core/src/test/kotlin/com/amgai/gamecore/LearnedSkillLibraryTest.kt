@@ -287,6 +287,36 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `cross game transfer requires local evidence for transferred and composed skills`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(LearnedSkillProgram(
+            skillId = "origin_skill", gameId = "origin", triggerSignature = 1L,
+            steps = listOf(LearnedSkillStep(ActionType.MOVE_EAST)),
+            accumulatedOutcome = 8.0, uses = 3L
+        )))
+        val firstTransfer = library.transferSkillToGame(
+            "origin_skill", "middle", 10L, setOf(ActionType.MOVE_EAST)
+        )!!
+
+        assertNull(library.transferSkillToGame(
+            firstTransfer.skillId, "third", 20L, setOf(ActionType.MOVE_EAST)
+        ))
+        assertTrue(library.calibrateTransferredSkill(
+            firstTransfer.skillId,
+            listOf(LearnedSkillStep(ActionType.MOVE_EAST, listOf(0.2f), 10L, 11L))
+        ))
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("middle", 10L)?.action)
+        library.recordReplayOutcome("middle", 1.5, nextStateSignature = 11L)
+
+        val secondTransfer = library.transferSkillToGame(
+            firstTransfer.skillId, "third", 20L, setOf(ActionType.MOVE_EAST)
+        )
+        assertNotNull(secondTransfer)
+        assertEquals("origin_skill", secondTransfer!!.sourceSkillId)
+        assertEquals("origin", secondTransfer.sourceGameId)
+    }
+
+    @Test
     fun `transferred skill learns target outcomes independently from its source`() {
         val library = LearnedSkillLibrary()
         library.restore(listOf(LearnedSkillProgram(

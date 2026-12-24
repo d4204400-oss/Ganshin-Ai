@@ -183,6 +183,16 @@ class LearnedSkillLibrary {
     ): LearnedSkillProgram? {
         val source = programs[sourceSkillId] ?: return null
         if (source.gameId == targetGameId || source.steps.isEmpty()) return null
+        // A transferred hypothesis cannot be relayed onward until it has both
+        // target-game calibration and at least one measured local replay. Derived
+        // composites likewise need their own measured replay before cross-game use.
+        val hasLocalTransferEvidence = when {
+            source.sourceSkillId != null ->
+                source.targetCalibrationSamples > 0L && source.localOutcomeSamples > 0L
+            source.derivedFromComposition -> source.localOutcomeSamples > 0L
+            else -> source.evidenceCount > 0L
+        }
+        if (!hasLocalTransferEvidence) return null
         val meanOutcome = skillScore(source)
         if (!meanOutcome.isFinite() || meanOutcome <= 0.0) return null
         if (source.steps.any { it.action !in targetSupportedActions }) return null
