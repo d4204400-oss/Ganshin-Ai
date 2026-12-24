@@ -9,6 +9,32 @@ import org.junit.Test
 class ProgressionExplorationTest {
 
     @Test
+    fun targetScaleNormalizationCancelsSharedCameraZoom() {
+        val before = normalizedApparentTargetScale(
+            targetArea = 0.08f,
+            referenceAreas = listOf(0.04f, 0.05f, 0.06f)
+        )!!
+        val afterSharedZoom = normalizedApparentTargetScale(
+            targetArea = 0.16f,
+            referenceAreas = listOf(0.08f, 0.10f, 0.12f)
+        )!!
+        val targetApproach = normalizedApparentTargetScale(
+            targetArea = 0.16f,
+            referenceAreas = listOf(0.04f, 0.05f, 0.06f)
+        )!!
+
+        assertEquals(before, afterSharedZoom, 1e-6f)
+        assertTrue(targetApproach > before)
+    }
+
+    @Test
+    fun targetScaleNormalizationNeedsMultipleStableLandmarks() {
+        assertNull(normalizedApparentTargetScale(0.08f, listOf(0.04f)))
+        assertNull(normalizedApparentTargetScale(Float.NaN, listOf(0.04f, 0.05f)))
+    }
+
+
+    @Test
     fun objectiveRequiresTwoDistinctOcrFramesBeforeInfluencingPolicy() {
         val coordinator = ProgressionExplorationCoordinator()
         val line = RecognizedText(
