@@ -1769,4 +1769,30 @@ class LearnedSkillLibraryTest {
         assertTrue(visualSignatureDistance(0L, 3L) <= 8)
         assertTrue(visualSignatureDistance(0L, -1L) > 8)
     }
+\n}\
+    @Test
+    fun `legacy persisted trigger signatures remain retrievable`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(LearnedSkillProgram(
+            skillId = "legacy_visual_route",
+            gameId = "game_legacy",
+            triggerSignature = 1125899906842597L,
+            steps = listOf(LearnedSkillStep(
+                ActionType.MOVE_EAST,
+                expectedStateSignature = 1125899906842597L,
+                nextStateSignature = 1125899906842598L
+            )),
+            accumulatedOutcome = 0.5,
+            evidenceCount = 1L
+        )))
+
+        assertEquals(
+            ActionType.MOVE_EAST,
+            library.nextStep(
+                "game_legacy",
+                stateSignature = 0b101010L,
+                legacyStateSignature = 1125899906842597L
+            )?.action
+        )
+    }
 \n}\n
