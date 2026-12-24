@@ -288,9 +288,12 @@ class SceneEntityTracker(
                     candidate.detectionLabel == "blue_actor_candidate" &&
                     candidate.motionEvidence >= 3
                 ) {
+                    // Repeated screen-space motion can be caused by camera panning.
+                    // Keep this as a moving-actor hypothesis; color + motion alone
+                    // is not enough to assert hostility or authorize combat targeting.
                     region.copy(
-                        label = "enemy_candidate",
-                        confidence = maxOf(region.confidence, 0.54f).coerceAtMost(0.58f)
+                        label = "moving_actor_candidate",
+                        confidence = region.confidence.coerceAtMost(0.52f)
                     )
                 } else region
                 candidate.box = semanticRegion
