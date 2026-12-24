@@ -315,6 +315,62 @@ class RealGameController(
         }
     }
 
+    /** Returns a detached snapshot for crash-safe persistence by the runtime. */
+    fun exportPendingTransitions(): List<Transition> = trajectoryBuffer.map { transition ->
+        transition.copy(
+            obs = transition.obs.copy(
+                visualGrid = transition.obs.visualGrid.copyOf(),
+                telemetry = transition.obs.telemetry.copyOf()
+            ),
+            continuousAction = transition.continuousAction.copyOf(),
+            nextObs = transition.nextObs.copy(
+                visualGrid = transition.nextObs.visualGrid.copyOf(),
+                telemetry = transition.nextObs.telemetry.copyOf()
+            ),
+            hiddenIn = transition.hiddenIn.copyOf(),
+            behaviorProbs = transition.behaviorProbs.copyOf()
+        )
+    }
+
+    /**
+     * Restores a previously persisted policy batch before gameplay resumes.
+     * The caller must validate dimensions against the active network configuration.
+     */
+    fun restorePendingTransitions(transitions: Collection<Transition>, network: AmgaiNetwork) {
+        check(trajectoryBuffer.isEmpty()) {
+            "Cannot restore pending transitions into a non-empty controller buffer."
+        }
+        require(transitions.size < batchTrainSize) {
+            "Persisted pending trajectory must be smaller than the configured training batch."
+        }
+        transitions.forEachIndexed { index, transition ->
+            require(transition.actionIndex in 0 until network.config.actionCount) {
+                "Persisted transition $index has an invalid action index."
+            }
+            require(transition.obs.visualGrid.size == network.config.visualInputSize &&
+                transition.nextObs.visualGrid.size == network.config.visualInputSize &&
+                transition.obs.telemetry.size == network.config.telemetryDim &&
+                transition.nextObs.telemetry.size == network.config.telemetryDim &&
+                transition.hiddenIn.size == network.config.hiddenDim &&
+                transition.continuousAction.size == network.config.continuousActionDim) {
+                "Persisted transition $index does not match the active network dimensions."
+            }
+            require(
+                transition.obs.visualGrid.all { it.isFinite() } &&
+                transition.obs.telemetry.all { it.isFinite() } &&
+                transition.nextObs.visualGrid.all { it.isFinite() } &&
+                transition.nextObs.telemetry.all { it.isFinite() } &&
+                transition.hiddenIn.all { it.isFinite() } &&
+                transition.continuousAction.all { it.isFinite() } &&
+                transition.behaviorProbs.all { it.isFinite() } &&
+                transition.logProb.isFinite() && transition.value.isFinite() &&
+                transition.extrinsicReward.isFinite() && transition.intrinsicReward.isFinite() &&
+                transition.policyTemperature.isFinite() && transition.policyTemperature > 0f
+            ) { "Persisted transition $index contains invalid numeric values." }
+        }
+        trajectoryBuffer.addAll(transitions)
+    }
+
     fun pendingTransitionsCount(): Int = trajectoryBuffer.size
 
     fun discoveredStatesCount(): Int = visitedSignatures.size
