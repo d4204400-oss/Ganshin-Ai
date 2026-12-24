@@ -158,7 +158,8 @@ data class EntityTrack(
     val id: Long,
     val box: NormalizedBox,
     val ageFrames: Int,
-    val missedFrames: Int
+    val missedFrames: Int,
+    val motionEvidence: Int = 0
 )
 
 data class SceneTemporalEvent(
@@ -275,12 +276,17 @@ class SceneEntityTracker(
                     (previousBox.centerX - region.centerX).toDouble(),
                     (previousBox.centerY - region.centerY).toDouble()
                 ).toFloat()
-                if (candidate.detectionLabel == "blue_actor_candidate" && displacement >= 0.025f) {
-                    candidate.motionEvidence++
+                // Motion is accumulated across consecutive observations and slowly
+                // decays when the region is stable. This helps distinguish moving actors
+                // from stationary blue effects without treating one camera shift as proof.
+                if (displacement >= 0.025f) {
+                    candidate.motionEvidence = (candidate.motionEvidence + 1).coerceAtMost(8)
+                } else {
+                    candidate.motionEvidence = (candidate.motionEvidence - 1).coerceAtLeast(0)
                 }
                 val semanticRegion = if (
                     candidate.detectionLabel == "blue_actor_candidate" &&
-                    candidate.motionEvidence >= 2
+                    candidate.motionEvidence >= 3
                 ) {
                     region.copy(
                         label = "enemy_candidate",
@@ -306,7 +312,15 @@ class SceneEntityTracker(
         }
         val active = tracks.values
             .filter { it.missedFrames == 0 }
-            .map { EntityTrack(it.id, it.box, it.ageFrames, it.missedFrames) }
+            .map {
+                EntityTrack(
+                    id = it.id,
+                    box = it.box,
+                    ageFrames = it.ageFrames,
+                    missedFrames = it.missedFrames,
+                    motionEvidence = it.motionEvidence
+                )
+            }
         return EntityTrackUpdate(active, events)
     }
 
