@@ -358,6 +358,49 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun resourceDisappearanceAfterUnalignedInteractionIsNotCreditedAsCollection() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val objective = RecognizedText(
+            "Collect the crystal chunks",
+            NormalizedBox(0.04f, 0.12f, 0.72f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        coordinator.observe(listOf(objective), 1_000L, null, null)
+        coordinator.observe(listOf(objective), 2_200L, null, null)
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val offCenter = SceneAnalyzer().analyze(frame).copy(
+            trackedEntities = listOf(
+                EntityTrack(
+                    id = 991L,
+                    box = NormalizedBox(0.72f, 0.42f, 0.12f, 0.12f, "resource_candidate", 0.82f),
+                    ageFrames = 4,
+                    missedFrames = 0
+                )
+            )
+        )
+        coordinator.observe(emptyList(), 0L, offCenter, null)
+        val disappeared = SceneAnalyzer().analyze(frame).copy(
+            temporalEvents = listOf(
+                SceneTemporalEvent(
+                    trackId = 991L,
+                    label = "resource_candidate",
+                    transition = "disappeared",
+                    box = NormalizedBox(0.72f, 0.42f, 0.12f, 0.12f, "resource_candidate", 0.82f),
+                    confidence = 0.90f
+                )
+            )
+        )
+        coordinator.observe(
+            emptyList(), 0L, disappeared, null,
+            lastAction = ActionType.INTERACT,
+            actionDispatched = true,
+            outcomeMeasured = true,
+            stateChanged = true
+        )
+        assertTrue(coordinator.drainNewWorldMarkers().none { it.contains("likely_collected") })
+    }
+
+    @Test
     fun losingTrackedTargetClearsApproachFeedback() {
         val coordinator = ProgressionExplorationCoordinator()
         val frame = FrameBuffer(24, 16, IntArray(24 * 16))
