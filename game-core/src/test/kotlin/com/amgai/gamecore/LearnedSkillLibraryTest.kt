@@ -638,4 +638,47 @@ class LearnedSkillLibraryTest {
     }
 
 
+    
+    @Test
+    fun `transferred calibration rejects disconnected target state traces`() {
+        fun transferred(id: String): Pair<LearnedSkillLibrary, LearnedSkillProgram> {
+            val library = LearnedSkillLibrary()
+            library.restore(listOf(LearnedSkillProgram(
+                skillId = "source_$id",
+                gameId = "source",
+                triggerSignature = 1L,
+                steps = listOf(
+                    LearnedSkillStep(ActionType.MOVE_EAST),
+                    LearnedSkillStep(ActionType.JUMP)
+                ),
+                accumulatedOutcome = 3.0
+            )))
+            val target = library.transferSkillToGame(
+                "source_$id", "target_$id", 70L,
+                setOf(ActionType.MOVE_EAST, ActionType.JUMP)
+            )!!
+            return library to target
+        }
+
+        val (wrongTriggerLibrary, wrongTrigger) = transferred("wrong_trigger")
+        assertFalse(wrongTriggerLibrary.calibrateTransferredSkill(
+            wrongTrigger.skillId,
+            listOf(
+                LearnedSkillStep(ActionType.MOVE_EAST, expectedStateSignature = 69L, nextStateSignature = 71L),
+                LearnedSkillStep(ActionType.JUMP, expectedStateSignature = 71L, nextStateSignature = 72L)
+            )
+        ))
+        assertEquals(0L, wrongTriggerLibrary.snapshot().first { it.skillId == wrongTrigger.skillId }.targetCalibrationSamples)
+
+        val (gapLibrary, gap) = transferred("gap")
+        assertFalse(gapLibrary.calibrateTransferredSkill(
+            gap.skillId,
+            listOf(
+                LearnedSkillStep(ActionType.MOVE_EAST, expectedStateSignature = 70L, nextStateSignature = 71L),
+                LearnedSkillStep(ActionType.JUMP, expectedStateSignature = 72L, nextStateSignature = 73L)
+            )
+        ))
+        assertEquals(0L, gapLibrary.snapshot().first { it.skillId == gap.skillId }.targetCalibrationSamples)
+        assertNull(gapLibrary.nextStep("target_gap", 70L))
+    }
 }

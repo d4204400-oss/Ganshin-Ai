@@ -118,7 +118,9 @@ class LearnedSkillLibrary {
                 observed.action != program.steps[index].action ||
                     observed.expectedStateSignature == null ||
                     observed.nextStateSignature == null ||
-                    !observed.continuousAction.all { it.isFinite() }
+                    !observed.continuousAction.all { it.isFinite() } ||
+                    (index == 0 && observed.expectedStateSignature != program.triggerSignature) ||
+                    (index > 0 && targetSteps[index - 1].nextStateSignature != observed.expectedStateSignature)
             }
         ) return false
         programs[skillId] = program.copy(
