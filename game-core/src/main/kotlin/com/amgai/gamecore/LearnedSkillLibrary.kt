@@ -403,16 +403,20 @@ class LearnedSkillLibrary {
      */
     private fun selectionScore(program: LearnedSkillProgram): Double {
         val routeScore = skillScore(program)
-        val measuredSteps = program.steps.mapNotNull { step ->
-            if (step.measuredOutcomeSamples <= 0L || !step.measuredOutcomeSum.isFinite()) {
-                null
-            } else {
-                step.measuredOutcomeSum / step.measuredOutcomeSamples.toDouble()
-            }
+        var weightedOutcome = 0.0
+        var sampleCount = 0L
+        for (step in program.steps) {
+            val samples = step.measuredOutcomeSamples.coerceAtLeast(0L)
+            if (samples == 0L || !step.measuredOutcomeSum.isFinite()) continue
+            val average = step.measuredOutcomeSum / samples.toDouble()
+            if (!average.isFinite()) continue
+            weightedOutcome += average * samples.toDouble()
+            sampleCount = (sampleCount + samples).coerceAtMost(Long.MAX_VALUE)
         }
-        if (measuredSteps.isEmpty()) return routeScore
-        val stepScore = measuredSteps.average()
-        val sampleCount = program.steps.sumOf { it.measuredOutcomeSamples.coerceAtLeast(0L) }
+        if (sampleCount <= 0L || !weightedOutcome.isFinite()) return routeScore
+        // A step backed by ten observations contributes ten times as much as a
+        // one-off measurement; sparse steps cannot dominate a well-observed route.
+        val stepScore = weightedOutcome / sampleCount.toDouble()
         val confidence = sampleCount.toDouble() / (sampleCount.toDouble() + 2.0)
         return routeScore * (1.0 - confidence) + stepScore * confidence
     }

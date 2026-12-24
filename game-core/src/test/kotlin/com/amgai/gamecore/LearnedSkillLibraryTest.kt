@@ -1459,4 +1459,48 @@ class LearnedSkillLibraryTest {
         assertEquals("continuation_source", measuredComposite.secondaryDerivedFromSkillId)
     }
 
+
+    @Test
+    fun `step selection weights measurements by their sample counts`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "route_with_dense_step_evidence",
+                gameId = "game_weighted_step_evidence",
+                triggerSignature = 77L,
+                steps = listOf(
+                    LearnedSkillStep(
+                        ActionType.MOVE_NORTH,
+                        measuredOutcomeSum = -10.0,
+                        measuredOutcomeSamples = 1L
+                    ),
+                    LearnedSkillStep(
+                        ActionType.JUMP,
+                        measuredOutcomeSum = 90.0,
+                        measuredOutcomeSamples = 9L
+                    )
+                ),
+                accumulatedOutcome = 10.0,
+                evidenceCount = 2L,
+                uses = 1L
+            ),
+            LearnedSkillProgram(
+                skillId = "route_with_better_route_average",
+                gameId = "game_weighted_step_evidence",
+                triggerSignature = 77L,
+                steps = listOf(LearnedSkillStep(ActionType.MOVE_EAST)),
+                accumulatedOutcome = 6.0,
+                evidenceCount = 2L,
+                uses = 1L
+            )
+        ))
+
+        // The ten direct step observations average +8.0, rather than the
+        // unweighted per-step average of 0.0 that a single sparse sample implies.
+        assertEquals(
+            ActionType.MOVE_NORTH,
+            library.nextStep("game_weighted_step_evidence", 77L)?.action
+        )
+    }
+
 }
