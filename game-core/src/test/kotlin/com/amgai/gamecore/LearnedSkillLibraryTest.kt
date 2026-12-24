@@ -1730,4 +1730,43 @@ class LearnedSkillLibraryTest {
                 it.steps.size == 3
         })
     }
+\n}\
+    @Test
+    fun `nearby perceptual signatures can reuse a learned route and reanchor replay`() {
+        val library = LearnedSkillLibrary()
+        val learnedStart = 0b0000L
+        val currentStart = 0b0001L
+        val learnedNext = 0b0011L
+        val currentNext = 0b0111L
+        library.restore(listOf(LearnedSkillProgram(
+            skillId = "nearby_scene_route",
+            gameId = "game_nearby",
+            triggerSignature = learnedStart,
+            steps = listOf(
+                LearnedSkillStep(
+                    ActionType.MOVE_NORTH,
+                    expectedStateSignature = learnedStart,
+                    nextStateSignature = learnedNext
+                ),
+                LearnedSkillStep(
+                    ActionType.INTERACT,
+                    expectedStateSignature = learnedNext,
+                    nextStateSignature = 9L
+                )
+            ),
+            accumulatedOutcome = 1.0,
+            evidenceCount = 2L
+        )))
+
+        assertEquals(1, visualSignatureDistance(learnedStart, currentStart))
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_nearby", currentStart)?.action)
+        // A nearby next frame is accepted and becomes the replay's new local anchor.
+        assertEquals(ActionType.INTERACT, library.nextStep("game_nearby", currentNext)?.action)
+    }
+
+    @Test
+    fun `perceptual signature distance rejects visually distant routes`() {
+        assertTrue(visualSignatureDistance(0L, 3L) <= 8)
+        assertTrue(visualSignatureDistance(0L, -1L) > 8)
+    }
 \n}\n
