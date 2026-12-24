@@ -1015,25 +1015,6 @@ class RealGameController(
         return hash
     }
 
-    private fun sceneAnalyzer.visualStateSignature(visualGrid: FloatArray): Long {
-        // 64-bit difference hash over the stable visual plane. Adjacent comparisons
-        // are less sensitive to uniform brightness shifts than a raw-value hash.
-        // The motion channel is excluded to avoid treating animation as a new scene.
-        val stableSize = (visualGrid.size / 2).coerceAtLeast(1)
-        val samples = FloatArray(65) { index ->
-            val position = if (stableSize <= 1) 0 else
-                ((index.toLong() * (stableSize - 1)) / 64L).toInt()
-            visualGrid.getOrElse(position) { 0f }.takeIf { it.isFinite() } ?: 0f
-        }
-        var signature = 0L
-        for (index in 0 until 64) {
-            if (samples[index] >= samples[index + 1]) {
-                signature = signature or (1L shl index)
-            }
-        }
-        return signature
-    }
-
     private fun defaultBindingForAction(action: ActionType): ControlBinding {
         fallbackControls[action]?.let { return it }
         return ControlBinding(action = action, normX = 0.50f, normY = 0.50f)
