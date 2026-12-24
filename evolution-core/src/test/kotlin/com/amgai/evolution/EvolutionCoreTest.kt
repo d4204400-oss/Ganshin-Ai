@@ -5,6 +5,7 @@ import com.amgai.aicore.AmgaiNetwork
 import com.amgai.aicore.LearningEventType
 import com.amgai.gamecore.OpenWorldArenaSim
 import com.amgai.gamecore.LearnedSkillProgram
+import com.amgai.gamecore.LearnedSkillLibrary
 import com.amgai.gamecore.LearnedSkillStep
 import com.amgai.gamecore.PlatformPuzzleSim
 import org.junit.Assert.assertEquals
@@ -144,8 +145,9 @@ class EvolutionCoreTest {
                 sourceGameId = "origin_game",
                 inheritedPriorOutcome = 1.75,
                 localOutcomeSamples = 3L,
-                evidenceCount = 7L,
-                targetCalibrationSamples = 4L
+                evidenceCount = 0L,
+                targetCalibrationSamples = 4L,
+                derivedFromComposition = true
             )
             store.saveLearnedSkillPrograms(listOf(program))
 
@@ -162,6 +164,18 @@ class EvolutionCoreTest {
             assertEquals(program.localOutcomeSamples, restored.single().localOutcomeSamples)
             assertEquals(program.evidenceCount, restored.single().evidenceCount)
             assertEquals(program.targetCalibrationSamples, restored.single().targetCalibrationSamples)
+            assertEquals(program.derivedFromComposition, restored.single().derivedFromComposition)
+
+            // Exercise the full durable-store -> runtime-library recovery boundary.
+            val recoveredLibrary = LearnedSkillLibrary().apply { restore(restored) }
+            val recoveredProgram = recoveredLibrary.snapshot().single()
+            assertEquals(program.skillId, recoveredProgram.skillId)
+            assertEquals(0L, recoveredProgram.evidenceCount)
+            assertEquals(3L, recoveredProgram.localOutcomeSamples)
+            assertEquals(4L, recoveredProgram.targetCalibrationSamples)
+            assertEquals(program.sourceSkillId, recoveredProgram.sourceSkillId)
+            assertEquals(program.sourceGameId, recoveredProgram.sourceGameId)
+            assertTrue(recoveredProgram.derivedFromComposition)
         } finally {
             tmp.deleteRecursively()
         }
