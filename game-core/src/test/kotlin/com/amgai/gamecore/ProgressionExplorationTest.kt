@@ -81,6 +81,25 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun visibleLandmarkProducesDirectionalCameraGuidance() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val scene = SceneAnalyzer().analyze(frame).copy(
+            trackedEntities = listOf(
+                EntityTrack(
+                    id = 3L,
+                    box = NormalizedBox(0.72f, 0.38f, 0.12f, 0.12f, "chest_or_reward", 0.60f),
+                    ageFrames = 3,
+                    missedFrames = 0
+                )
+            )
+        )
+
+        coordinator.observe(emptyList(), 0L, scene, null)
+        assertTrue(coordinator.guidance().actionBias[ActionType.CAM_RIGHT.index] > 0f)
+    }
+
+    @Test
     fun movingBlueCandidateCanBecomeHostileHypothesisAfterRepeatedMotion() {
         val tracker = SceneEntityTracker()
         fun candidate(x: Float) = NormalizedBox(
