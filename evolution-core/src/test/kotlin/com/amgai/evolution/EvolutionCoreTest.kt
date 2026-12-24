@@ -139,7 +139,11 @@ class EvolutionCoreTest {
                 ),
                 accumulatedOutcome = 1.25,
                 uses = 2L,
-                updatedAtMs = 456L
+                updatedAtMs = 456L,
+                sourceSkillId = "origin_skill",
+                sourceGameId = "origin_game",
+                inheritedPriorOutcome = 1.75,
+                localOutcomeSamples = 3L
             )
             store.saveLearnedSkillPrograms(listOf(program))
 
@@ -150,6 +154,30 @@ class EvolutionCoreTest {
             assertEquals(program.steps, restored.single().steps)
             assertEquals(101L, restored.single().steps.first().nextStateSignature)
             assertEquals(program.accumulatedOutcome, restored.single().accumulatedOutcome, 1e-6)
+            assertEquals(program.sourceSkillId, restored.single().sourceSkillId)
+            assertEquals(program.sourceGameId, restored.single().sourceGameId)
+            assertEquals(program.inheritedPriorOutcome, restored.single().inheritedPriorOutcome, 1e-6)
+            assertEquals(program.localOutcomeSamples, restored.single().localOutcomeSamples)
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `learned skill persistence reads legacy seven column records`() {
+        val tmp = Files.createTempDirectory("amgai_legacy_skill_").toFile()
+        try {
+            val shared = tmp.resolve("shared")
+            shared.mkdirs()
+            shared.resolve("learned_programs.tsv").writeText(
+                "legacy_skill\tlegacy_game\t77\tJUMP:::\t2.5\t1\t456\n"
+            )
+            val restored = ExperienceMemoryStore(tmp).loadLearnedSkillPrograms().single()
+            assertEquals("legacy_skill", restored.skillId)
+            assertEquals(77L, restored.triggerSignature)
+            assertEquals(null, restored.sourceSkillId)
+            assertEquals(0.0, restored.inheritedPriorOutcome, 1e-9)
+            assertEquals(0L, restored.localOutcomeSamples)
         } finally {
             tmp.deleteRecursively()
         }

@@ -17,7 +17,11 @@ data class LearnedSkillProgram(
     val steps: List<LearnedSkillStep>,
     val accumulatedOutcome: Double,
     val uses: Long = 0L,
-    val updatedAtMs: Long = System.currentTimeMillis()
+    val updatedAtMs: Long = System.currentTimeMillis(),
+    val sourceSkillId: String? = null,
+    val sourceGameId: String? = null,
+    val inheritedPriorOutcome: Double = 0.0,
+    val localOutcomeSamples: Long = 0L
 )
 
 /** Per-game open-ended skill memory with visual-state validation at every replayed step. */
@@ -108,7 +112,7 @@ class LearnedSkillLibrary {
     ): LearnedSkillProgram? {
         val source = programs[sourceSkillId] ?: return null
         if (source.gameId == targetGameId || source.steps.isEmpty()) return null
-        val meanOutcome = source.accumulatedOutcome / (source.uses + 1.0)
+        val meanOutcome = skillScore(source)
         if (!meanOutcome.isFinite() || meanOutcome <= 0.0) return null
         if (source.steps.any { it.action !in targetSupportedActions }) return null
 
@@ -130,8 +134,12 @@ class LearnedSkillLibrary {
             gameId = targetGameId,
             triggerSignature = targetTriggerSignature,
             steps = adaptedSteps,
-            accumulatedOutcome = meanOutcome,
-            uses = 0L
+            accumulatedOutcome = 0.0,
+            uses = 0L,
+            sourceSkillId = source.sourceSkillId ?: source.skillId,
+            sourceGameId = source.sourceGameId ?: source.gameId,
+            inheritedPriorOutcome = meanOutcome,
+            localOutcomeSamples = 0L
         ).also { programs[targetId] = it }
     }
 
@@ -168,9 +176,9 @@ class LearnedSkillLibrary {
         val candidate = programs.values.asSequence().filter {
             it.gameId == gameId && it.triggerSignature == stateSignature &&
                 it.steps.isNotEmpty() && it.skillId !in completed &&
-                it.accumulatedOutcome.isFinite() &&
-                it.accumulatedOutcome / (it.uses + 1.0) > 0.0
-        }.maxByOrNull { it.accumulatedOutcome / (it.uses + 1.0) } ?: return null
+                skillScore(it).isFinite() &&
+                skillScore(it) > 0.0
+        }.maxByOrNull(::skillScore) ?: return null
 
         activeSkillByGame[gameId] = candidate.skillId
         activeStepByGame[gameId] = 1
@@ -191,7 +199,10 @@ class LearnedSkillLibrary {
         if (nextIndex >= active.steps.size) {
             // The final dispatched step has a measured result: close the replay now,
             // so a session ending immediately afterward cannot leave its use uncounted.
-            programs[skillId] = updated.copy(uses = updated.uses + 1)
+            programs[skillId] = updated.copy(
+                uses = updated.uses + 1,
+                localOutcomeSamples = if (updated.sourceSkillId != null) updated.localOutcomeSamples + 1 else updated.localOutcomeSamples
+            )
             val trigger = activeTriggerByGame[gameId] ?: active.triggerSignature
             completedByTrigger.getOrPut(TriggerKey(gameId, trigger)) { mutableSetOf() }.add(skillId)
             activeSkillByGame.remove(gameId)
@@ -200,6 +211,20 @@ class LearnedSkillLibrary {
         } else {
             programs[skillId] = updated
         }
+    }
+
+    /**
+     * A transferred program starts with a lightweight inherited estimate. Each completed
+     * target-game replay adds one local sample, progressively replacing that prior.
+     */
+    private fun skillScore(program: LearnedSkillProgram): Double {
+        if (program.sourceSkillId == null) {
+            return program.accumulatedOutcome / (program.uses + 1.0)
+        }
+        val priorWeight = 2.0
+        val localSamples = program.localOutcomeSamples.toDouble()
+        return (program.inheritedPriorOutcome * priorWeight + program.accumulatedOutcome) /
+            (priorWeight + localSamples)
     }
 
     @Synchronized

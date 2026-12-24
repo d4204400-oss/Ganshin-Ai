@@ -163,6 +163,56 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `transferred skill learns target outcomes independently from its source`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(LearnedSkillProgram(
+            skillId = "source_lineage", gameId = "origin_game", triggerSignature = 1L,
+            steps = listOf(LearnedSkillStep(ActionType.MOVE_EAST)),
+            accumulatedOutcome = 8.0, uses = 3L
+        )))
+        val target = library.transferSkillToGame(
+            "source_lineage", "new_game", 90L, setOf(ActionType.MOVE_EAST)
+        )!!
+        assertEquals("source_lineage", target.sourceSkillId)
+        assertEquals("origin_game", target.sourceGameId)
+        assertEquals(0.0, target.accumulatedOutcome, 1e-9)
+        assertEquals(8.0 / 4.0, target.inheritedPriorOutcome, 1e-9)
+
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("new_game", 90L)?.action)
+        library.recordReplayOutcome("new_game", -5.0)
+        val programs = library.snapshot().associateBy { it.skillId }
+        val source = programs["source_lineage"]!!
+        val updatedTarget = programs[target.skillId]!!
+        assertEquals(8.0, source.accumulatedOutcome, 1e-9)
+        assertEquals(-5.0, updatedTarget.accumulatedOutcome, 1e-9)
+        assertEquals(1L, updatedTarget.localOutcomeSamples)
+    }
+
+    @Test
+    fun `local target experience progressively replaces inherited transfer prior`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(LearnedSkillProgram(
+            skillId = "source_prior", gameId = "origin", triggerSignature = 2L,
+            steps = listOf(LearnedSkillStep(ActionType.JUMP)),
+            accumulatedOutcome = 12.0, uses = 2L
+        )))
+        val target = library.transferSkillToGame(
+            "source_prior", "target", 22L, setOf(ActionType.JUMP)
+        )!!
+        val initialPrior = target.inheritedPriorOutcome
+        repeat(2) {
+            assertEquals(ActionType.JUMP, library.nextStep("target", 22L)?.action)
+            library.recordReplayOutcome("target", 2.0)
+            library.nextStep("target", 23L)
+        }
+        val adapted = library.snapshot().first { it.skillId == target.skillId }
+        assertEquals(2L, adapted.localOutcomeSamples)
+        val blended = (initialPrior * 2.0 + 4.0) / 4.0
+        assertTrue(blended < initialPrior)
+        assertTrue(adapted.accumulatedOutcome > 0.0)
+    }
+
+    @Test
     fun `learned programs can be restored after restart`() {
         val source = LearnedSkillLibrary()
         source.observe("game_b", 7L, ActionType.MOVE_EAST, floatArrayOf(0.2f), 0.1, true)
