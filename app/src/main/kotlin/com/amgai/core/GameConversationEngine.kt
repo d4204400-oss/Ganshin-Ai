@@ -129,10 +129,15 @@ class GameConversationEngine {
 
     private fun containsAny(text: String, vararg words: String): Boolean =
         words.any { phrase ->
+            // Normalize both sides so Arabic hamza variants and diacritics match.
+            // Without this, normalized input such as "ابدا" did not match the
+            // raw phrase literal "ابدأ".
+            val normalizedPhrase = normalize(phrase)
+            if (normalizedPhrase.isBlank()) return@any false
             val pattern = Regex(
-                "(^|[^\\\\p{L}\\\\p{N}_])" +
-                    Regex.escape(phrase) +
-                    "($|[^\\\\p{L}\\\\p{N}_])"
+                "(^|[^\\p{L}\\p{N}_])" +
+                    Regex.escape(normalizedPhrase) +
+                    "($|[^\\p{L}\\p{N}_])"
             )
             pattern.containsMatchIn(text)
         }
