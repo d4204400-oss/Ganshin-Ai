@@ -17,14 +17,14 @@ class LearnedSkillLibraryTest {
 
         assertEquals(1, library.size())
         val first = library.nextStep("game_a", 100L)
-        val second = library.nextStep("game_a", -1L)
-        val third = library.nextStep("game_a", -1L)
+        val second = library.nextStep("game_a", 100L)
+        val third = library.nextStep("game_a", 100L)
 
         assertEquals(ActionType.MOVE_NORTH, first?.action)
         assertEquals(ActionType.JUMP, second?.action)
         assertEquals(ActionType.ATTACK_SKILL, third?.action)
         assertEquals(listOf(0.1f, 0.2f), first?.continuousAction)
-        assertNull(library.nextStep("game_a", -1L))
+        assertNull(library.nextStep("game_a", 100L))
         assertNull(library.nextStep("game_a", 100L))
     }
 
