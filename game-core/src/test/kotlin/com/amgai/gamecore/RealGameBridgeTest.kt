@@ -235,6 +235,48 @@ class RealGameBridgeTest {
     }
 
     @Test
+    fun `pausing training preserves pending transitions and blocks destructive session reset`() {
+        val env = PlatformPuzzleSim(maxSteps = 40)
+        var currentFrame = env.reset(44L).frame
+        var ts = 1L
+        val frameSource = object : RealGameFrameSource {
+            override fun isActive(): Boolean = true
+            override fun latestFrame(): FrameBuffer? = currentFrame
+            override fun latestFrameTimestampMs(): Long = ts
+        }
+        val dispatcher = object : RealGameActionDispatcher {
+            override fun isReady(): Boolean = true
+            override fun activePackageName(): String? = "com.amgai.sandbox.platformer"
+            override fun dispatch(action: ActionType, binding: ControlBinding, continuousAction: FloatArray): Boolean {
+                currentFrame = env.step(action, continuousAction).frame
+                ts += 100L
+                return true
+            }
+        }
+        val net = AmgaiNetwork(seed = 45L)
+        val controller = RealGameController(batchTrainSize = 64)
+        controller.resetSession(net)
+        repeat(8) {
+            controller.stepOnce(
+                gameId = "sandbox_platform_puzzle",
+                selfPackageName = "com.amgai.core",
+                network = net,
+                frameSource = frameSource,
+                dispatcher = dispatcher,
+                trainWhilePlaying = true,
+                rng = Random(50L + it)
+            )
+        }
+        val pending = controller.pendingTransitionsCount()
+        assertTrue("Expected measured policy transitions to accumulate", pending > 0)
+        val pausedFlush = controller.flushTrainingBatch(net, trainEnabled = false)
+        assertFalse(pausedFlush.first)
+        assertEquals(pending, controller.pendingTransitionsCount())
+        assertTrue(runCatching { controller.resetSession(net) }.isFailure)
+        assertEquals(pending, controller.pendingTransitionsCount())
+    }
+
+    @Test
     fun `skips stale frames before acting and skips unmeasured rewards when frame does not advance`() {
         val env = OpenWorldArenaSim(maxSteps = 30)
         val frame = env.reset(5L).frame
