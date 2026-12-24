@@ -143,12 +143,11 @@ class ProgressionExplorationCoordinator(
             when {
                 offset > 0.12f -> bias[ActionType.CAM_RIGHT.index] += 0.10f
                 offset < -0.12f -> bias[ActionType.CAM_LEFT.index] += 0.10f
-                activeObjective in setOf(
-                    QuestObjectiveKind.INTERACT,
-                    QuestObjectiveKind.UNLOCK,
-                    QuestObjectiveKind.COLLECT,
-                    QuestObjectiveKind.INVESTIGATE
-                ) -> bias[ActionType.INTERACT.index] += 0.12f
+                activeObjective == QuestObjectiveKind.INTERACT ||
+                    activeObjective == QuestObjectiveKind.UNLOCK ||
+                    activeObjective == QuestObjectiveKind.COLLECT ||
+                    activeObjective == QuestObjectiveKind.INVESTIGATE ->
+                    bias[ActionType.INTERACT.index] += 0.12f
             }
         }
         return GameplayGuidance(
