@@ -688,6 +688,10 @@ class LearnedSkillLibrary {
             program.gameId == gameId &&
                 program.steps.isNotEmpty() &&
                 (program.sourceSkillId == null || program.targetCalibrationSamples > 0L) &&
+                // A composite/fragment is only a hypothesis until its own replay has
+                // produced local evidence. Do not recursively compose inherited priors
+                // into longer speculative chains without testing the intermediate skill.
+                (!program.derivedFromComposition || program.localOutcomeSamples > 0L) &&
                 program.steps.all { it.expectedStateSignature != null && it.nextStateSignature != null } &&
                 skillScore(program).isFinite() && skillScore(program) > 0.0
         }
