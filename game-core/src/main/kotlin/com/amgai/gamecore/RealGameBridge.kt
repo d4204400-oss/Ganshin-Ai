@@ -35,6 +35,7 @@ interface RealGameActionDispatcher {
 data class RealGameStepResult(
     val gameId: String,
     val action: ActionType,
+    val policyAction: ActionType? = null,
     val binding: ControlBinding,
     val dispatched: Boolean,
     val skippedReason: String? = null,
@@ -420,7 +421,7 @@ class RealGameController(
         val intrinsic = if (outcomeFrameFresh) {
             network.computeIntrinsicReward(
                 latent = policy.latent,
-                actionIndex = effectiveAction.index,
+                actionIndex = policy.actionIndex,
                 nextObs = obsAfter,
                 curiosityScale = curiosityScale
             )
@@ -439,7 +440,7 @@ class RealGameController(
             } else {
                 learnedSkillLibrary.recordReplayOutcome(
                     gameId = gameId,
-                    measuredOutcome = (extReward + intrinsic).toDouble()
+                    measuredOutcome = extReward.toDouble()
                 )
             }
             // Do not pair an overridden action with the sampled policy's log probability.
@@ -481,6 +482,7 @@ class RealGameController(
         return RealGameStepResult(
             gameId = gameId,
             action = effectiveAction,
+            policyAction = policy.action,
             binding = modulatedBinding,
             dispatched = dispatched,
             visualDelta = visualDelta,

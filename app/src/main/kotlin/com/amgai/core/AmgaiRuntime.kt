@@ -353,10 +353,15 @@ object AmgaiRuntime {
                 // Feed measured real-play outcomes into open-ended behavioral evolution.
                 // The evolution system updates bounded per-game action priors; it does not
                 // mutate network weights here or race the controller's locked training step.
-                if (step.dispatched && step.outcomeMeasured) {
+                // Curiosity is computed from the sampled policy latent/action pair.
+                // Do not attribute it to a learned-skill or climb-assist override.
+                if (step.dispatched && step.outcomeMeasured &&
+                    step.policyAction != null && step.action == step.policyAction &&
+                    !step.climbAssistTriggered
+                ) {
                     evolutionSystem.observeRealGameplay(
                         gameId = activeGid,
-                        action = step.action,
+                        action = step.policyAction,
                         intrinsicReward = step.intrinsicReward,
                         noveltyScore = step.noveltyScore,
                         stateChanged = step.stateChanged
