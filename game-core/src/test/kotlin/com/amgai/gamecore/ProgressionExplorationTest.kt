@@ -752,4 +752,23 @@ class ProgressionExplorationTest {
         assertTrue(guidance.actionBias[ActionType.ATTACK_NORMAL.index] == 0f)
     }
 
+    @Test
+    fun measuredUnproductiveRouteReceivesSoftPenaltyNotActionMask() {
+        val coordinator = ProgressionExplorationCoordinator()
+        coordinator.observe(emptyList(), 0L, null, 400L)
+        coordinator.observe(
+            emptyList(), 0L, null, 401L,
+            lastAction = ActionType.MOVE_WEST,
+            actionDispatched = true,
+            outcomeMeasured = true,
+            stateChanged = false,
+            routeOutcome = -0.8f
+        )
+        coordinator.observe(emptyList(), 0L, null, 400L)
+        val guidance = coordinator.guidance()
+        assertTrue(guidance.actionBias[ActionType.MOVE_WEST.index] < 0f)
+        assertTrue(guidance.actionBias[ActionType.MOVE_EAST.index] == 0f)
+        assertTrue(guidance.actionBias[ActionType.MOVE_WEST.index] > -0.08f)
+    }
+
 }
