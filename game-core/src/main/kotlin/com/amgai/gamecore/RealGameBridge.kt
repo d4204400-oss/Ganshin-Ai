@@ -149,7 +149,14 @@ internal fun combatEngagementBias(hostiles: List<EntityTrack>): FloatArray {
     // combat preference. This is a soft bias only: the neural policy still retains
     // every action and may learn other valid evidence for stationary encounters.
     val combatMotionConfidence = (target.motionEvidence / 2f).coerceIn(0f, 1f)
-    val attackEvidence = evidenceStrength * combatMotionConfidence
+    // Prefer centering the target before committing to attacks. A large target
+    // near the screen edge may still be poorly aligned with the character's aim.
+    val horizontalAlignment = (1f - (kotlin.math.abs(horizontalOffset) / 0.30f))
+        .coerceIn(0f, 1f)
+    val verticalAlignment = (1f - (kotlin.math.abs(verticalOffset) / 0.34f))
+        .coerceIn(0f, 1f)
+    val aimAlignment = (0.35f + 0.65f * horizontalAlignment * verticalAlignment)
+    val attackEvidence = evidenceStrength * combatMotionConfidence * aimAlignment
     bias[ActionType.ATTACK_NORMAL.index] += (0.08f + 0.62f * approach) * attackEvidence
     bias[ActionType.ATTACK_SKILL.index] += (0.03f + 0.28f * approach) * attackEvidence
     return bias
@@ -166,7 +173,8 @@ internal fun contextualGameplayBias(
 ): FloatArray {
     val bias = FloatArray(ActionType.COUNT)
     val trackedHostiles = analysis.trackedEntities.filter {
-        it.ageFrames >= 2 &&
+        !analysis.cameraMotionLikely &&
+            it.ageFrames >= 2 &&
             it.missedFrames == 0 &&
             it.box.confidence >= 0.54f &&
             it.motionEvidence > 0 &&
