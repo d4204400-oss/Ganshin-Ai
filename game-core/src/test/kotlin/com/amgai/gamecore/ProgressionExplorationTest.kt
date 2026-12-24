@@ -180,6 +180,44 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun entityTrackerRequiresSustainedMotionBeforePromotingBlueActor() {
+        val tracker = SceneEntityTracker()
+        fun detection(x: Float) = NormalizedBox(
+            x = x, y = 0.30f, w = 0.08f, h = 0.08f,
+            label = "blue_actor_candidate", confidence = 0.52f
+        )
+
+        tracker.update(listOf(detection(0.20f)))
+        val firstMove = tracker.update(listOf(detection(0.24f))).single()
+        assertEquals("blue_actor_candidate", firstMove.box.label)
+        assertEquals(1, firstMove.motionEvidence)
+
+        val secondMove = tracker.update(listOf(detection(0.28f))).single()
+        assertEquals("blue_actor_candidate", secondMove.box.label)
+        assertEquals(2, secondMove.motionEvidence)
+
+        val thirdMove = tracker.update(listOf(detection(0.32f))).single()
+        assertEquals("enemy_candidate", thirdMove.box.label)
+        assertEquals(3, thirdMove.motionEvidence)
+    }
+
+    @Test
+    fun entityTrackerDecaysMotionEvidenceWhenRegionBecomesStationary() {
+        val tracker = SceneEntityTracker()
+        fun detection(x: Float) = NormalizedBox(
+            x = x, y = 0.30f, w = 0.08f, h = 0.08f,
+            label = "blue_actor_candidate", confidence = 0.52f
+        )
+
+        tracker.update(listOf(detection(0.20f)))
+        tracker.update(listOf(detection(0.24f)))
+        tracker.update(listOf(detection(0.28f)))
+        val stationary = tracker.update(listOf(detection(0.28f))).single()
+        assertEquals(1, stationary.motionEvidence)
+        assertEquals("enemy_candidate", stationary.box.label)
+    }
+
+    @Test
     fun collectionObjectiveDoesNotInteractWithoutAVisibleReliableTarget() {
         val coordinator = ProgressionExplorationCoordinator()
         val line = RecognizedText(
