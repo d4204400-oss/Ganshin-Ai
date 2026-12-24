@@ -25,7 +25,7 @@ import java.util.zip.CRC32
  */
 object CheckpointIO {
     private val MAGIC = byteArrayOf('A'.code.toByte(), 'I'.code.toByte(), 'M'.code.toByte(), 'A'.code.toByte())
-    private const val FORMAT_VERSION = 1
+    private const val FORMAT_VERSION = 2
 
     data class CheckpointSummary(
         val version: String,
@@ -62,6 +62,7 @@ object CheckpointIO {
             out.writeDouble(network.lastLoss)
             out.writeFloat(network.optimizer.learningRate)
             out.writeFloat(network.optimizer.weightDecay)
+            out.writeFloat(network.optimizer.maxGradNorm)
             out.writeLong(network.optimizer.stepCount)
 
             val params = network.allParameters()
@@ -175,7 +176,7 @@ object CheckpointIO {
         din.readFully(magic)
         require(magic.contentEquals(MAGIC)) { "Invalid AMGAI checkpoint magic header" }
         val fmtVersion = din.readInt()
-        require(fmtVersion == FORMAT_VERSION) { "Unsupported checkpoint format version: $fmtVersion" }
+        require(fmtVersion in 1..FORMAT_VERSION) { "Unsupported checkpoint format version: $fmtVersion" }
         val payloadLen = din.readInt()
         require(payloadLen in 32..64 * 1024 * 1024) { "Invalid checkpoint payload length: $payloadLen" }
         val expectedCrc = din.readLong()
@@ -209,9 +210,12 @@ object CheckpointIO {
             val lastLoss = inp.readDouble()
             val lr = inp.readFloat()
             val wd = inp.readFloat()
+            // Version 1 checkpoints predate persisted gradient clipping configuration.
+            val maxGradNorm = if (fmtVersion >= 2) inp.readFloat() else net.optimizer.maxGradNorm
             val optSteps = inp.readLong()
             require(cumDelta.isFinite() && cumDelta >= 0.0 && lastLoss.isFinite() &&
                 lr.isFinite() && lr > 0f && wd.isFinite() && wd >= 0f &&
+                maxGradNorm.isFinite() && maxGradNorm > 0f &&
                 net.totalTrainSteps >= 0L && net.totalEnvironmentSteps >= 0L && optSteps >= 0L
             ) {
                 "Checkpoint metadata contains invalid numeric values"
@@ -220,7 +224,8 @@ object CheckpointIO {
             net.lastLoss = lastLoss
             net.optimizer.learningRate = lr
             net.optimizer.weightDecay = wd
-            net.optimizer.stepCount = optSteps.coerceAtLeast(0L)
+            net.optimizer.maxGradNorm = maxGradNorm
+            net.optimizer.stepCount = optSteps
 
             val paramCount = inp.readInt()
             val byName = net.allParameters().associateBy { it.name }
