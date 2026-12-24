@@ -66,6 +66,12 @@ data class GameProfileMemory(
     val actionSceneTransitions: MutableMap<String, Long> = linkedMapOf()
 )
 
+/** Durable policy batch plus the checkpoint train-step count it was collected against. */
+data class PendingPolicyBatch(
+    val baseTrainSteps: Long,
+    val transitions: List<Transition>
+)
+
 data class SharedSkillDescriptor(
     val skillId: String,
     val nameAr: String,
@@ -723,8 +729,9 @@ class ExperienceMemoryStore(val rootDir: File) {
      * only the network's compact visual/telemetry observations and policy metadata are persisted.
      */
     @Synchronized
-    fun savePendingTransitions(gameId: String, transitions: List<Transition>) {
+    fun savePendingTransitions(gameId: String, baseTrainSteps: Long, transitions: List<Transition>) {
         require(gameId.isNotBlank())
+        require(baseTrainSteps >= 0L)
         val file = pendingTransitionsFile(gameId)
         if (transitions.isEmpty()) {
             atomicWriteBytes(file, byteArrayOf())
@@ -734,7 +741,8 @@ class ExperienceMemoryStore(val rootDir: File) {
         val bytes = java.io.ByteArrayOutputStream().use { buffer ->
             java.io.DataOutputStream(buffer).use { out ->
                 out.writeInt(0x414D4754) // AMGT
-                out.writeInt(1)
+                out.writeInt(2)
+                out.writeLong(baseTrainSteps)
                 out.writeInt(transitions.size)
                 transitions.forEach { t ->
                     writeFloatArray(out, t.obs.visualGrid)
@@ -761,14 +769,16 @@ class ExperienceMemoryStore(val rootDir: File) {
     }
 
     @Synchronized
-    fun loadPendingTransitions(gameId: String): List<Transition> {
+    fun loadPendingTransitions(gameId: String): PendingPolicyBatch? {
         require(gameId.isNotBlank())
         val file = pendingTransitionsFile(gameId)
-        if (!file.isFile || file.length() == 0L) return emptyList()
+        if (!file.isFile || file.length() == 0L) return null
         require(file.length() <= 8L * 1024L * 1024L) { "Pending trajectory journal is too large." }
         return java.io.DataInputStream(file.inputStream().buffered()).use { input ->
             require(input.readInt() == 0x414D4754) { "Invalid pending trajectory journal." }
-            require(input.readInt() == 1) { "Unsupported pending trajectory journal version." }
+            require(input.readInt() == 2) { "Unsupported pending trajectory journal version." }
+            val baseTrainSteps = input.readLong()
+            require(baseTrainSteps >= 0L) { "Invalid pending trajectory checkpoint marker." }
             val count = input.readInt()
             require(count in 1..16) { "Invalid pending trajectory count." }
             val rows = List(count) {
@@ -789,7 +799,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                     done, nextObs, hidden, probs, temperature, continuousActive)
             }
             require(input.read() == -1) { "Unexpected trailing data in pending trajectory journal." }
-            rows
+            PendingPolicyBatch(baseTrainSteps, rows)
         }
     }
 
