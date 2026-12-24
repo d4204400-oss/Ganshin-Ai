@@ -133,6 +133,33 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun followAndInvestigateObjectivesAreRecognizedFromEnglishHudText() {
+        val follow = ProgressionExplorationCoordinator()
+        val followLine = RecognizedText(
+            "Follow the path to the marked location",
+            NormalizedBox(0.04f, 0.12f, 0.72f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        follow.observe(listOf(followLine), 1_000L, null, null)
+        assertEquals(
+            QuestObjectiveKind.NAVIGATE,
+            follow.observe(listOf(followLine), 2_200L, null, null).activeObjective
+        )
+
+        val investigate = ProgressionExplorationCoordinator()
+        val investigateLine = RecognizedText(
+            "Investigate the strange device",
+            NormalizedBox(0.04f, 0.12f, 0.72f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        investigate.observe(listOf(investigateLine), 3_000L, null, null)
+        assertEquals(
+            QuestObjectiveKind.INVESTIGATE,
+            investigate.observe(listOf(investigateLine), 4_200L, null, null).activeObjective
+        )
+    }
+
+    @Test
     fun movingBlueCandidateCanBecomeHostileHypothesisAfterRepeatedMotion() {
         val tracker = SceneEntityTracker()
         fun candidate(x: Float) = NormalizedBox(
