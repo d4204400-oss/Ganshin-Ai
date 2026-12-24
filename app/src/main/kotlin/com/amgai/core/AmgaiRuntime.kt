@@ -411,6 +411,11 @@ object AmgaiRuntime {
                 return false to hint
             }
             onForegroundGameChanged(startupPlugin)
+            if (currentControlGameId != startupPlugin.gameId || stoppingRealGameLoop) {
+                val hint = lastControlStopReason
+                    ?: "تعذر تبديل ملف اللعبة بأمان؛ لم يبدأ التحكم."
+                return false to hint
+            }
         }
 
         val net = ensureCoreNetworkLoaded()
