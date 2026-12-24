@@ -24,8 +24,8 @@ class GameConversationEngineTest {
         val status = RobotStatus(
             engineReady = true,
             isRealGameMode = true,
-            realGesturesDispatched = 18,
-            totalTrainSteps = 42,
+            realGesturesDispatched = 18L,
+            totalTrainSteps = 42L,
             lastActionAr = "تحرك أمام/شمال"
         )
         val reply = engine.continueReply(status)
