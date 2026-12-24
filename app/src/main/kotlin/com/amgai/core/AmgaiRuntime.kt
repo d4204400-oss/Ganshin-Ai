@@ -346,6 +346,21 @@ object AmgaiRuntime {
                     continue
                 }
 
+                // An idle policy decision or an undispatched gesture is not an action
+                // outcome. Do not add spontaneous screen changes to session reward,
+                // episode length, or later training statistics.
+                if (!step.dispatched || !step.outcomeMeasured) {
+                    updateStatus {
+                        it.copy(
+                            lastActionAr = if (step.dispatched) step.action.labelAr else "انتظار",
+                            lastFrameAgeMs = step.frameAgeMs,
+                            realLoopHint = "بانتظار إجراء منفذ ونتيجة مرئية مقاسة."
+                        )
+                    }
+                    delay(140L)
+                    continue
+                }
+
                 pendingSessionExt += step.extrinsicReward
                 pendingSessionInt += step.intrinsicReward
                 pendingSessionSteps++
