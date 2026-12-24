@@ -11,6 +11,7 @@ import com.amgai.gamecore.SceneAnalyzer
 import java.io.File
 import java.util.Locale
 import kotlin.random.Random
+import kotlin.math.tanh
 
 data class EvalMetrics(
     val gameId: String,
@@ -53,6 +54,48 @@ class AutonomousEvolutionSystem(
     private val evoLog = File(checkpointsDir.apply { mkdirs() }, "evolution_log.tsv")
     private val history = mutableListOf<EvolutionGenerationResult>()
     private var generationCounter = restoreState()
+
+    // Small per-game/action windows turn live curiosity and observed transitions into
+    // persistent behavioral adaptation without a fixed task score or candidate gate.
+    private data class LiveActionWindow(var samples: Int = 0, var signalSum: Double = 0.0)
+    private val liveActionWindows = mutableMapOf<Pair<String, ActionType>, LiveActionWindow>()
+
+    /**
+     * Learns from real gameplay outcomes. This changes only the game's behavioral prior;
+     * online network training remains owned by RealGameController under networkLock.
+     * The signal is relative curiosity/novelty and observed state change, not task completion.
+     */
+    @Synchronized
+    fun observeRealGameplay(
+        gameId: String,
+        action: ActionType,
+        intrinsicReward: Float,
+        noveltyScore: Float,
+        stateChanged: Boolean
+    ): Float {
+        if (!intrinsicReward.isFinite() || !noveltyScore.isFinite()) return 0f
+        val key = gameId to action
+        val window = liveActionWindows.getOrPut(key) { LiveActionWindow() }
+        val signal = intrinsicReward.toDouble() +
+            noveltyScore.coerceIn(0f, 1f).toDouble() * 0.5 +
+            if (stateChanged) 0.15 else -0.10
+        window.samples++
+        window.signalSum += signal
+        if (window.samples < 8) return 0f
+
+        val averageSignal = window.signalSum / window.samples
+        val delta = (tanh(averageSignal) * 0.008).toFloat().coerceIn(-0.008f, 0.008f)
+        window.samples = 0
+        window.signalSum = 0.0
+        if (kotlin.math.abs(delta) < 0.001f) return 0f
+        memoryStore.adaptPolicyBias(
+            gameId = gameId,
+            action = action,
+            delta = delta,
+            reason = "live_curiosity_novelty_adaptation"
+        )
+        return delta
+    }
 
     private fun restoreState(): Int {
         var maxGen = 0
