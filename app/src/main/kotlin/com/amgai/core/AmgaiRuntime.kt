@@ -244,6 +244,19 @@ object AmgaiRuntime {
                 // switching profiles. Finish it against the same network before the
                 // controller instance is replaced, then persist an explicit audit row.
                 val activeNetwork = ModelEngineRegistry.getCoreNetworkIfLoaded()
+                if (previousController.pendingTransitionsCount() > 0 && activeNetwork == null) {
+                    updateStatus {
+                        it.copy(
+                            hasProblem = true,
+                            isRunning = false,
+                            isRealGameMode = false,
+                            isLearning = false,
+                            problemMessage = "تعذر تبديل اللعبة لأن دفعة التعلم السابقة لا تملك نموذجًا نشطًا لحفظها."
+                        )
+                    }
+                    if (isRealGameLoopRunning()) stopRealGameLoop()
+                    return
+                }
                 if (activeNetwork != null) {
                     val flushAttempt = runCatching {
                         previousController.flushTrainingBatch(activeNetwork, realGameTrainEnabled)
@@ -262,6 +275,19 @@ object AmgaiRuntime {
                         return
                     }
                     val flushed = flushAttempt.getOrThrow()
+                    if (previousController.pendingTransitionsCount() > 0) {
+                        updateStatus {
+                            it.copy(
+                                hasProblem = true,
+                                isRunning = false,
+                                isRealGameMode = false,
+                                isLearning = false,
+                                problemMessage = "التدريب متوقف وهناك انتقالات غير مدرّبة؛ أُوقف تبديل اللعبة للحفاظ عليها."
+                            )
+                        }
+                        if (isRealGameLoopRunning()) stopRealGameLoop()
+                        return
+                    }
                     // Save even when the buffer was empty: this retries a checkpoint
                     // that may have failed during an earlier lifecycle transition.
                     val checkpointSaved = saveActiveCheckpoint()
@@ -350,6 +376,15 @@ object AmgaiRuntime {
                     return false
                 }
                 val flushed = flushAttempt.getOrThrow()
+                if (previousController.pendingTransitionsCount() > 0) {
+                    updateStatus {
+                        it.copy(
+                            hasProblem = true,
+                            problemMessage = "التدريب متوقف وهناك انتقالات غير مدرّبة؛ أُلغيت إعادة المعايرة للحفاظ عليها."
+                        )
+                    }
+                    return false
+                }
                 val checkpointSaved = saveActiveCheckpoint()
                 if (!checkpointSaved) {
                     updateStatus {
@@ -493,6 +528,12 @@ object AmgaiRuntime {
                 return false to hint
             }
             val flushed = pendingFlush.getOrThrow()
+            if (realGameController.pendingTransitionsCount() > 0) {
+                val hint = "التدريب متوقف وهناك انتقالات غير مدرّبة؛ أُبقيت الجلسة دون تصفير أو استبدال."
+                lastControlStopReason = hint
+                updateStatus { it.copy(hasProblem = true, problemMessage = hint, realLoopHint = hint) }
+                return false to hint
+            }
             val saved = saveActiveCheckpoint()
             if (flushed.first) {
                 memoryStore.recordAudit(
