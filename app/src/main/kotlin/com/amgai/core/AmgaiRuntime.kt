@@ -282,6 +282,7 @@ object AmgaiRuntime {
         pendingSessionInt = 0.0
         pendingSessionSteps = 0
         pendingSessionStuck = 0
+        pendingSessionGameId = ""
         memoryStore.saveActiveSession(null)
     }
 
