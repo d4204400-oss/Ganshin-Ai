@@ -46,14 +46,22 @@ class FirebaseAccountSync(private val context: Context) {
         val temporary = File(directory, "latest.tmp")
         val destination = File(directory, "latest.zip")
         createSnapshot(temporary)
-        if (destination.exists() && !destination.delete()) {
+        val previous = File(directory, "latest.previous.zip")
+        previous.delete()
+        if (destination.exists() && !destination.renameTo(previous)) {
             temporary.delete()
-            error("تعذر استبدال النسخة المحلية السابقة.")
+            error("تعذر الاحتفاظ بالنسخة المحلية السابقة أثناء التحديث.")
         }
         if (!temporary.renameTo(destination)) {
-            temporary.copyTo(destination, overwrite = true)
+            runCatching { temporary.copyTo(destination, overwrite = true) }
             temporary.delete()
+            if (!destination.exists() || destination.length() == 0L) {
+                destination.delete()
+                if (previous.exists()) previous.renameTo(destination)
+                error("تعذر تثبيت النسخة المحلية الجديدة؛ تمت استعادة النسخة السابقة إن وجدت.")
+            }
         }
+        previous.delete()
         return destination.length()
     }
 
@@ -121,6 +129,9 @@ class FirebaseAccountSync(private val context: Context) {
             .collection("sync").document("latest")
         val metadata = latest.get().await()
         check(metadata.exists()) { "لا توجد نسخة سحابية لهذا الحساب بعد." }
+        check(metadata.getLong("schemaVersion")?.toInt() == SNAPSHOT_SCHEMA_VERSION) {
+            "إصدار النسخة السحابية غير مدعوم من هذا الإصدار من AMGAI."
+        }
         val versionId = metadata.getString("versionId") ?: error("بيانات النسخة السحابية غير مكتملة.")
         check(runCatching { UUID.fromString(versionId) }.isSuccess) { "معرّف النسخة السحابية غير صالح." }
         val chunkCount = metadata.getLong("chunkCount")?.toInt() ?: error("عدد أجزاء النسخة غير صالح.")
@@ -135,7 +146,11 @@ class FirebaseAccountSync(private val context: Context) {
                 repeat(chunkCount) { index ->
                     val chunk = latest.collection("chunks")
                         .document(chunkDocumentId(versionId, index)).get().await()
-                    check(chunk.exists() && chunk.getString("versionId") == versionId) {
+                    check(
+                        chunk.exists() &&
+                            chunk.getString("versionId") == versionId &&
+                            chunk.getLong("schemaVersion")?.toInt() == SNAPSHOT_SCHEMA_VERSION
+                    ) {
                         "جزء من النسخة السحابية مفقود أو لا يطابق إصدارها."
                     }
                     check(chunk.getLong("index")?.toInt() == index) { "ترتيب أجزاء النسخة السحابية غير صالح." }
