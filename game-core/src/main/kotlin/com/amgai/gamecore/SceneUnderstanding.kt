@@ -90,6 +90,11 @@ class HudTextTracker(
     private val tracks = mutableListOf<Track>()
 
     @Synchronized
+    fun reset() {
+        tracks.clear()
+    }
+
+    @Synchronized
     fun update(lines: List<RecognizedText>): List<HudTextEvent> {
         tracks.forEach { it.missed++ }
         val events = mutableListOf<HudTextEvent>()
