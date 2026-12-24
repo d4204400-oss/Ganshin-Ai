@@ -152,6 +152,36 @@ class EvolutionCoreTest {
     }
 
     @Test
+    fun `recovers learned skill programs from the previous durable generation`() {
+        val tmp = Files.createTempDirectory("amgai_skill_backup_").toFile()
+        try {
+            val store = ExperienceMemoryStore(tmp)
+            val original = LearnedSkillProgram(
+                skillId = "durable_previous_generation",
+                gameId = "genshin_impact",
+                triggerSignature = 41L,
+                steps = listOf(LearnedSkillStep(ActionType.MOVE_NORTH)),
+                accumulatedOutcome = 0.75
+            )
+            store.saveLearnedSkillPrograms(listOf(original))
+            store.saveLearnedSkillPrograms(
+                listOf(original.copy(skillId = "newer_generation", accumulatedOutcome = 1.25))
+            )
+
+            val primary = tmp.resolve("shared/learned_programs.tsv")
+            primary.writeText("corrupt\tpartial\tdata\n", Charsets.UTF_8)
+
+            val restored = ExperienceMemoryStore(tmp).loadLearnedSkillPrograms()
+            assertEquals(1, restored.size)
+            assertEquals(original.skillId, restored.single().skillId)
+            assertEquals(original.accumulatedOutcome, restored.single().accumulatedOutcome, 1e-6)
+            assertTrue(primary.readText(Charsets.UTF_8).contains(original.skillId))
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `persists learned skill programs across memory store reload`() {
         val tmp = Files.createTempDirectory("amgai_skills_").toFile()
         try {

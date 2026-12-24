@@ -85,6 +85,7 @@ class ExperienceMemoryStore(val rootDir: File) {
     private val auditLog = File(sharedDir, "learning_audit.tsv")
     private val skillsFile = File(sharedDir, "skills.tsv")
     private val learnedProgramsFile = File(sharedDir, "learned_programs.tsv")
+    private val learnedProgramsBackupFile = File(sharedDir, "learned_programs.tsv.bak")
     private val activeSessionFile = File(sharedDir, "active_session.tsv")
 
     private val profileCache = linkedMapOf<String, GameProfileMemory>()
@@ -568,13 +569,40 @@ class ExperienceMemoryStore(val rootDir: File) {
                 sanitizeField(program.secondaryDerivedFromSkillId.orEmpty())
             ).joinToString("\t")
         } + if (programs.isEmpty()) "" else "\n"
+
+        // Keep the previous known-good generation before replacing the primary file.
+        // Never promote an unreadable primary file into the backup.
+        if (learnedProgramsFile.exists()) {
+            val previous = learnedProgramsFile.readText(Charsets.UTF_8)
+            if (parseLearnedSkillPrograms(previous).isNotEmpty()) {
+                atomicWriteText(learnedProgramsBackupFile, previous)
+            }
+        }
         atomicWriteText(learnedProgramsFile, content)
     }
 
     @Synchronized
     fun loadLearnedSkillPrograms(): List<LearnedSkillProgram> {
-        if (!learnedProgramsFile.exists()) return emptyList()
-        return learnedProgramsFile.readLines().mapNotNull { line ->
+        val primary = if (learnedProgramsFile.exists()) {
+            runCatching { parseLearnedSkillPrograms(learnedProgramsFile.readText(Charsets.UTF_8)) }
+                .getOrDefault(emptyList())
+        } else emptyList()
+        if (primary.isNotEmpty()) return primary
+
+        // A missing or wholly unreadable primary snapshot falls back to the last
+        // complete generation. Restore it atomically so subsequent launches use it.
+        val backup = if (learnedProgramsBackupFile.exists()) {
+            runCatching { parseLearnedSkillPrograms(learnedProgramsBackupFile.readText(Charsets.UTF_8)) }
+                .getOrDefault(emptyList())
+        } else emptyList()
+        if (backup.isNotEmpty()) {
+            runCatching { atomicWriteText(learnedProgramsFile, learnedProgramsBackupFile.readText(Charsets.UTF_8)) }
+        }
+        return backup
+    }
+
+    private fun parseLearnedSkillPrograms(content: String): List<LearnedSkillProgram> =
+        content.lineSequence().filter { it.isNotBlank() }.mapNotNull { line ->
             val fields = line.split('\t')
             if (fields.size < 7) return@mapNotNull null
             runCatching {
@@ -616,8 +644,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                     secondaryDerivedFromSkillId = fields.getOrNull(15)?.takeIf { it.isNotBlank() }
                 )
             }.getOrNull()
-        }
-    }
+        }.toList()
 
     /** Returns whether an episode id is already committed to its game's durable ledger. */
     @Synchronized
