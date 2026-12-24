@@ -399,13 +399,6 @@ class RealGameController(
         // Track stable RGB structural state novelty (only reward genuinely new screens after real motion)
         val sig = computeVisualSignature(obsAfter.visualGrid)
         val isNovel = outcomeFrameFresh && visualDelta > 0.020f && visitedSignatures.add(sig)
-        if (visitedSignatures.size > maxVisitedSignatures) {
-            val it = visitedSignatures.iterator()
-            if (it.hasNext()) {
-                it.next()
-                it.remove()
-            }
-        }
         val noveltyScore = if (isNovel) 1.0f else 0.0f
 
         val hpNow = afterPreliminary.estimatedHealthBarRatio
