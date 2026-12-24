@@ -252,8 +252,10 @@ object AmgaiRuntime {
                         return
                     }
                     val flushed = flushAttempt.getOrThrow()
+                    // Save even when the buffer was empty: this retries a checkpoint
+                    // that may have failed during an earlier lifecycle transition.
+                    val checkpointSaved = saveActiveCheckpoint()
                     if (flushed.first) {
-                        val checkpointSaved = saveActiveCheckpoint()
                         memoryStore.recordAudit(
                             LearningAuditRecord(
                                 timestampMs = System.currentTimeMillis(),
@@ -266,14 +268,15 @@ object AmgaiRuntime {
                                 note = "foreground_game_switch_batch_flush;checkpoint_saved=$checkpointSaved"
                             )
                         )
-                        if (!checkpointSaved) {
-                            updateStatus {
-                                it.copy(
-                                    hasProblem = true,
-                                    problemMessage = "تم تدريب دفعة اللعبة السابقة، لكن تعذر حفظ نقطة الاستعادة بعد تبديل اللعبة."
-                                )
-                            }
+                    }
+                    if (!checkpointSaved) {
+                        updateStatus {
+                            it.copy(
+                                hasProblem = true,
+                                problemMessage = "تعذر حفظ أوزان اللعبة السابقة؛ لم يتم تبديل ملف التحكم حتى لا تضيع."
+                            )
                         }
+                        return
                     }
                 }
 
@@ -416,8 +419,8 @@ object AmgaiRuntime {
                 return false to hint
             }
             val flushed = pendingFlush.getOrThrow()
+            val saved = saveActiveCheckpoint()
             if (flushed.first) {
-                val saved = saveActiveCheckpoint()
                 memoryStore.recordAudit(
                     LearningAuditRecord(
                         timestampMs = System.currentTimeMillis(),
@@ -430,12 +433,12 @@ object AmgaiRuntime {
                         note = "restart_pending_batch_flush;checkpoint_saved=$saved"
                     )
                 )
-                if (!saved) {
-                    val hint = "تم إنهاء دفعة التعلم السابقة لكن تعذر حفظ النموذج؛ لم يبدأ التحكم."
-                    lastControlStopReason = hint
-                    updateStatus { it.copy(hasProblem = true, problemMessage = hint, realLoopHint = hint) }
-                    return false to hint
-                }
+            }
+            if (!saved) {
+                val hint = "تعذر حفظ النموذج السابق؛ لم يبدأ التحكم حتى لا تُفقد الأوزان."
+                lastControlStopReason = hint
+                updateStatus { it.copy(hasProblem = true, problemMessage = hint, realLoopHint = hint) }
+                return false to hint
             }
             realGameController.resetSession(net, preserveDiscoveredStates = true)
         }
