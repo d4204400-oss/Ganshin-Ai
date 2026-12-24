@@ -1920,4 +1920,25 @@ class LearnedSkillLibraryTest {
         assertEquals(1L, route.steps[5].delayedOutcomeSamples)
     }
 
+
+    @Test
+    fun `delayed outcome trace stops at a broken visual transition`() {
+        val library = LearnedSkillLibrary()
+        library.observe("game_broken_trace", 10L, ActionType.MOVE_NORTH,
+            floatArrayOf(0.1f), 0.0, true, nextStateSignature = 20L)
+        // The second action's measured next frame does not match the next observation.
+        library.observe("game_broken_trace", 20L, ActionType.JUMP,
+            floatArrayOf(0.2f), 0.0, true, nextStateSignature = 99L)
+        library.observe("game_broken_trace", 30L, ActionType.INTERACT,
+            floatArrayOf(0.3f), 1.0, false, nextStateSignature = 40L)
+        library.flushPending("game_broken_trace")
+
+        val route = library.snapshot().first {
+            it.gameId == "game_broken_trace" && it.steps.size == 3
+        }
+        assertEquals(0L, route.steps[0].delayedOutcomeSamples)
+        assertEquals(0L, route.steps[1].delayedOutcomeSamples)
+        assertEquals(0L, route.steps[2].delayedOutcomeSamples)
+    }
+
 }
