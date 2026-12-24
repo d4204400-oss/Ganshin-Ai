@@ -49,6 +49,17 @@ class RealGameBridgeTest {
     }
 
     @Test
+    fun `open empty scenes softly discourage context-free jump and climb repetition`() {
+        val scene = SceneAnalyzer().analyze(FrameBuffer(24, 16, IntArray(24 * 16)))
+        val bias = contextualGameplayBias(scene)
+
+        assertTrue(bias[ActionType.JUMP.index] < 0f)
+        assertTrue(bias[ActionType.CLIMB_VAULT.index] < 0f)
+        assertEquals(ActionType.COUNT, bias.size)
+        assertTrue("Soft guidance must not mask or invalidate any action", bias.all { it.isFinite() })
+    }
+
+    @Test
     fun `tracked distant hostile increases attack preference before contact range`() {
         val frame = FrameBuffer(24, 16, IntArray(24 * 16))
         val distant = SceneAnalyzer().analyze(frame).copy(
