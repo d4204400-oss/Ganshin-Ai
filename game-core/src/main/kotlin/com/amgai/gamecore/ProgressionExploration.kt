@@ -461,6 +461,16 @@ class ProgressionExplorationCoordinator(
                 repeatedWorldFrames = 0
             } else if (previous == stateSignature) {
                 repeatedWorldFrames = (repeatedWorldFrames + 1).coerceAtMost(MAX_REPEATED_WORLD_FRAMES)
+                // A measured action can still teach the policy when the coarse scene
+                // signature remains unchanged. Keep this evidence tied to the action
+                // actually dispatched and its measured outcome; no visual change alone
+                // is never treated as a failure.
+                if (actionDispatched && outcomeMeasured && lastAction != null) {
+                    recordRouteEvidence(
+                        previous, lastAction, stateSignature,
+                        routeOutcome, stateChanged
+                    )
+                }
             }
             lastWorldSignature = stateSignature
         }
