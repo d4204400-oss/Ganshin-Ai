@@ -43,7 +43,9 @@ class RealGameBridgeTest {
         val tracker = ControlEffectTracker(GenshinImpactPlugin().defaultControls)
         val controller = RealGameController(
             controlTracker = tracker,
-            batchTrainSize = 8
+            // This test verifies that an eligible policy action can update weights;
+            // it must not assume eight non-overridden policy actions within 32 game ticks.
+            batchTrainSize = 1
         )
         controller.resetSession(net)
 
