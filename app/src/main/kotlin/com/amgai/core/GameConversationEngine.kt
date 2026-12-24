@@ -91,7 +91,8 @@ class GameConversationEngine {
         return "السياق الحالي: $previousTopic. الحالة: $mode، " +
             "المحرك ${if (status.engineReady) "جاهز" else "غير جاهز"}، " +
             "الإيماءات المنفذة ${status.realGesturesDispatched}، " +
-            "خطوات التدريب ${status.totalTrainSteps}، وآخر فعل ${status.lastActionAr}."
+            "خطوات التدريب ${status.totalTrainSteps}، وآخر فعل ${status.lastActionAr}. " +
+            status.realLoopHint
     }
 
     @Synchronized
