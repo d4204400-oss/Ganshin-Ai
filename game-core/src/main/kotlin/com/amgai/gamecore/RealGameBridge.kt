@@ -8,10 +8,6 @@ import kotlin.math.hypot
 import kotlin.random.Random
 
 /**
- * Encodes coarse OCR categories into the existing HUD telemetry channel.
- * This is an observation feature only: it never selects actions or grants rewards.
- */
-/**
  * Converts tracked scene changes into a bounded novelty/activity observation.
  * Only tracker-confirmed transitions with adequate visual confidence contribute.
  */
