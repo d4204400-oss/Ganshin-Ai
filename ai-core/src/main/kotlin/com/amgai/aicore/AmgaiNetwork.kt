@@ -199,6 +199,7 @@ class AmgaiNetwork(
         require(hiddenIn.size == config.hiddenDim) {
             "Hidden state size mismatch: ${hiddenIn.size} != ${config.hiddenDim}"
         }
+        require(hiddenIn.all { it.isFinite() }) { "Hidden state values must all be finite." }
         val convOut = conv.forward(obs.visualGrid)
         val poolOut = pool.forward(convOut)
         val combined = FloatArray(config.combinedInputDim)
@@ -251,6 +252,10 @@ class AmgaiNetwork(
      * Predicts next latent embedding given current latent embedding and discrete action index.
      */
     fun predictNextLatent(latent: FloatArray, actionIndex: Int): FloatArray {
+        require(latent.size == config.latentDim && latent.all { it.isFinite() }) {
+            "Latent vector has an invalid size or non-finite values."
+        }
+        require(actionIndex in 0 until config.actionCount) { "Invalid action index: $actionIndex" }
         val inp = FloatArray(config.latentDim + config.actionCount)
         System.arraycopy(latent, 0, inp, 0, config.latentDim)
         if (actionIndex in 0 until config.actionCount) inp[config.latentDim + actionIndex] = 1f
@@ -268,6 +273,9 @@ class AmgaiNetwork(
         nextObs: NetworkObservation,
         curiosityScale: Float = 0.25f
     ): Float {
+        require(curiosityScale.isFinite() && curiosityScale >= 0f) {
+            "Curiosity scale must be finite and non-negative."
+        }
         val pred = predictNextLatent(latent, actionIndex)
         val target = encodeLatent(nextObs)
         var mse = 0.0
@@ -291,9 +299,10 @@ class AmgaiNetwork(
         actionBias: FloatArray? = null
     ): PolicyOutput {
         val cache = forwardWithCache(obs, hiddenIn)
+        val safeTemperature = temperature.takeIf { it.isFinite() && it >= 0.15f } ?: 1.0f
         val adjustedLogits = FloatArray(config.actionCount) { i ->
-            val bias = if (actionBias != null && i < actionBias.size) actionBias[i] else 0f
-            (cache.logits[i] + bias) / temperature.coerceAtLeast(0.15f)
+            val bias = actionBias?.getOrNull(i)?.takeIf { it.isFinite() }?.coerceIn(-10f, 10f) ?: 0f
+            (cache.logits[i] + bias) / safeTemperature
         }
         val probs = TensorMath.softmax(adjustedLogits)
         val chosenIdx = if (deterministic) {
@@ -332,7 +341,7 @@ class AmgaiNetwork(
             value = cache.value,
             latent = cache.latent,
             hiddenOut = cache.hiddenOut,
-            temperature = temperature.coerceAtLeast(0.15f)
+            temperature = safeTemperature
         )
     }
 
@@ -431,11 +440,12 @@ class AmgaiNetwork(
             val cache = forwardWithCache(tr.obs, tr.hiddenIn)
             if (tr.done) gradHCarry.fill(0f)
 
+            val behaviorProbabilitySum = tr.behaviorProbs.sum()
             val probs = if (tr.behaviorProbs.size == config.actionCount &&
                 tr.behaviorProbs.all { it.isFinite() && it >= 0f } &&
-                tr.behaviorProbs.sum() > 0f
+                behaviorProbabilitySum.isFinite() && behaviorProbabilitySum > 0f
             ) {
-                val total = tr.behaviorProbs.sum()
+                val total = behaviorProbabilitySum
                 FloatArray(config.actionCount) { i -> tr.behaviorProbs[i] / total }
             } else {
                 cache.probs
