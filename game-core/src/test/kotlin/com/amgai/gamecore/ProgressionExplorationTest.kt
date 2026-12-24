@@ -580,4 +580,27 @@ class ProgressionExplorationTest {
         assertEquals(0f, guidance.actionBias[ActionType.CAM_RIGHT.index], 1e-6f)
     }
 
+    @Test
+    fun commonGenshinResourceNamesBecomeCollectionObjectives() {
+        val phrases = listOf(
+            "Collect local specialties",
+            "Gather materials and resources",
+            "Mine cor lapis and crystal chunks",
+            "Harvest silk flowers and valberries",
+            "Collect noctilucous jade and scarabs"
+        )
+        phrases.forEachIndexed { index, phrase ->
+            val coordinator = ProgressionExplorationCoordinator()
+            val line = RecognizedText(
+                phrase,
+                NormalizedBox(0.04f, 0.12f, 0.72f, 0.05f, "recognized_text", 0.96f),
+                0.96f
+            )
+            coordinator.observe(listOf(line), 1_000L, null, null)
+            val guidance = coordinator.observe(listOf(line), 2_200L, null, null)
+            assertEquals("Phrase: $phrase", QuestObjectiveKind.COLLECT, guidance.activeObjective)
+            assertEquals("resource_objective", line.semanticTag)
+        }
+    }
+
 }
