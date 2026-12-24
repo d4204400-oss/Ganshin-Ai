@@ -258,4 +258,38 @@ class ExperienceMemoryStoreTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `partially corrupt learned skill snapshot restores the complete backup generation`() {
+        val root = Files.createTempDirectory("amgai-partial-skill-snapshot").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            fun program(id: String, trigger: Long) = LearnedSkillProgram(
+                skillId = id,
+                gameId = "genshin_impact",
+                triggerSignature = trigger,
+                steps = listOf(LearnedSkillStep(
+                    action = ActionType.JUMP,
+                    expectedStateSignature = trigger,
+                    nextStateSignature = trigger + 1L
+                )),
+                accumulatedOutcome = 0.0
+            )
+
+            val original = program("known_good_generation", 10L)
+            store.saveLearnedSkillPrograms(listOf(original))
+            store.saveLearnedSkillPrograms(listOf(original, program("new_generation_entry", 20L)))
+
+            val primary = root.resolve("shared/learned_programs.tsv")
+            val rows = primary.readLines()
+            assertEquals(2, rows.size)
+            primary.writeText(rows.first() + "\nbroken\n")
+
+            val recovered = ExperienceMemoryStore(root).loadLearnedSkillPrograms()
+            assertEquals(listOf("known_good_generation"), recovered.map { it.skillId })
+            assertEquals(listOf("known_good_generation"), primary.readLines().map { it.substringBefore('\t') })
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
