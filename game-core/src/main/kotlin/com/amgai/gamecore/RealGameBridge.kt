@@ -553,7 +553,12 @@ class RealGameController(
                         nextObs = obsAfter,
                         hiddenIn = curHidden,
                         behaviorProbs = policy.probs.copyOf(),
-                        policyTemperature = policy.temperature
+                        policyTemperature = policy.temperature,
+                        continuousControlActive = isMoveZoneAction(effectiveAction) ||
+                            effectiveAction in setOf(
+                                ActionType.CAM_LEFT, ActionType.CAM_RIGHT,
+                                ActionType.CAM_UP, ActionType.CAM_DOWN
+                            )
                     )
                 )
             }
