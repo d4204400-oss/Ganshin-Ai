@@ -3,6 +3,7 @@ package com.amgai.gamecore
 import com.amgai.aicore.ActionType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -102,15 +103,18 @@ class GameCoreTest {
                     LearnedSkillStep(ActionType.MOVE_EAST),
                     LearnedSkillStep(ActionType.JUMP)
                 ),
-                accumulatedOutcome = 2.5
+                accumulatedOutcome = 2.5,
+                evidenceCount = 1L
             )
         ))
         val transferred = registry.transferSkill(
             library, "source_jump_move", "sandbox_platform_puzzle", 777L
         )
-        assertTrue(transferred.isNotEmpty())
-        assertEquals(777L, transferred.first().triggerSignature)
-        assertTrue(transferred.first().steps.all {
+        assertNotNull(transferred)
+        val adapted = checkNotNull(transferred)
+        assertEquals(777L, adapted.triggerSignature)
+        assertTrue(adapted.steps.isNotEmpty())
+        assertTrue(adapted.steps.all {
             it.action in registry.getById("sandbox_platform_puzzle")!!.defaultControls.keys
         })
     }
