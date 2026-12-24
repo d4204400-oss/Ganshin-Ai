@@ -98,7 +98,18 @@ class LearnedSkillLibrary {
                         } else observed
                     }.toMutableList()
                 }
-                if (history.isNotEmpty()) recent[item.gameId] = history
+                if (history.isNotEmpty()) {
+                    // A recovered unfinished route remains a distinct, resumable
+                    // hypothesis. Keep it out of the completed-route namespace and
+                    // make it available to nextStep after process restoration.
+                    val recoveredId = item.skillId
+                    programs[recoveredId] = item.copy(
+                        skillId = recoveredId,
+                        evidenceCount = 0L,
+                        localOutcomeSamples = 0L,
+                        uses = 0L
+                    )
+                }
             } else {
                 programs[item.skillId] = item
             }
