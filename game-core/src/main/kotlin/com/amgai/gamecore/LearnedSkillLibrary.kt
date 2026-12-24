@@ -1090,13 +1090,12 @@ class LearnedSkillLibrary {
             secondaryDerivedFromSkillId = continuation.skillId,
             updatedAtMs = System.currentTimeMillis()
         )
-        val previous = programs[composite.skillId]
-        programs[composite.skillId] = if (previous == null) composite else previous.copy(
-            // Re-discovering the same graph edge is not a new gameplay outcome.
-            // Keep its original prior and any measured replay history unchanged.
-            steps = composite.steps,
-            updatedAtMs = composite.updatedAtMs
-        )
+        // The deterministic ID already identifies this exact composed route.
+        // If it exists, preserve its complete replay evidence and learned metadata:
+        // rebuilding from source components must never overwrite newer local outcomes.
+        if (!programs.containsKey(composite.skillId)) {
+            programs[composite.skillId] = composite
+        }
     }
 
     private fun buildProgram(gameId: String, history: List<ObservedStep>): LearnedSkillProgram {
