@@ -142,7 +142,11 @@ class RealGameController(
         var portalCount = 0
         var playerCount = 0
 
-        for (e in analysis.detectedEntities) {
+        val entitiesForTelemetry = analysis.trackedEntities
+            .takeIf { it.isNotEmpty() }
+            ?.map { it.box }
+            ?: analysis.detectedEntities
+        for (e in entitiesForTelemetry) {
             when (e.label) {
                 "enemy_or_hazard" -> {
                     enemyCount++

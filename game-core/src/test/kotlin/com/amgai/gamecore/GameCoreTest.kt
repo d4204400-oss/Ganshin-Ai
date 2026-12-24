@@ -24,6 +24,34 @@ class GameCoreTest {
     }
 
     @Test
+    fun `entity tracker merges adjacent detections and preserves identity across frames`() {
+        val tracker = SceneEntityTracker()
+        val first = tracker.update(listOf(
+            NormalizedBox(0.20f, 0.30f, 0.05f, 0.05f, "enemy_or_hazard", 0.8f),
+            NormalizedBox(0.25f, 0.30f, 0.05f, 0.05f, "enemy_or_hazard", 0.7f)
+        ))
+        assertEquals("Adjacent grid cells should form one region", 1, first.size)
+        val id = first.single().id
+        val next = tracker.update(listOf(
+            NormalizedBox(0.22f, 0.31f, 0.10f, 0.05f, "enemy_or_hazard", 0.9f)
+        ))
+        assertEquals(id, next.single().id)
+        assertEquals(2, next.single().ageFrames)
+        assertTrue(tracker.update(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun `entity tracker expires objects after bounded missed frames`() {
+        val tracker = SceneEntityTracker(maxMissedFrames = 1)
+        tracker.update(listOf(NormalizedBox(0.2f, 0.2f, 0.1f, 0.1f, "chest_or_reward", 0.9f)))
+        assertTrue(tracker.update(emptyList()).isEmpty())
+        tracker.update(emptyList())
+        assertTrue(tracker.update(listOf(
+            NormalizedBox(0.2f, 0.2f, 0.1f, 0.1f, "chest_or_reward", 0.9f)
+        )).single().ageFrames == 1)
+    }
+
+    @Test
     fun `plugin registry identifies genshin and creates adaptive profile for unknown games`() {
         val reg = GamePluginRegistry()
         val g = reg.detectOrCreate("com.miHoYo.GenshinImpact")
