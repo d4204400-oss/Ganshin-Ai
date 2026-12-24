@@ -56,6 +56,24 @@ internal fun normalizedApparentTargetScale(
     return (targetArea / median).takeIf { it.isFinite() && it > 0f }
 }
 
+/**
+ * Softly scales forward movement as measured approach progress increases.
+ * It never disables movement: the learned policy remains free to continue,
+ * pause, or discover a different response from its own observations.
+ */
+internal fun approachMovementPreference(
+    approachTrend: Float,
+    apparentArea: Float,
+    readyArea: Float
+): Float {
+    val trend = if (approachTrend.isFinite()) approachTrend.coerceIn(0f, 0.5f) else 0f
+    val area = if (apparentArea.isFinite()) apparentArea.coerceAtLeast(0f) else 0f
+    val ready = if (readyArea.isFinite()) readyArea.coerceAtLeast(0f) else 0f
+    val progressScale = 1f - (trend / 0.5f)
+    val rangeScale = if (ready <= 0f) 1f else (1f - area / ready).coerceIn(0f, 1f)
+    return (0.06f + 0.22f * progressScale * rangeScale).coerceIn(0.06f, 0.28f)
+}
+
 /** Soft preferences and descriptive state supplied to the gameplay policy. */
 data class GameplayGuidance(
     val actionBias: FloatArray = FloatArray(ActionType.COUNT),
@@ -202,9 +220,13 @@ class ProgressionExplorationCoordinator(
                 bias[ActionType.EXPLORE_BURST.index] += 0.10f
                 bias[ActionType.MOVE_NORTH.index] += 0.06f
                 if (combatTargetVisible && targetApparentArea < COMBAT_APPROACH_AREA) {
-                    // Move into a useful engagement range before preferring attacks.
-                    // The live controller scales attack bias using the same visual target.
-                    bias[ActionType.MOVE_NORTH.index] += 0.16f
+                    // Reduce forward pressure as measured approach succeeds, rather
+                    // than repeatedly closing distance after the target is near.
+                    bias[ActionType.MOVE_NORTH.index] += approachMovementPreference(
+                        targetApproachTrend,
+                        targetApparentArea,
+                        COMBAT_APPROACH_AREA
+                    )
                 }
             }
             QuestObjectiveKind.INTERACT, QuestObjectiveKind.UNLOCK -> {
