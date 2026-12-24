@@ -205,6 +205,7 @@ object AmgaiRuntime {
             // Persist current game's calibrated control bindings and discovered exploration states before switching
             memoryStore.saveControlBindings(currentControlGameId, controlTracker.allBindings())
             memoryStore.saveDiscoveredStates(currentControlGameId, realGameController.exportDiscoveredSignatures())
+            learnedSkillLibrary.flushPending(currentControlGameId)
             memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
             currentControlGameId = plugin.gameId
             val loaded = loadOrDefaultBindings(plugin.gameId)
@@ -375,7 +376,8 @@ object AmgaiRuntime {
                     saveActiveCheckpoint()
                     memoryStore.saveControlBindings(activeGid, controlTracker.allBindings())
                     memoryStore.saveDiscoveredStates(activeGid, realGameController.exportDiscoveredSignatures())
-                    memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
+                    learnedSkillLibrary.flushPending(activeGid)
+            memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
                     pendingSessionExt = 0.0
                     pendingSessionInt = 0.0
                     pendingSessionSteps = 0
@@ -384,7 +386,8 @@ object AmgaiRuntime {
                 } else if (System.currentTimeMillis() - lastSaveMs > 20_000L && pendingSessionSteps > 0) {
                     memoryStore.saveControlBindings(activeGid, controlTracker.allBindings())
                     memoryStore.saveDiscoveredStates(activeGid, realGameController.exportDiscoveredSignatures())
-                    memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
+                    learnedSkillLibrary.flushPending(activeGid)
+            memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
                     memoryStore.recordEpisode(
                         EpisodeRecord(
                             timestampMs = System.currentTimeMillis(),
@@ -476,6 +479,7 @@ object AmgaiRuntime {
             pendingSessionStuck = 0
             memoryStore.saveControlBindings(currentControlGameId, controlTracker.allBindings())
             memoryStore.saveDiscoveredStates(currentControlGameId, realGameController.exportDiscoveredSignatures())
+            learnedSkillLibrary.flushPending(currentControlGameId)
             memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
             saveActiveCheckpoint()
         }
@@ -556,7 +560,8 @@ object AmgaiRuntime {
             memoryStore.saveControlBindings(currentControlGameId, controlTracker.allBindings())
             if (::realGameController.isInitialized) {
                 memoryStore.saveDiscoveredStates(currentControlGameId, realGameController.exportDiscoveredSignatures())
-                memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
+                learnedSkillLibrary.flushPending(currentControlGameId)
+            memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
             }
         }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
