@@ -84,6 +84,21 @@ class GameCoreTest {
     }
 
     @Test
+    fun `coherent landmark translation exposes camera motion classification`() {
+        val tracker = SceneEntityTracker()
+        val before = listOf(
+            NormalizedBox(0.10f, 0.20f, 0.06f, 0.06f, "landmark", 0.90f),
+            NormalizedBox(0.42f, 0.30f, 0.06f, 0.06f, "landmark", 0.90f),
+            NormalizedBox(0.72f, 0.62f, 0.06f, 0.06f, "landmark", 0.90f)
+        )
+        tracker.updateWithEvents(before)
+        val shifted = tracker.updateWithEvents(before.map {
+            it.copy(x = it.x + 0.04f, y = it.y + 0.01f)
+        }, sceneMotionEnergy = 0f)
+        assertTrue(shifted.cameraMotionLikely)
+    }
+
+    @Test
     fun `coherent landmark translation is treated as camera motion without pixel energy cue`() {
         val tracker = SceneEntityTracker()
         val before = listOf(
