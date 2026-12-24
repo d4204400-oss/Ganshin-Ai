@@ -181,6 +181,7 @@ object CheckpointIO {
         val expectedCrc = din.readLong()
         val payload = ByteArray(payloadLen)
         din.readFully(payload)
+        require(din.read() == -1) { "Checkpoint contains unexpected data after its payload." }
         val actualCrc = CRC32().apply { update(payload) }.value
         require(actualCrc == expectedCrc) {
             "Checkpoint CRC32 mismatch: expected=${expectedCrc.toString(16)}, actual=${actualCrc.toString(16)}"
@@ -209,8 +210,11 @@ object CheckpointIO {
             val lr = inp.readFloat()
             val wd = inp.readFloat()
             val optSteps = inp.readLong()
-            require(cumDelta.isFinite() && lastLoss.isFinite() && lr.isFinite() && wd.isFinite()) {
-                "Checkpoint metadata contains non-finite numeric values"
+            require(cumDelta.isFinite() && cumDelta >= 0.0 && lastLoss.isFinite() &&
+                lr.isFinite() && lr > 0f && wd.isFinite() && wd >= 0f &&
+                net.totalTrainSteps >= 0L && net.totalEnvironmentSteps >= 0L && optSteps >= 0L
+            ) {
+                "Checkpoint metadata contains invalid numeric values"
             }
             net.cumulativeWeightDelta = cumDelta
             net.lastLoss = lastLoss
@@ -222,8 +226,10 @@ object CheckpointIO {
             val byName = net.allParameters().associateBy { it.name }
             require(paramCount == byName.size) { "Parameter tensor count mismatch: $paramCount != ${byName.size}" }
 
+            val loadedNames = HashSet<String>(paramCount)
             repeat(paramCount) {
                 val name = inp.readUTF()
+                require(loadedNames.add(name)) { "Duplicate parameter in checkpoint: $name" }
                 val size = inp.readInt()
                 val p = byName[name] ?: throw IllegalArgumentException("Unknown parameter in checkpoint: $name")
                 require(p.size == size) { "Parameter size mismatch for $name: $size != ${p.size}" }
@@ -243,6 +249,10 @@ object CheckpointIO {
                     p.v[i] = v
                 }
             }
+            require(loadedNames.size == byName.size && loadedNames.containsAll(byName.keys)) {
+                "Checkpoint is missing one or more model parameters."
+            }
+            require(inp.available() == 0) { "Checkpoint payload contains unexpected trailing data." }
             return net
         }
     }
