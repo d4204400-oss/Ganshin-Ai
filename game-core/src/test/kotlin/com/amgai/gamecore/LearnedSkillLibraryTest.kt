@@ -569,6 +569,44 @@ class LearnedSkillLibraryTest {
     }
 
 
+
+    @Test
+    fun `observed target gameplay automatically calibrates a matching transferred skill`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(LearnedSkillProgram(
+            skillId = "source_for_auto_calibration",
+            gameId = "source_game",
+            triggerSignature = 5L,
+            steps = listOf(
+                LearnedSkillStep(ActionType.MOVE_EAST, listOf(0.9f), 5L, 6L),
+                LearnedSkillStep(ActionType.JUMP, listOf(0.8f), 6L, 7L)
+            ),
+            accumulatedOutcome = 6.0,
+            uses = 2L
+        )))
+        val transferred = library.transferSkillToGame(
+            "source_for_auto_calibration", "target_game", 70L,
+            setOf(ActionType.MOVE_EAST, ActionType.JUMP)
+        )!!
+
+        library.observe(
+            "target_game", 70L, ActionType.MOVE_EAST, floatArrayOf(0.15f, 0.25f),
+            0.6, true, nextStateSignature = 71L
+        )
+        library.observe(
+            "target_game", 71L, ActionType.JUMP, floatArrayOf(0.35f),
+            0.8, false, nextStateSignature = 72L
+        )
+        library.flushPending("target_game")
+
+        val calibrated = library.snapshot().first { it.skillId == transferred.skillId }
+        assertEquals(1L, calibrated.targetCalibrationSamples)
+        assertEquals(70L, calibrated.steps.first().expectedStateSignature)
+        assertEquals(71L, calibrated.steps.first().nextStateSignature)
+        assertEquals(listOf(0.15f, 0.25f), calibrated.steps.first().continuousAction)
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("target_game", 70L)?.action)
+    }
+
     @Test
     fun `transferred skills reject incomplete target calibration`() {
         val library = LearnedSkillLibrary()

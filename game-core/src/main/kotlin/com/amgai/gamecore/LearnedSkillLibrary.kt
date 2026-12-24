@@ -343,6 +343,26 @@ class LearnedSkillLibrary {
             updatedAtMs = System.currentTimeMillis()
         )
 
+
+        // A matching route observed in this target game is the calibration evidence.
+        // Source-game signatures and continuous controls are never reused.
+        if (skillScore(learned) > 0.0 &&
+            learned.steps.all { it.expectedStateSignature != null && it.nextStateSignature != null }
+        ) {
+            val observedActions = learned.steps.map { it.action }
+            programs.values.toList()
+                .filter { candidate ->
+                    candidate.gameId == gameId &&
+                        candidate.sourceSkillId != null &&
+                        candidate.targetCalibrationSamples == 0L &&
+                        candidate.triggerSignature == learned.triggerSignature &&
+                        candidate.steps.map { it.action } == observedActions
+                }
+                .forEach { candidate ->
+                    calibrateTransferredSkill(candidate.skillId, learned.steps)
+                }
+        }
+
         // Recombine at any measured intermediate transition, not only at route ends.
         // Generated composites are retained as alternatives but are not recursively used
         // as ingredients; this keeps discovery productive without combinatorial growth.

@@ -144,7 +144,8 @@ class EvolutionCoreTest {
                 sourceGameId = "origin_game",
                 inheritedPriorOutcome = 1.75,
                 localOutcomeSamples = 3L,
-                evidenceCount = 7L
+                evidenceCount = 7L,
+                targetCalibrationSamples = 4L
             )
             store.saveLearnedSkillPrograms(listOf(program))
 
@@ -160,6 +161,7 @@ class EvolutionCoreTest {
             assertEquals(program.inheritedPriorOutcome, restored.single().inheritedPriorOutcome, 1e-6)
             assertEquals(program.localOutcomeSamples, restored.single().localOutcomeSamples)
             assertEquals(program.evidenceCount, restored.single().evidenceCount)
+            assertEquals(program.targetCalibrationSamples, restored.single().targetCalibrationSamples)
         } finally {
             tmp.deleteRecursively()
         }
@@ -181,6 +183,7 @@ class EvolutionCoreTest {
             assertEquals(0.0, restored.inheritedPriorOutcome, 1e-9)
             assertEquals(0L, restored.localOutcomeSamples)
             assertEquals(2L, restored.evidenceCount)
+            assertEquals(0L, restored.targetCalibrationSamples)
         } finally {
             tmp.deleteRecursively()
         }
