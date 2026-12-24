@@ -279,9 +279,14 @@ class LearnedSkillLibrary {
                 nextStateSignature = null
             )
         }
+        // String.hashCode is only 32-bit and permits known collisions (for example,
+        // "Aa" and "BB"). A collision here would silently return another source's
+        // adapted skill, so use a stable full SHA-256 identity for the source route.
+        val sourceKey = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(source.skillId.toByteArray(Charsets.UTF_8))
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
         val targetId = "transfer_" + targetGameId + "_" +
-            source.skillId.hashCode().toUInt().toString(16) + "_" +
-            targetTriggerSignature.toULong().toString(16)
+            sourceKey + "_" + targetTriggerSignature.toULong().toString(16)
         val existing = programs[targetId]
         if (existing != null) return existing
         return LearnedSkillProgram(

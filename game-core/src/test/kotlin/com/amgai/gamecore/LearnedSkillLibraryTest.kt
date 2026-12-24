@@ -1591,4 +1591,44 @@ class LearnedSkillLibraryTest {
         assertEquals(2L, route.steps[1].measuredOutcomeSamples)
     }
 
+
+    @Test
+    fun `cross game transfer identity does not collapse Java hash collisions`() {
+        val library = LearnedSkillLibrary()
+        library.restore(
+            listOf(
+                LearnedSkillProgram(
+                    skillId = "Aa",
+                    gameId = "source_one",
+                    triggerSignature = 1L,
+                    steps = listOf(LearnedSkillStep(ActionType.MOVE_NORTH)),
+                    accumulatedOutcome = 1.0,
+                    evidenceCount = 1L
+                ),
+                LearnedSkillProgram(
+                    skillId = "BB",
+                    gameId = "source_two",
+                    triggerSignature = 2L,
+                    steps = listOf(LearnedSkillStep(ActionType.MOVE_NORTH)),
+                    accumulatedOutcome = 2.0,
+                    evidenceCount = 1L
+                )
+            )
+        )
+        assertEquals("Aa".hashCode(), "BB".hashCode())
+
+        val first = library.transferSkillToGame(
+            "Aa", "target_game", 99L, setOf(ActionType.MOVE_NORTH)
+        )
+        val second = library.transferSkillToGame(
+            "BB", "target_game", 99L, setOf(ActionType.MOVE_NORTH)
+        )
+
+        assertNotNull(first)
+        assertNotNull(second)
+        assertFalse(first!!.skillId == second!!.skillId)
+        assertEquals("Aa", first.sourceSkillId)
+        assertEquals("BB", second.sourceSkillId)
+    }
+
 }
