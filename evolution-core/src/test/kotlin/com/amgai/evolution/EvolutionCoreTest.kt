@@ -53,6 +53,35 @@ class EvolutionCoreTest {
 
 
     @Test
+    fun `policy priors retain recent feedback and profile histories stay bounded`() {
+        val tmp = Files.createTempDirectory("amgai_bias_retention_").toFile()
+        try {
+            val store = ExperienceMemoryStore(tmp)
+            repeat(200) {
+                store.adaptPolicyBias(
+                    "game_adaptive_bias",
+                    ActionType.MOVE_NORTH,
+                    0.008f,
+                    "recent_live_feedback"
+                )
+            }
+
+            val profile = store.loadOrCreateProfile("game_adaptive_bias")
+            val bias = profile.actionBias[ActionType.MOVE_NORTH.index]
+            assertTrue("Recent feedback should keep a positive prior", bias > 0f)
+            assertTrue("Old evidence should fade instead of saturating", bias < 0.11f)
+            assertEquals(64, profile.learnedStrategies.size)
+
+            val restored = ExperienceMemoryStore(tmp)
+                .loadOrCreateProfile("game_adaptive_bias")
+            assertEquals(64, restored.learnedStrategies.size)
+            assertEquals(bias, restored.actionBias[ActionType.MOVE_NORTH.index], 1e-5f)
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `real gameplay curiosity adapts action priors without fixed task scoring`() {
         val tmp = Files.createTempDirectory("amgai_live_evo_").toFile()
         try {

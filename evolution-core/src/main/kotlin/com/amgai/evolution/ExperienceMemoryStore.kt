@@ -69,6 +69,13 @@ class ExperienceMemoryStore(val rootDir: File) {
 
     private val profileCache = linkedMapOf<String, GameProfileMemory>()
 
+    private companion object {
+        const val POLICY_BIAS_RETENTION = 0.92f
+        const val MAX_RECENT_STRATEGIES = 64
+        const val MAX_RECENT_MISTAKES = 64
+        const val MAX_RECENT_ROUTES = 80
+    }
+
     private fun atomicWriteText(file: File, content: String) {
         val parent = file.absoluteFile.parentFile
             ?: throw IllegalStateException("Memory file must have a parent directory")
@@ -92,6 +99,16 @@ class ExperienceMemoryStore(val rootDir: File) {
 
     private fun sanitizeField(s: String): String =
         s.replace('|', '/').replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
+
+    private fun trimProfileHistory(mem: GameProfileMemory) {
+        trimToRecent(mem.learnedStrategies, MAX_RECENT_STRATEGIES)
+        trimToRecent(mem.recordedMistakes, MAX_RECENT_MISTAKES)
+        trimToRecent(mem.discoveredRoutes, MAX_RECENT_ROUTES)
+    }
+
+    private fun <T> trimToRecent(items: MutableList<T>, limit: Int) {
+        if (items.size > limit) items.subList(0, items.size - limit).clear()
+    }
 
     fun gameDir(gameId: String): File =
         File(gamesDir, gameId.replace(Regex("[^a-zA-Z0-9_-]"), "_")).apply { mkdirs() }
@@ -133,6 +150,7 @@ class ExperienceMemoryStore(val rootDir: File) {
 
     @Synchronized
     fun saveProfile(mem: GameProfileMemory) {
+        trimProfileHistory(mem)
         val dir = gameDir(mem.gameId)
         val file = File(dir, "profile.properties")
         val text = buildString {
@@ -145,9 +163,9 @@ class ExperienceMemoryStore(val rootDir: File) {
             appendLine("totalPuzzlesSolved=${mem.totalPuzzlesSolved}")
             appendLine("totalItemsCollected=${mem.totalItemsCollected}")
             appendLine("actionBias=${mem.actionBias.joinToString(",") { if (it.isFinite()) it.toString() else "0.0" }}")
-            appendLine("strategies=${mem.learnedStrategies.takeLast(30).joinToString("|") { sanitizeField(it) }}")
-            appendLine("mistakes=${mem.recordedMistakes.takeLast(30).joinToString("|") { sanitizeField(it) }}")
-            appendLine("routes=${mem.discoveredRoutes.takeLast(40).joinToString("|") { sanitizeField(it) }}")
+            appendLine("strategies=${mem.learnedStrategies.takeLast(MAX_RECENT_STRATEGIES).joinToString("|") { sanitizeField(it) }}")
+            appendLine("mistakes=${mem.recordedMistakes.takeLast(MAX_RECENT_MISTAKES).joinToString("|") { sanitizeField(it) }}")
+            appendLine("routes=${mem.discoveredRoutes.takeLast(MAX_RECENT_ROUTES).joinToString("|") { sanitizeField(it) }}")
         }
         atomicWriteText(file, text)
     }
@@ -235,7 +253,10 @@ class ExperienceMemoryStore(val rootDir: File) {
     fun adaptPolicyBias(gameId: String, action: ActionType, delta: Float, reason: String) {
         if (!delta.isFinite()) return
         val mem = loadOrCreateProfile(gameId)
-        mem.actionBias[action.index] = (mem.actionBias[action.index] + delta).coerceIn(-1.2f, 1.2f)
+        // Retain most recent evidence while allowing older preferences to fade.
+        // This prevents a long-running game session from permanently saturating a prior.
+        mem.actionBias[action.index] =
+            (mem.actionBias[action.index] * POLICY_BIAS_RETENTION + delta).coerceIn(-1.2f, 1.2f)
         mem.learnedStrategies.add("bias(${action.name}${if (delta >= 0) "+" else ""}${"%.2f".format(Locale.US, delta)}): ${sanitizeField(reason)}")
         saveProfile(mem)
         recordAudit(
