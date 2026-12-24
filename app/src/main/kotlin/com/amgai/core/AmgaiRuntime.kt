@@ -786,6 +786,22 @@ object AmgaiRuntime {
                         }
                         break
                     }
+                    // Record each genuine online optimizer update separately from experience storage.
+                    // Audit failure must not invalidate already-checkpointed model weights.
+                    runCatching {
+                        memoryStore.recordAudit(
+                            LearningAuditRecord(
+                                timestampMs = System.currentTimeMillis(),
+                                type = LearningEventType.WEIGHT_TRAINING,
+                                gameId = activeGid,
+                                step = net.totalTrainSteps,
+                                weightL2Delta = step.weightL2Delta,
+                                loss = step.trainLoss,
+                                reward = pendingSessionExt + pendingSessionInt,
+                                note = "online_actor_critic_batch;batch_size=${stepController.batchTrainingSizeForAudit()}"
+                            )
+                        )
+                    }
                     memoryStore.saveControlBindings(activeGid, stepTracker.allBindings())
                     memoryStore.saveDiscoveredStates(activeGid, stepController.exportDiscoveredSignatures())
                     // Persist a non-destructive view of the unfinished observation tail.
