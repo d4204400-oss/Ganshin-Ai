@@ -18,6 +18,7 @@ class GameConversationEngineTest {
     fun followUpContinueUsesThePreviousGameTopicAndCurrentRuntimeState() {
         val engine = GameConversationEngine()
         assertEquals(ConversationIntent.START_REAL_GAME, engine.interpret("Genshin"))
+        assertEquals(ConversationIntent.STATUS, engine.interpret("ما الحالة؟"))
         assertEquals(ConversationIntent.CONTINUE, engine.interpret("اكمل"))
 
         val status = RobotStatus(
