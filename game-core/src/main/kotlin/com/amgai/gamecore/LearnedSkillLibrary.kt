@@ -756,7 +756,7 @@ class LearnedSkillLibrary {
             learned.steps.all { it.expectedStateSignature != null && it.nextStateSignature != null }
         ) {
             val observedActions = learned.steps.map { it.action }
-            programs.values.toList()
+            programs.values
                 .filter { candidate ->
                     candidate.gameId == gameId &&
                         candidate.sourceSkillId != null &&
@@ -836,7 +836,7 @@ class LearnedSkillLibrary {
                     step.measuredOutcomeSum / step.measuredOutcomeSamples.toDouble()
                 }
             }
-        programs.values.toList()
+        programs.values
             .filter { it.gameId == gameId && !it.derivedFromComposition }
             .forEach { route ->
                 deriveMeasuredStepAlternatives(gameId, route, measuredAlternativesByTransition)
