@@ -32,14 +32,20 @@ class RealGameBridgeTest {
     }
 
     @Test
-    fun `defeat objective keeps combat available when visual enemy detection is uncertain`() {
+    fun `defeat objective softens combat discouragement without causing empty-scene attack spam`() {
         val frame = FrameBuffer(24, 16, IntArray(24 * 16))
         val scene = SceneAnalyzer().analyze(frame)
-        val guidance = GameplayGuidance(activeObjective = QuestObjectiveKind.DEFEAT)
+        val baseline = contextualGameplayBias(scene)
+        val guidance = GameplayGuidance(
+            activeObjective = QuestObjectiveKind.DEFEAT,
+            objectiveConfidence = 0.85f
+        )
 
-        val bias = contextualGameplayBias(scene, guidance)
-        assertTrue(bias[ActionType.ATTACK_NORMAL.index] > 0f)
-        assertTrue(bias[ActionType.ATTACK_SKILL.index] > 0f)
+        val guided = contextualGameplayBias(scene, guidance)
+        assertTrue(guided[ActionType.ATTACK_NORMAL.index] < 0f)
+        assertTrue(guided[ActionType.ATTACK_SKILL.index] < 0f)
+        assertTrue(guided[ActionType.ATTACK_NORMAL.index] > baseline[ActionType.ATTACK_NORMAL.index])
+        assertTrue(guided[ActionType.ATTACK_SKILL.index] > baseline[ActionType.ATTACK_SKILL.index])
     }
 
     @Test
