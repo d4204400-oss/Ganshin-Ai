@@ -42,6 +42,20 @@ class GameCoreTest {
     }
 
     @Test
+    fun `global scene motion does not count as independent hostile movement`() {
+        val tracker = SceneEntityTracker()
+        tracker.updateWithEvents(listOf(
+            NormalizedBox(0.20f, 0.30f, 0.10f, 0.10f, "enemy_or_hazard", 0.58f)
+        ))
+        val panned = tracker.updateWithEvents(listOf(
+            NormalizedBox(0.25f, 0.30f, 0.10f, 0.10f, "enemy_or_hazard", 0.58f)
+        ), sceneMotionEnergy = 0.10f)
+        assertEquals("Camera-like global motion must not strengthen hostile motion evidence", 0, panned.tracks.single().motionEvidence)
+        assertTrue("Camera-like global motion must not emit independent movement evidence",
+            panned.events.none { it.transition == "moved" })
+    }
+
+    @Test
     fun `single cell color proposals stay weak until spatially supported`() {
         val single = SceneEntityTracker().update(listOf(
             NormalizedBox(0.20f, 0.30f, 0.05f, 0.05f, "enemy_or_hazard", 0.58f)
