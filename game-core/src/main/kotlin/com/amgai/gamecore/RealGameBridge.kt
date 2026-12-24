@@ -4,7 +4,6 @@ import com.amgai.aicore.ActionType
 import com.amgai.aicore.AmgaiNetwork
 import com.amgai.aicore.LearningEventType
 import com.amgai.aicore.Transition
-import kotlin.math.hypot
 import kotlin.random.Random
 
 /**
@@ -74,6 +73,42 @@ internal fun hudSemanticSignal(recognizedText: List<RecognizedText>): Float {
 }
 
 /**
+ * Coordinates target approach and combat timing from tracked screen evidence.
+ * Apparent box area is a rough proximity cue; it never removes actions from the policy.
+ */
+internal fun combatEngagementBias(hostiles: List<EntityTrack>): FloatArray {
+    val bias = FloatArray(ActionType.COUNT)
+    val target = hostiles.asSequence()
+        .filter {
+            it.ageFrames >= 2 && it.missedFrames == 0 && it.box.confidence >= 0.54f &&
+                (it.box.label == "enemy_or_hazard" || it.box.label == "enemy_candidate")
+        }
+        .maxByOrNull { (it.box.w * it.box.h).coerceAtLeast(0f) }
+        ?: return bias
+
+    val area = (target.box.w * target.box.h).coerceAtLeast(0f)
+    val approach = ((area - 0.006f) / 0.030f).coerceIn(0f, 1f)
+    val horizontalOffset = target.box.centerX - 0.5f
+    val verticalOffset = target.box.centerY - 0.5f
+
+    // Small targets are approached before attack preferences become strong.
+    bias[ActionType.MOVE_NORTH.index] += 0.42f * (1f - approach)
+    if (horizontalOffset > 0.12f) {
+        bias[ActionType.CAM_RIGHT.index] += 0.10f
+        bias[ActionType.MOVE_EAST.index] += 0.08f
+    } else if (horizontalOffset < -0.12f) {
+        bias[ActionType.CAM_LEFT.index] += 0.10f
+        bias[ActionType.MOVE_WEST.index] += 0.08f
+    }
+    if (verticalOffset > 0.14f) bias[ActionType.CAM_DOWN.index] += 0.06f
+    else if (verticalOffset < -0.14f) bias[ActionType.CAM_UP.index] += 0.06f
+
+    bias[ActionType.ATTACK_NORMAL.index] += 0.08f + 0.62f * approach
+    bias[ActionType.ATTACK_SKILL.index] += 0.03f + 0.28f * approach
+    return bias
+}
+
+/**
  * Adds soft gameplay context to the learned policy without masking actions.
  * Repeated, tracked hostile hypotheses can support combat; absent a confirmed
  * target, unnecessary attacks are discouraged while movement/interaction remain learnable.
@@ -91,18 +126,10 @@ internal fun contextualGameplayBias(
     }
     val trackedHostile = trackedHostiles.isNotEmpty()
 
-    // Genshin keeps the controlled character near the screen centre. A tracked
-    // hostile farther from that anchor is evidence to begin an attack sooner,
-    // rather than walking into contact range before the policy considers combat.
-    // This is a soft preference: movement and every other action remain available.
-    val nearestHostileDistance = trackedHostiles.minOfOrNull {
-        hypot((it.box.centerX - 0.5f).toDouble(), (it.box.centerY - 0.5f).toDouble()).toFloat()
-    }
-    if (nearestHostileDistance != null) {
-        val rangedOpportunity = ((nearestHostileDistance - 0.12f) / 0.34f).coerceIn(0f, 1f)
-        bias[ActionType.ATTACK_NORMAL.index] += 0.35f + 0.55f * rangedOpportunity
-        bias[ActionType.ATTACK_SKILL.index] += 0.20f + 0.35f * rangedOpportunity
-    }
+    // Approach small tracked targets and reserve stronger attack preference for
+    // targets whose apparent size suggests that the character has closed distance.
+    val engagementBias = combatEngagementBias(trackedHostiles)
+    for (index in bias.indices) bias[index] += engagementBias[index]
 
     // A quest objective is contextual evidence, not proof that an enemy is
     // currently visible. Keep combat learnable, but do not let a stale "defeat"
