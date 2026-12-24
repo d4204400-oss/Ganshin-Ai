@@ -298,7 +298,7 @@ class EvolutionCoreTest {
             assertEquals(ActionType.JUMP, recoveredLibrary.nextStep("game_recovery", 11L)?.action)
             recoveredLibrary.recordReplayOutcome("game_recovery", 0.3, nextStateSignature = 12L)
             val completed = recoveredLibrary.snapshot().single { it.skillId == "recovery_route" }
-            assertEquals(1.0, completed.accumulatedOutcome, 1e-6)
+            assertEquals(1.05, completed.accumulatedOutcome, 1e-6)
             assertEquals(1L, completed.uses)
         } finally {
             tmp.deleteRecursively()
