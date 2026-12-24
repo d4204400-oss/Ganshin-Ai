@@ -539,8 +539,8 @@ class ProgressionExplorationTest {
 
         coordinator.observe(emptyList(), 0L, scene, null)
         val guidance = coordinator.guidance()
-        assertTrue(guidance.actionBias[ActionType.MOVE_EAST.index] > 0f)
-        assertTrue(guidance.actionBias[ActionType.CAM_RIGHT.index] > 0f)
+        assertTrue(guidance.actionBias[ActionType.MOVE_WEST.index] > 0f)
+        assertTrue(guidance.actionBias[ActionType.CAM_LEFT.index] > 0f)
     }
 
     @Test
@@ -573,8 +573,11 @@ class ProgressionExplorationTest {
         )
 
         coordinator.observe(emptyList(), 0L, scene, null)
-        assertTrue(coordinator.guidance().actionBias[ActionType.MOVE_NORTH.index] > 0f)
-        assertEquals(0f, coordinator.guidance().actionBias[ActionType.INTERACT.index], 1e-6f)
+        val guidance = coordinator.guidance()
+        assertTrue(guidance.actionBias[ActionType.MOVE_NORTH.index] > 0f)
+        assertEquals(0f, guidance.actionBias[ActionType.INTERACT.index], 1e-6f)
+        assertEquals(0f, guidance.actionBias[ActionType.CAM_LEFT.index], 1e-6f)
+        assertEquals(0f, guidance.actionBias[ActionType.CAM_RIGHT.index], 1e-6f)
     }
 
 }
