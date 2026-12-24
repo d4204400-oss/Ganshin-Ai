@@ -119,8 +119,10 @@ class ProgressionExplorationCoordinator(
                 bias[ActionType.MOVE_NORTH.index] += 0.06f
             }
             QuestObjectiveKind.INTERACT, QuestObjectiveKind.UNLOCK -> {
-                bias[ActionType.INTERACT.index] += 0.30f
-                bias[ActionType.MOVE_NORTH.index] += 0.06f
+                // A text prompt identifies intent, not proximity. Approach and align
+                // with a tracked object before preferring the interaction control.
+                bias[ActionType.MOVE_NORTH.index] += 0.08f
+                bias[ActionType.EXPLORE_BURST.index] += 0.08f
             }
             QuestObjectiveKind.COLLECT -> {
                 // Search/move toward a visually tracked collectible first. Interaction
@@ -130,7 +132,7 @@ class ProgressionExplorationCoordinator(
             }
             QuestObjectiveKind.INVESTIGATE -> {
                 bias[ActionType.EXPLORE_BURST.index] += 0.18f
-                bias[ActionType.INTERACT.index] += 0.14f
+                bias[ActionType.MOVE_NORTH.index] += 0.05f
             }
             QuestObjectiveKind.PREREQUISITE -> {
                 // A locked area or rank gate is remembered as a blocker; favor
@@ -147,11 +149,7 @@ class ProgressionExplorationCoordinator(
             when {
                 offset > 0.12f -> bias[ActionType.CAM_RIGHT.index] += 0.10f
                 offset < -0.12f -> bias[ActionType.CAM_LEFT.index] += 0.10f
-                activeObjective == QuestObjectiveKind.INTERACT ||
-                    activeObjective == QuestObjectiveKind.UNLOCK ||
-                    activeObjective == QuestObjectiveKind.COLLECT ||
-                    activeObjective == QuestObjectiveKind.INVESTIGATE ->
-                    bias[ActionType.INTERACT.index] += 0.12f
+                else -> bias[ActionType.MOVE_NORTH.index] += 0.04f
             }
         }
         // Horizontal-only alignment leaves targets above/below the reticle unresolved.
@@ -162,7 +160,7 @@ class ProgressionExplorationCoordinator(
                 offset < -0.12f -> bias[ActionType.CAM_UP.index] += 0.08f
             }
         }
-        if (targetInteractionAligned) bias[ActionType.INTERACT.index] += 0.22f
+        if (targetInteractionAligned) bias[ActionType.INTERACT.index] += 0.30f
         return GameplayGuidance(
             actionBias = bias,
             activeObjective = activeObjective,
