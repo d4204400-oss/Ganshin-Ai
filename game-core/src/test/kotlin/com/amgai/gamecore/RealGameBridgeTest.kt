@@ -30,6 +30,17 @@ class RealGameBridgeTest {
     }
 
     @Test
+    fun `defeat objective keeps combat available when visual enemy detection is uncertain`() {
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val scene = SceneAnalyzer().analyze(frame)
+        val guidance = GameplayGuidance(activeObjective = QuestObjectiveKind.DEFEAT)
+
+        val bias = contextualGameplayBias(scene, emptyList(), guidance)
+        assertTrue(bias[ActionType.ATTACK_NORMAL.index] > 0f)
+        assertTrue(bias[ActionType.ATTACK_SKILL.index] > 0f)
+    }
+
+    @Test
     fun `repeated hostile hypothesis and quest text influence policy without masking actions`() {
         val frame = FrameBuffer(24, 16, IntArray(24 * 16))
         val scene = SceneAnalyzer().analyze(frame).copy(
