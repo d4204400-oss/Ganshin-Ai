@@ -446,11 +446,14 @@ class RealGameController(
                 effectiveAction = if (preliminary.frontObstacleDensity > 0.34f) {
                     ActionType.MOVE_NORTH
                 } else {
+                    // Prioritize an actual movement probe on most recovery ticks.
+                    // Camera-only turns can change pixels without escaping the obstacle,
+                    // which previously delayed useful movement during repeated stalls.
                     when (consecutiveStuckCount % 4) {
-                        0 -> ActionType.CAM_RIGHT
-                        1 -> ActionType.MOVE_WEST
-                        2 -> ActionType.CAM_LEFT
-                        else -> ActionType.MOVE_EAST
+                        0 -> ActionType.MOVE_WEST
+                        1 -> ActionType.MOVE_EAST
+                        2 -> ActionType.MOVE_NORTH
+                        else -> ActionType.CAM_RIGHT
                     }
                 }
                 climbAssistTriggered = effectiveAction == ActionType.MOVE_NORTH
