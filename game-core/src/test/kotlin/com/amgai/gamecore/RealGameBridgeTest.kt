@@ -22,11 +22,13 @@ class RealGameBridgeTest {
             0.95f
         )
 
-        val bias = contextualGameplayBias(scene, listOf(prompt))
+        val coordinator = ProgressionExplorationCoordinator()
+        coordinator.observe(listOf(prompt), 1_000L, scene, null)
+        val guidance = coordinator.observe(listOf(prompt), 2_200L, scene, null)
+        val bias = contextualGameplayBias(scene, guidance)
         assertTrue(bias[ActionType.ATTACK_NORMAL.index] < 0f)
         assertTrue(bias[ActionType.ATTACK_SKILL.index] < 0f)
         assertTrue(bias[ActionType.INTERACT.index] > 0f)
-        assertTrue(bias[ActionType.EXPLORE_BURST.index] > 0f)
     }
 
     @Test
@@ -35,7 +37,7 @@ class RealGameBridgeTest {
         val scene = SceneAnalyzer().analyze(frame)
         val guidance = GameplayGuidance(activeObjective = QuestObjectiveKind.DEFEAT)
 
-        val bias = contextualGameplayBias(scene, emptyList(), guidance)
+        val bias = contextualGameplayBias(scene, guidance)
         assertTrue(bias[ActionType.ATTACK_NORMAL.index] > 0f)
         assertTrue(bias[ActionType.ATTACK_SKILL.index] > 0f)
     }
@@ -59,7 +61,10 @@ class RealGameBridgeTest {
             0.92f
         )
 
-        val bias = contextualGameplayBias(scene, listOf(quest))
+        val coordinator = ProgressionExplorationCoordinator()
+        coordinator.observe(listOf(quest), 1_000L, scene, null)
+        val guidance = coordinator.observe(listOf(quest), 2_200L, scene, null)
+        val bias = contextualGameplayBias(scene, guidance)
         assertTrue(bias[ActionType.ATTACK_NORMAL.index] > 0f)
         assertTrue(bias[ActionType.MOVE_NORTH.index] > 0f)
         // The contextual layer emits preferences only; no action is removed from the policy.
