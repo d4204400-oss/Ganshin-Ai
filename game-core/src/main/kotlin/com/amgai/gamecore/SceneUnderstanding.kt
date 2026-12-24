@@ -225,7 +225,8 @@ class SceneEntityTracker(
         val detectionLabel: String = box.label,
         var ageFrames: Int = 1,
         var missedFrames: Int = 0,
-        var motionEvidence: Int = 0
+        var motionEvidence: Int = 0,
+        var appearancePending: Boolean = false
     )
 
     private val tracks = linkedMapOf<Long, MutableTrack>()
@@ -285,8 +286,17 @@ class SceneEntityTracker(
 
             if (candidate == null) {
                 val id = nextId++
-                tracks[id] = MutableTrack(id, region)
-                events.add(SceneTemporalEvent(id, region.label, "appeared", region, region.confidence))
+                tracks[id] = MutableTrack(
+                    id = id,
+                    box = region,
+                    appearancePending = cameraMotionLikely
+                )
+                // A newly visible detection during a camera pan may be an old
+                // landmark entering the viewport. Defer novelty credit until a
+                // stable frame confirms that the candidate remains independently visible.
+                if (!cameraMotionLikely) {
+                    events.add(SceneTemporalEvent(id, region.label, "appeared", region, region.confidence))
+                }
             } else {
                 val previousBox = candidate.box
                 val displacement = kotlin.math.hypot(
@@ -317,6 +327,13 @@ class SceneEntityTracker(
                 candidate.ageFrames++
                 candidate.missedFrames = 0
                 unmatched.remove(candidate)
+                if (candidate.appearancePending && !cameraMotionLikely) {
+                    events.add(SceneTemporalEvent(
+                        candidate.id, semanticRegion.label, "appeared",
+                        semanticRegion, semanticRegion.confidence
+                    ))
+                    candidate.appearancePending = false
+                }
                 if (candidate.ageFrames >= 2 && displacement >= 0.035f && !cameraMotionLikely) {
                     events.add(SceneTemporalEvent(
                         candidate.id, semanticRegion.label, "moved", semanticRegion, semanticRegion.confidence
