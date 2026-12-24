@@ -370,7 +370,8 @@ class SceneAnalyzer(
         val hpRatio = if (healthCandidate != null) {
             // Conservative confidence-weighted fill estimate. A full track width is not
             // observable from color alone, so use a bounded ratio proxy and expose confidence.
-            (healthCandidate.score.toFloat() / 60f).coerceIn(0.05f, 1f)
+            (((healthCandidate.xEnd - healthCandidate.xStart + scanXStep).toFloat()) /
+                (frame.width * 0.30f).coerceAtLeast(1f)).coerceIn(0.05f, 1f)
         } else {
             1f
         }
