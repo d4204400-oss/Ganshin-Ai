@@ -126,8 +126,8 @@ data class AmgaiConfig(
         require(telemetryDim > 0 && latentDim > 0 && hiddenDim > 0) {
             "Telemetry, latent, and hidden dimensions must be positive."
         }
-        require(actionCount > 0 && continuousActionDim >= 0) {
-            "Action dimensions are invalid."
+        require(actionCount in 1..ActionType.COUNT && continuousActionDim >= 0) {
+            "Discrete action count must match the available action vocabulary."
         }
         require(version.isNotBlank()) { "Model version must not be blank." }
     }
