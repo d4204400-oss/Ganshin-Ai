@@ -326,7 +326,7 @@ class LearnedSkillLibrary {
             // the current leader. Once candidates have equal replay counts, prefer
             // the strongest measured/inherited score.
             compareBy<LearnedSkillProgram> { it.uses }
-                .thenByDescending(::skillScore)
+                .thenByDescending(::selectionScore)
                 .thenBy { it.skillId }
         ).firstOrNull() ?: return null
 
@@ -388,6 +388,27 @@ class LearnedSkillLibrary {
         val localSamples = program.localOutcomeSamples.toDouble()
         return (program.inheritedPriorOutcome * priorWeight + program.accumulatedOutcome) /
             (priorWeight + localSamples)
+    }
+
+    /**
+     * Combines the route-level estimate with measured feedback for its individual
+     * steps. Step evidence gradually influences selection as it accumulates; routes
+     * without step measurements retain their existing route-level ranking.
+     */
+    private fun selectionScore(program: LearnedSkillProgram): Double {
+        val routeScore = skillScore(program)
+        val measuredSteps = program.steps.mapNotNull { step ->
+            if (step.measuredOutcomeSamples <= 0L || !step.measuredOutcomeSum.isFinite()) {
+                null
+            } else {
+                step.measuredOutcomeSum / step.measuredOutcomeSamples.toDouble()
+            }
+        }
+        if (measuredSteps.isEmpty()) return routeScore
+        val stepScore = measuredSteps.average()
+        val sampleCount = program.steps.sumOf { it.measuredOutcomeSamples.coerceAtLeast(0L) }
+        val confidence = sampleCount.toDouble() / (sampleCount.toDouble() + 2.0)
+        return routeScore * (1.0 - confidence) + stepScore * confidence
     }
 
     @Synchronized

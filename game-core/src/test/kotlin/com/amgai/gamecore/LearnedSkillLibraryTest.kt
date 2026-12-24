@@ -1276,4 +1276,44 @@ class LearnedSkillLibraryTest {
         assertEquals(1.2, roundTrip.steps[1].measuredOutcomeSum, 1e-6)
     }
 
+    @Test
+    fun `measured weak steps can change preference between equally used routes`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "route_high_aggregate",
+                gameId = "game_step_selection",
+                triggerSignature = 55L,
+                steps = listOf(LearnedSkillStep(
+                    ActionType.MOVE_NORTH,
+                    measuredOutcomeSum = -2.0,
+                    measuredOutcomeSamples = 1L
+                )),
+                accumulatedOutcome = 10.0,
+                evidenceCount = 2L,
+                uses = 1L
+            ),
+            LearnedSkillProgram(
+                skillId = "route_better_steps",
+                gameId = "game_step_selection",
+                triggerSignature = 55L,
+                steps = listOf(LearnedSkillStep(
+                    ActionType.MOVE_EAST,
+                    measuredOutcomeSum = 3.0,
+                    measuredOutcomeSamples = 1L
+                )),
+                accumulatedOutcome = 4.0,
+                evidenceCount = 2L,
+                uses = 1L
+            )
+        ))
+
+        // Both routes have equal replay counts. Their measured step outcomes now
+        // contribute to selection rather than remaining passive historical metadata.
+        assertEquals(
+            ActionType.MOVE_EAST,
+            library.nextStep("game_step_selection", 55L)?.action
+        )
+    }
+
 }
