@@ -584,6 +584,8 @@ object AmgaiRuntime {
             }
             if (realGameController.pendingTransitionsCount() == 0) {
                 memoryStore.savePendingTransitions(currentControlGameId, net.totalTrainSteps, emptyList())
+                // Recovery and checkpoint are now durable; allow normal finalization again.
+                blockFinalFlushAfterJournalFailure = false
             }
             realGameController.resetSession(net, preserveDiscoveredStates = true)
         }
