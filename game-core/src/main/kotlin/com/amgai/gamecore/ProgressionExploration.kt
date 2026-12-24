@@ -292,13 +292,11 @@ class ProgressionExplorationCoordinator(
     private fun objectiveFrom(text: String): QuestObjectiveKind? {
         val t = text
         return when {
-            containsAny(t, "adventure rank", "rank required", "required to unlock", "locked until", "area is locked", "region is locked", "must complete", "complete the archon quest", "requires a quest", "prerequisite", "متطلبات الفتح", "رتبة المغامرة") -> QuestObjectiveKind.PREREQUISITE
             containsAny(
-                t, "defeat", "slay", "eliminate", "destroy", "clear the area",
-                "clear the camp", "defeat all", "fight off", "اهزم", "اقض على"
-            ) -> QuestObjectiveKind.DEFEAT
-            containsAny(t, "unlock", "activate", "open the", "unlock the", "unlock waypoint", "activate waypoint", "statue of the seven", "teleport waypoint", "افتح", "فعّل") -> QuestObjectiveKind.UNLOCK
-            containsAny(t, "talk", "speak to", "interact", "open", "accept", "confirm", "select", "continue", "claim", "teleport", "تحدث إلى", "تفاعل") -> QuestObjectiveKind.INTERACT
+                t, "adventure rank", "rank required", "required to unlock", "locked until",
+                "area is locked", "region is locked", "must complete", "complete the archon quest",
+                "requires a quest", "prerequisite", "متطلبات الفتح", "رتبة المغامرة"
+            ) -> QuestObjectiveKind.PREREQUISITE
             containsAny(
                 t,
                 "collect", "gather", "obtain", "pick up", "harvest", "mine", "forage",
@@ -310,18 +308,30 @@ class ProgressionExplorationCoordinator(
                 "اجمع الخامات", "قطف", "احصد", "استخرج"
             ) -> QuestObjectiveKind.COLLECT
             containsAny(
-                t, "investigate", "examine", "search for", "search the", "look for",
-                "inspect", "investigate the", "تحقق", "افحص"
-            ) -> QuestObjectiveKind.INVESTIGATE
+                t, "defeat", "slay", "eliminate", "destroy", "clear the area",
+                "clear the camp", "defeat all", "fight off", "اهزم", "اقض على"
+            ) -> QuestObjectiveKind.DEFEAT
             containsAny(
                 t, "navigate", "go to", "head to", "reach", "travel to", "follow",
                 "meet", "find", "locate", "track down", "find your way",
                 "proceed to", "return to", "اذهب إلى", "توجه إلى"
             ) -> QuestObjectiveKind.NAVIGATE
             containsAny(
+                t, "investigate", "examine", "search for", "search the", "look for",
+                "inspect", "investigate the", "تحقق", "افحص"
+            ) -> QuestObjectiveKind.INVESTIGATE
+            containsAny(
+                t, "unlock", "activate", "unlock waypoint", "activate waypoint",
+                "statue of the seven", "teleport waypoint", "افتح", "فعّل"
+            ) -> QuestObjectiveKind.UNLOCK
+            containsAny(
                 t, "explore", "discover", "explore the", "look around", "scout",
                 "استكشف", "اكتشف"
             ) -> QuestObjectiveKind.EXPLORE
+            containsAny(
+                t, "talk", "speak to", "interact", "open", "accept", "confirm",
+                "select", "continue", "claim", "teleport", "تحدث إلى", "تفاعل"
+            ) -> QuestObjectiveKind.INTERACT
             else -> null
         }
     }
