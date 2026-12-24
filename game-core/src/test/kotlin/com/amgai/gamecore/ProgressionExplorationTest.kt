@@ -9,6 +9,51 @@ import org.junit.Test
 class ProgressionExplorationTest {
 
     @Test
+    fun stableTargetSelectionRetainsPreviousTrackWithinHysteresis() {
+        val previous = EntityTrack(
+            id = 7L,
+            box = NormalizedBox(0.43f, 0.42f, 0.12f, 0.12f, "enemy_candidate", 0.9f),
+            ageFrames = 4,
+            missedFrames = 0
+        )
+        val slightlyCloser = EntityTrack(
+            id = 8L,
+            box = NormalizedBox(0.46f, 0.42f, 0.12f, 0.12f, "enemy_candidate", 0.9f),
+            ageFrames = 3,
+            missedFrames = 0
+        )
+        val selected = chooseStableTarget(
+            listOf(previous, slightlyCloser), 7L,
+            preferenceRank = { 0 },
+            centerDistance = { kotlin.math.abs(it.box.centerX - 0.5f) },
+            hysteresis = 0.10f
+        )
+        assertEquals(7L, selected?.id)
+    }
+
+    @Test
+    fun stableTargetSelectionSwitchesWhenPreviousTrackIsMissingOrLowerPriority() {
+        val previous = EntityTrack(
+            7L, NormalizedBox(0.40f, 0.4f, 0.1f, 0.1f, "salient_object", 0.9f), 4, 0
+        )
+        val preferred = EntityTrack(
+            8L, NormalizedBox(0.48f, 0.4f, 0.1f, 0.1f, "resource_candidate", 0.9f), 3, 0
+        )
+        val byPriority = chooseStableTarget(
+            listOf(previous, preferred), 7L,
+            preferenceRank = { if (it.id == 8L) 0 else 1 },
+            centerDistance = { kotlin.math.abs(it.box.centerX - 0.5f) }
+        )
+        assertEquals(8L, byPriority?.id)
+        val byLoss = chooseStableTarget(
+            listOf(preferred), 7L,
+            preferenceRank = { 0 },
+            centerDistance = { kotlin.math.abs(it.box.centerX - 0.5f) }
+        )
+        assertEquals(8L, byLoss?.id)
+    }
+
+    @Test
     fun targetScaleNormalizationCancelsSharedCameraZoom() {
         val before = normalizedApparentTargetScale(
             targetArea = 0.08f,
