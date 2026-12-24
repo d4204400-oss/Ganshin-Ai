@@ -349,6 +349,19 @@ object AmgaiRuntime {
                 pendingSessionExt += step.extrinsicReward
                 pendingSessionInt += step.intrinsicReward
                 pendingSessionSteps++
+
+                // Feed measured real-play outcomes into open-ended behavioral evolution.
+                // The evolution system updates bounded per-game action priors; it does not
+                // mutate network weights here or race the controller's locked training step.
+                if (step.dispatched && step.outcomeMeasured) {
+                    evolutionSystem.observeRealGameplay(
+                        gameId = activeGid,
+                        action = step.action,
+                        intrinsicReward = step.intrinsicReward,
+                        noveltyScore = step.noveltyScore,
+                        stateChanged = step.stateChanged
+                    )
+                }
                 if (!step.stateChanged && step.dispatched) pendingSessionStuck++
 
                 if (step.adaptedBinding != null) {
