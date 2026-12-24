@@ -174,7 +174,8 @@ data class SceneTemporalEvent(
 
 data class EntityTrackUpdate(
     val tracks: List<EntityTrack>,
-    val events: List<SceneTemporalEvent>
+    val events: List<SceneTemporalEvent>,
+    val cameraMotionLikely: Boolean = false
 )
 
 data class SceneAnalysis(
@@ -192,7 +193,8 @@ data class SceneAnalysis(
     val trackedEntities: List<EntityTrack> = emptyList(),
     val temporalEvents: List<SceneTemporalEvent> = emptyList(),
     val healthBarBox: NormalizedBox? = null,
-    val healthBarConfidence: Float = 0f
+    val healthBarConfidence: Float = 0f,
+    val cameraMotionLikely: Boolean = false
 )
 
 /**
@@ -339,7 +341,7 @@ class SceneEntityTracker(
                     motionEvidence = it.motionEvidence
                 )
             }
-        return EntityTrackUpdate(active, events)
+        return EntityTrackUpdate(active, events, cameraMotionLikely)
     }
 
     /**
@@ -723,7 +725,8 @@ class SceneAnalyzer(
             trackedEntities = entityUpdate.tracks,
             temporalEvents = entityUpdate.events,
             healthBarBox = healthBox,
-            healthBarConfidence = healthBox?.confidence ?: 0f
+            healthBarConfidence = healthBox?.confidence ?: 0f,
+            cameraMotionLikely = entityUpdate.cameraMotionLikely
         )
     }
 
