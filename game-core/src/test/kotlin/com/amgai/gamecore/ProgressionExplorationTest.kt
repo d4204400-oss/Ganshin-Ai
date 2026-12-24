@@ -714,8 +714,9 @@ class ProgressionExplorationTest {
     @Test
     fun measuredTransitionIsPersistedAndRestoredAsSoftRoutePreference() {
         val original = ProgressionExplorationCoordinator()
+        original.observe(emptyList(), 0L, null, 200L)
         original.observe(
-            emptyList(), 0L, null, 200L,
+            emptyList(), 0L, null, 201L,
             lastAction = ActionType.MOVE_EAST,
             actionDispatched = true,
             outcomeMeasured = true,
@@ -735,8 +736,9 @@ class ProgressionExplorationTest {
     @Test
     fun routeMemoryPrefersMeasuredPositiveTransitionWithoutBlockingOtherActions() {
         val coordinator = ProgressionExplorationCoordinator()
+        coordinator.observe(emptyList(), 0L, null, 300L)
         coordinator.observe(
-            emptyList(), 0L, null, 300L,
+            emptyList(), 0L, null, 301L,
             lastAction = ActionType.MOVE_NORTH,
             actionDispatched = true,
             outcomeMeasured = true,
