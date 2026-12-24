@@ -717,4 +717,70 @@ class LearnedSkillLibraryTest {
         })
         assertNull(library.nextStep("target_composition", 10L))
     }
+
+
+    @Test
+    fun `repeated composition discovery does not create new direct evidence`() {
+        val library = LearnedSkillLibrary()
+
+        fun observePrefix() {
+            library.observe(
+                "game_composition_evidence", 10L, ActionType.MOVE_EAST,
+                floatArrayOf(0.2f), 0.8, false, nextStateSignature = 20L
+            )
+            library.flushPending("game_composition_evidence")
+        }
+        fun observeContinuation() {
+            library.observe(
+                "game_composition_evidence", 20L, ActionType.JUMP,
+                floatArrayOf(0.3f), 0.6, false, nextStateSignature = 30L
+            )
+            library.flushPending("game_composition_evidence")
+        }
+
+        observePrefix()
+        observeContinuation()
+        val first = library.snapshot().first { it.skillId.startsWith("compose_") }
+        assertTrue(first.derivedFromComposition)
+        assertEquals(0L, first.evidenceCount)
+        assertEquals(0L, first.localOutcomeSamples)
+        assertEquals(0.0, first.accumulatedOutcome, 1e-6)
+        val inheritedPrior = first.inheritedPriorOutcome
+
+        observeContinuation()
+        val rediscovered = library.snapshot().first { it.skillId == first.skillId }
+        assertEquals(inheritedPrior, rediscovered.inheritedPriorOutcome, 1e-6)
+        assertEquals(0L, rediscovered.evidenceCount)
+        assertEquals(0L, rediscovered.localOutcomeSamples)
+        assertEquals(0.0, rediscovered.accumulatedOutcome, 1e-6)
+    }
+
+    @Test
+    fun `composed skill confidence changes only after its own measured replay`() {
+        val library = LearnedSkillLibrary()
+        library.observe(
+            "game_composition_replay", 10L, ActionType.MOVE_EAST,
+            floatArrayOf(0.2f), 0.8, false, nextStateSignature = 20L
+        )
+        library.flushPending("game_composition_replay")
+        library.observe(
+            "game_composition_replay", 20L, ActionType.JUMP,
+            floatArrayOf(0.3f), 0.6, false, nextStateSignature = 30L
+        )
+        library.flushPending("game_composition_replay")
+
+        val composite = library.snapshot().first { it.skillId.startsWith("compose_") }
+        val prior = composite.inheritedPriorOutcome
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("game_composition_replay", 10L)?.action)
+        library.recordReplayOutcome("game_composition_replay", 0.2, nextStateSignature = 20L)
+        assertEquals(ActionType.JUMP, library.nextStep("game_composition_replay", 20L)?.action)
+        library.recordReplayOutcome("game_composition_replay", 0.2, nextStateSignature = 30L)
+
+        val measured = library.snapshot().first { it.skillId == composite.skillId }
+        assertEquals(1L, measured.localOutcomeSamples)
+        assertEquals(0L, measured.evidenceCount)
+        assertEquals(0.4, measured.accumulatedOutcome, 1e-6)
+        assertEquals(prior, measured.inheritedPriorOutcome, 1e-6)
+    }
+
 }

@@ -23,7 +23,9 @@ data class LearnedSkillProgram(
     val inheritedPriorOutcome: Double = 0.0,
     val localOutcomeSamples: Long = 0L,
     val evidenceCount: Long = 1L,
-    val targetCalibrationSamples: Long = 0L
+    val targetCalibrationSamples: Long = 0L,
+    /** True when the program is a recombination hypothesis rather than a directly observed route. */
+    val derivedFromComposition: Boolean = false
 )
 
 /** Per-game open-ended skill memory with visual-state validation at every replayed step. */
@@ -256,7 +258,7 @@ class LearnedSkillLibrary {
             programs[skillId] = updated.copy(
                 uses = updated.uses + 1,
                 evidenceCount = updated.evidenceCount + 1L,
-                localOutcomeSamples = if (updated.sourceSkillId != null) updated.localOutcomeSamples + 1 else updated.localOutcomeSamples
+                localOutcomeSamples = if (updated.sourceSkillId != null || updated.derivedFromComposition) updated.localOutcomeSamples + 1 else updated.localOutcomeSamples
             )
             val trigger = activeTriggerByGame[gameId] ?: active.triggerSignature
             completedByTrigger.getOrPut(TriggerKey(gameId, trigger)) { mutableSetOf() }.add(skillId)
@@ -273,7 +275,7 @@ class LearnedSkillLibrary {
      * target-game replay adds one local sample, progressively replacing that prior.
      */
     private fun skillScore(program: LearnedSkillProgram): Double {
-        if (program.sourceSkillId == null) {
+        if (program.sourceSkillId == null && !program.derivedFromComposition) {
             return program.accumulatedOutcome / program.evidenceCount.coerceAtLeast(1L).toDouble()
         }
         val priorWeight = 2.0
@@ -507,15 +509,20 @@ class LearnedSkillLibrary {
             val composite = generated.copy(
                 skillId = "compose_" + generated.skillId,
                 triggerSignature = trigger,
-                // A conservative inherited estimate avoids inflating a new route's value.
-                accumulatedOutcome = minOf(prefixScore, continuationScore),
+                // A composite is a hypothesis: keep inherited value separate from
+                // direct replay outcomes so repeated composition cannot manufacture evidence.
+                accumulatedOutcome = 0.0,
+                evidenceCount = 0L,
+                inheritedPriorOutcome = minOf(prefixScore, continuationScore),
+                localOutcomeSamples = 0L,
+                derivedFromComposition = true,
                 updatedAtMs = System.currentTimeMillis()
             )
             val previous = programs[composite.skillId]
             programs[composite.skillId] = if (previous == null) composite else previous.copy(
+                // Re-discovering the same graph edge is not a new gameplay outcome.
+                // Keep its original prior and any measured replay history unchanged.
                 steps = composite.steps,
-                accumulatedOutcome = previous.accumulatedOutcome + composite.accumulatedOutcome,
-                evidenceCount = previous.evidenceCount + 1L,
                 updatedAtMs = composite.updatedAtMs
             )
         }
