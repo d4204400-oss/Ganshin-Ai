@@ -22,6 +22,7 @@ import com.amgai.gamecore.GameEnvironment
 import com.amgai.gamecore.GameModSandbox
 import com.amgai.gamecore.GamePluginRegistry
 import com.amgai.gamecore.GameProfilePlugin
+import com.amgai.gamecore.HudTextTracker
 import com.amgai.gamecore.LearnedSkillLibrary
 import com.amgai.gamecore.OpenWorldArenaSim
 import com.amgai.gamecore.PlatformPuzzleSim
@@ -391,6 +392,8 @@ object AmgaiRuntime {
         realGameJob = runtimeScope.launch {
             var lastOcrFrameTimestampMs = 0L
             val latestRecognizedText = java.util.concurrent.atomic.AtomicReference<Pair<Long, List<com.amgai.gamecore.RecognizedText>>?>(null)
+            val hudTextTracker = HudTextTracker()
+            val latestHudEvents = java.util.concurrent.atomic.AtomicReference<List<String>>(emptyList())
             var ocrJob: Job? = null
             var lastSaveMs = System.currentTimeMillis()
             var pendingGameId = pendingSessionGameId.ifBlank { currentControlGameId }
@@ -414,6 +417,9 @@ object AmgaiRuntime {
                             }.getOrNull()
                             if (recognized != null) {
                                 latestRecognizedText.set(ocrFrameTimestamp to recognized)
+                                val transitions = hudTextTracker.update(recognized)
+                                    .map { "hud_transition:${it.semanticTag}:${it.transition}" }
+                                if (transitions.isNotEmpty()) latestHudEvents.set(transitions)
                             }
                         }
                     }
@@ -525,19 +531,19 @@ object AmgaiRuntime {
                 // Persist only coarse OCR categories (never raw recognized strings) in
                 // the active game's experience profile. This is descriptive memory, not
                 // an action/reward override, and is deduplicated to avoid unbounded growth.
-                val hudTags = step.analysis?.recognizedText.orEmpty()
-                    .map { it.semanticTag }
-                    .filter { it != "unknown" }
-                    .distinct()
-                if (hudTags.isNotEmpty()) {
+                val hudEvents = latestHudEvents.getAndSet(emptyList())
+                if (hudEvents.isNotEmpty()) {
                     val profile = memoryStore.loadOrCreateProfile(activeGid)
                     var profileChanged = false
-                    hudTags.forEach { tag ->
-                        val marker = "hud_signal:$tag"
+                    hudEvents.forEach { marker ->
                         if (marker !in profile.learnedStrategies) {
                             profile.learnedStrategies.add(marker)
                             profileChanged = true
                         }
+                    }
+                    if (profile.learnedStrategies.size > 64) {
+                        profile.learnedStrategies.removeAt(0)
+                        profileChanged = true
                     }
                     if (profileChanged) memoryStore.saveProfile(profile)
                 }

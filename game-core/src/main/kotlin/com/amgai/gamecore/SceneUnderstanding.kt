@@ -67,6 +67,70 @@ object HudTextInterpreter {
     }
 }
 
+data class HudTextEvent(val semanticTag: String, val transition: String)
+
+/**
+ * Tracks OCR hints across fresh recognition results. Raw text is retained only in this
+ * short-lived in-memory tracker; callers persist coarse event categories only.
+ */
+class HudTextTracker(
+    private val maxDistance: Float = 0.10f,
+    private val maxMissedResults: Int = 2
+) {
+    private data class Track(
+        val semanticTag: String,
+        var normalizedText: String,
+        var centerX: Float,
+        var centerY: Float,
+        var missed: Int = 0
+    )
+
+    private val tracks = mutableListOf<Track>()
+
+    @Synchronized
+    fun update(lines: List<RecognizedText>): List<HudTextEvent> {
+        tracks.forEach { it.missed++ }
+        val events = mutableListOf<HudTextEvent>()
+        val candidates = lines.asSequence()
+            .filter { it.confidence >= 0.45f && it.semanticTag != "unknown" }
+            .distinctBy { listOf(it.semanticTag, it.text.trim().lowercase(Locale.ROOT), it.box.centerX, it.box.centerY) }
+            .toList()
+        val unmatched = tracks.toMutableList()
+
+        for (line in candidates) {
+            val tag = line.semanticTag
+            val text = line.text.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+            val match = unmatched
+                .filter { it.semanticTag == tag }
+                .map { track ->
+                    track to kotlin.math.hypot(
+                        (track.centerX - line.box.centerX).toDouble(),
+                        (track.centerY - line.box.centerY).toDouble()
+                    ).toFloat()
+                }
+                .filter { it.second <= maxDistance }
+                .minByOrNull { it.second }
+                ?.first
+
+            if (match == null) {
+                tracks.add(Track(tag, text, line.box.centerX, line.box.centerY))
+                events.add(HudTextEvent(tag, "appeared"))
+            } else {
+                unmatched.remove(match)
+                if (match.normalizedText != text) {
+                    match.normalizedText = text
+                    events.add(HudTextEvent(tag, "changed"))
+                }
+                match.centerX = line.box.centerX
+                match.centerY = line.box.centerY
+                match.missed = 0
+            }
+        }
+        tracks.removeAll { it.missed > maxMissedResults }
+        return events.distinctBy { it.semanticTag to it.transition }
+    }
+}
+
 data class EntityTrack(
     val id: Long,
     val box: NormalizedBox,
