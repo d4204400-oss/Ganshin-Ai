@@ -501,6 +501,13 @@ object AmgaiRuntime {
                 }
 
                 if (step.trainedNow) {
+
+                    saveActiveCheckpoint()
+                    memoryStore.saveControlBindings(activeGid, stepTracker.allBindings())
+                    memoryStore.saveDiscoveredStates(activeGid, stepController.exportDiscoveredSignatures())
+                    // Persist a non-destructive view of the unfinished observation tail.
+                    // Do not close the route at a training checkpoint.
+                    memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
                     memoryStore.recordEpisode(
                         EpisodeRecord(
                             timestampMs = System.currentTimeMillis(),
@@ -521,12 +528,6 @@ object AmgaiRuntime {
                             episodeId = pendingSessionId
                         )
                     )
-                    saveActiveCheckpoint()
-                    memoryStore.saveControlBindings(activeGid, stepTracker.allBindings())
-                    memoryStore.saveDiscoveredStates(activeGid, stepController.exportDiscoveredSignatures())
-                    // Persist a non-destructive view of the unfinished observation tail.
-                    // Do not close the route at a training checkpoint.
-                    memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
                     clearPendingSession()
                     lastSaveMs = System.currentTimeMillis()
                 } else if (System.currentTimeMillis() - lastSaveMs > 20_000L && pendingSessionSteps > 0) {
