@@ -1,32 +1,26 @@
 package com.amgai.core
 
 import android.content.Context
+import android.util.Base64
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.storage.FirebaseStorage
 import kotlinx.coroutines.tasks.await
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-/**
- * Email/password account plus per-user cloud snapshot of AMGAI's durable local memory.
- * Passwords are passed directly to Firebase Auth and are never written to disk or Firestore.
- */
+/** Email/password accounts, Firestore-only cloud snapshots, and durable local backups. */
 class FirebaseAccountSync(private val context: Context) {
     private val auth = FirebaseAuth.getInstance()
     private val firestore = FirebaseFirestore.getInstance()
-    private val storage = FirebaseStorage.getInstance()
 
-    val currentEmail: String?
-        get() = auth.currentUser?.email
-
-    val isSignedIn: Boolean
-        get() = auth.currentUser != null
+    val currentEmail: String? get() = auth.currentUser?.email
+    val isSignedIn: Boolean get() = auth.currentUser != null
 
     suspend fun register(email: String, password: String) {
         require(email.isNotBlank()) { "أدخل البريد الإلكتروني." }
@@ -44,56 +38,144 @@ class FirebaseAccountSync(private val context: Context) {
         auth.sendPasswordResetEmail(email.trim()).await()
     }
 
-    fun signOut() {
-        auth.signOut()
+    fun signOut() = auth.signOut()
+
+    /** Durable on-device ZIP backup; no account or network is required. */
+    fun createLocalMemoryBackup(): Long {
+        val directory = File(context.filesDir, LOCAL_BACKUP_DIR).apply { mkdirs() }
+        val temporary = File(directory, "latest.tmp")
+        val destination = File(directory, "latest.zip")
+        createSnapshot(temporary)
+        if (destination.exists() && !destination.delete()) {
+            temporary.delete()
+            error("تعذر استبدال النسخة المحلية السابقة.")
+        }
+        if (!temporary.renameTo(destination)) {
+            temporary.copyTo(destination, overwrite = true)
+            temporary.delete()
+        }
+        return destination.length()
     }
 
+    /** Stage a local restore; installation happens safely on next application start. */
+    fun stageLocalMemoryRestore(): Long {
+        val source = File(context.filesDir, "$LOCAL_BACKUP_DIR/latest.zip")
+        check(source.isFile && source.length() > 0L) { "لا توجد نسخة محلية محفوظة بعد." }
+        val pending = File(context.filesDir, PENDING_RESTORE_FILE)
+        source.copyTo(pending, overwrite = true)
+        return pending.length()
+    }
+
+    /** Firestore chunk upload. The metadata pointer is committed only after every chunk. */
     suspend fun uploadMemorySnapshot(): Long {
         val user = auth.currentUser ?: error("سجّل الدخول أولاً.")
         val archive = File(context.cacheDir, "amgai-cloud-snapshot.zip")
-        createSnapshot(archive)
-        val remotePath = "users/${user.uid}/backups/latest.zip"
-        storage.reference.child(remotePath).putFile(android.net.Uri.fromFile(archive)).await()
-        firestore.collection("users").document(user.uid)
-            .collection("sync").document("latest")
-            .set(
+        try {
+            createSnapshot(archive)
+            val byteCount = archive.length()
+            require(byteCount in 1..MAX_CLOUD_SNAPSHOT_BYTES) {
+                "حجم النسخة يتجاوز الحد الحالي لمزامنة Firestore (10 MB). أنشئ نسخة محلية على الهاتف."
+            }
+            val bytes = archive.readBytes()
+            val versionId = UUID.randomUUID().toString()
+            val latest = firestore.collection("users").document(user.uid)
+                .collection("sync").document("latest")
+            val chunks = latest.collection("chunks")
+            val chunkCount = (bytes.size + CHUNK_BYTES - 1) / CHUNK_BYTES
+
+            repeat(chunkCount) { index ->
+                val part = bytes.copyOfRange(index * CHUNK_BYTES, minOf((index + 1) * CHUNK_BYTES, bytes.size))
+                chunks.document(chunkDocumentId(versionId, index)).set(
+                    mapOf(
+                        "versionId" to versionId,
+                        "index" to index,
+                        "payload" to Base64.encodeToString(part, Base64.NO_WRAP),
+                        "schemaVersion" to SNAPSHOT_SCHEMA_VERSION
+                    )
+                ).await()
+            }
+
+            val previousVersion = latest.get().await().getString("versionId")
+            latest.set(
                 mapOf(
-                    "storagePath" to remotePath,
-                    "bytes" to archive.length(),
-                    "schemaVersion" to 1,
+                    "versionId" to versionId,
+                    "chunkCount" to chunkCount,
+                    "bytes" to byteCount,
+                    "schemaVersion" to SNAPSHOT_SCHEMA_VERSION,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
-        val bytes = archive.length()
-        archive.delete()
-        return bytes
+
+            if (!previousVersion.isNullOrBlank() && previousVersion != versionId) {
+                deleteVersionChunks(chunks, previousVersion)
+            }
+            return byteCount
+        } finally {
+            archive.delete()
+        }
     }
 
     suspend fun downloadMemorySnapshot(): Long {
         val user = auth.currentUser ?: error("سجّل الدخول أولاً.")
-        val metadata = firestore.collection("users").document(user.uid)
-            .collection("sync").document("latest").get().await()
+        val latest = firestore.collection("users").document(user.uid)
+            .collection("sync").document("latest")
+        val metadata = latest.get().await()
         check(metadata.exists()) { "لا توجد نسخة سحابية لهذا الحساب بعد." }
-        val path = metadata.getString("storagePath") ?: error("بيانات النسخة السحابية غير مكتملة.")
-        check(path == "users/${user.uid}/backups/latest.zip") { "مسار النسخة السحابية غير صالح." }
+        val versionId = metadata.getString("versionId") ?: error("بيانات النسخة السحابية غير مكتملة.")
+        check(runCatching { UUID.fromString(versionId) }.isSuccess) { "معرّف النسخة السحابية غير صالح." }
+        val chunkCount = metadata.getLong("chunkCount")?.toInt() ?: error("عدد أجزاء النسخة غير صالح.")
+        val expectedBytes = metadata.getLong("bytes") ?: error("حجم النسخة غير صالح.")
+        check(chunkCount in 1..MAX_CLOUD_CHUNKS && expectedBytes in 1..MAX_CLOUD_SNAPSHOT_BYTES) {
+            "حجم النسخة السحابية أو عدد أجزائها خارج الحدود المدعومة."
+        }
+
         val pending = File(context.filesDir, PENDING_RESTORE_FILE)
-        storage.reference.child(path).getFile(pending).await()
-        check(pending.length() > 0L) { "النسخة السحابية فارغة." }
-        return pending.length()
+        try {
+            FileOutputStream(pending).use { output ->
+                repeat(chunkCount) { index ->
+                    val chunk = latest.collection("chunks")
+                        .document(chunkDocumentId(versionId, index)).get().await()
+                    check(chunk.exists() && chunk.getString("versionId") == versionId) {
+                        "جزء من النسخة السحابية مفقود أو لا يطابق إصدارها."
+                    }
+                    check(chunk.getLong("index")?.toInt() == index) { "ترتيب أجزاء النسخة السحابية غير صالح." }
+                    val encoded = chunk.getString("payload") ?: error("بيانات أحد أجزاء النسخة مفقودة.")
+                    val decoded = Base64.decode(encoded, Base64.NO_WRAP)
+                    check(decoded.isNotEmpty() && decoded.size <= CHUNK_BYTES) { "حجم أحد أجزاء النسخة غير صالح." }
+                    output.write(decoded)
+                }
+            }
+            check(pending.length() == expectedBytes) { "حجم النسخة المنزّلة لا يطابق بياناتها." }
+            return pending.length()
+        } catch (error: Throwable) {
+            pending.delete()
+            throw error
+        }
+    }
+
+    private suspend fun deleteVersionChunks(
+        chunks: com.google.firebase.firestore.CollectionReference,
+        versionId: String
+    ) {
+        val old = chunks.whereEqualTo("versionId", versionId).get().await()
+        old.documents.chunked(400).forEach { page ->
+            val batch = firestore.batch()
+            page.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+        }
     }
 
     private fun createSnapshot(destination: File) {
         val roots = listOf("experience_memory", "checkpoints")
+        destination.parentFile?.mkdirs()
         ZipOutputStream(FileOutputStream(destination)).use { zip ->
             roots.forEach { rootName ->
                 val root = File(context.filesDir, rootName)
-                if (root.exists()) {
-                    root.walkTopDown().filter { it.isFile }.forEach { file ->
-                        val relative = file.relativeTo(context.filesDir).invariantSeparatorsPath
-                        zip.putNextEntry(ZipEntry(relative))
-                        FileInputStream(file).use { input -> input.copyTo(zip) }
-                        zip.closeEntry()
-                    }
+                if (root.exists()) root.walkTopDown().filter { it.isFile }.forEach { file ->
+                    val relative = file.relativeTo(context.filesDir).invariantSeparatorsPath
+                    zip.putNextEntry(ZipEntry(relative))
+                    FileInputStream(file).use { input -> input.copyTo(zip) }
+                    zip.closeEntry()
                 }
             }
         }
@@ -101,11 +183,16 @@ class FirebaseAccountSync(private val context: Context) {
 
     companion object {
         private const val PENDING_RESTORE_FILE = "amgai_cloud_restore_pending.zip"
+        private const val LOCAL_BACKUP_DIR = "local_memory_backups"
+        private const val CHUNK_BYTES = 512 * 1024
+        private const val MAX_CLOUD_CHUNKS = 20
+        private const val MAX_CLOUD_SNAPSHOT_BYTES = CHUNK_BYTES * MAX_CLOUD_CHUNKS.toLong()
+        private const val SNAPSHOT_SCHEMA_VERSION = 2
 
-        /**
-         * Called before AmgaiRuntime loads its in-memory model and memory store.
-         * A downloaded snapshot is staged, validated against path traversal, then installed.
-         */
+        private fun chunkDocumentId(versionId: String, index: Int) =
+            "${versionId}_${index.toString().padStart(3, '0')}"
+
+        /** Called before AmgaiRuntime loads its model and memory store. */
         fun applyPendingRestore(context: Context): Boolean {
             val pending = File(context.filesDir, PENDING_RESTORE_FILE)
             if (!pending.isFile || pending.length() <= 0L) return false
@@ -121,11 +208,9 @@ class FirebaseAccountSync(private val context: Context) {
                         val canonicalStage = stage.canonicalFile
                         val canonicalOutput = output.canonicalFile
                         check(canonicalOutput.path.startsWith(canonicalStage.path + File.separator)) {
-                            "مسار غير صالح داخل النسخة السحابية."
+                            "مسار غير صالح داخل النسخة الاحتياطية."
                         }
-                        if (entry.isDirectory) {
-                            output.mkdirs()
-                        } else {
+                        if (entry.isDirectory) output.mkdirs() else {
                             output.parentFile?.mkdirs()
                             FileOutputStream(output).use { stream ->
                                 while (true) {
@@ -145,9 +230,7 @@ class FirebaseAccountSync(private val context: Context) {
                         val target = File(context.filesDir, name)
                         val previous = File(context.filesDir, "${name}.pre-cloud-restore")
                         previous.deleteRecursively()
-                        if (target.exists() && !target.renameTo(previous)) {
-                            error("تعذر حفظ نسخة محلية احتياطية من $name.")
-                        }
+                        if (target.exists() && !target.renameTo(previous)) error("تعذر حفظ نسخة محلية احتياطية من $name.")
                         if (!staged.renameTo(target)) {
                             previous.renameTo(target)
                             error("تعذر تثبيت بيانات $name المستعادة.")

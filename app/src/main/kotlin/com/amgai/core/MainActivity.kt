@@ -881,9 +881,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         contentContainer.addView(makeCard("#131D31", "#38BDF8").apply {
-            addView(sectionTitle("حساب AMGAI والمزامنة السحابية"))
+            addView(sectionTitle("حساب AMGAI والمزامنة"))
             addView(bodyText(
-                "يُستخدم البريد لتسجيل الدخول فقط. كلمة المرور تُرسل مباشرة إلى Firebase Authentication ولا تُحفظ داخل التطبيق أو في قاعدة البيانات. تبقى الذاكرة المحلية فعالة دون إنترنت."
+                "يُستخدم البريد لتسجيل الدخول فقط. كلمة المرور تُرسل مباشرة إلى Firebase Authentication ولا تُحفظ في التطبيق أو قاعدة البيانات. الذاكرة المحلية تعمل دون إنترنت."
             ))
             addView(emailInput)
             addView(passwordInput)
@@ -892,7 +892,7 @@ class MainActivity : AppCompatActivity() {
                 val password = passwordInput.text.toString()
                 runAccountTask {
                     accountSync.register(email, password)
-                    "تم إنشاء الحساب وتسجيل الدخول. يمكنك الآن رفع نسخة من ذاكرة AMGAI."
+                    "تم إنشاء الحساب وتسجيل الدخول."
                 }
             })
             addView(makeActionBtn("تسجيل الدخول", "#059669") {
@@ -914,27 +914,52 @@ class MainActivity : AppCompatActivity() {
         })
 
         contentContainer.addView(makeCard("#131D31", "#10B981").apply {
-            addView(sectionTitle("نسخة الذاكرة السحابية"))
+            addView(sectionTitle("النسخة السحابية عبر Firestore"))
             addView(bodyText(
-                "تتضمن النسخة مجلد experience_memory ونقاط استعادة النموذج داخل checkpoints. تُحفظ في مساحة خاصة بحسابك، ولا يستطيع حساب آخر الوصول إليها."
+                "تُقسّم نسخة الذاكرة إلى أجزاء صغيرة داخل Firestore، دون Firebase Storage أو خطة Blaze. المزامنة يدوية من هذه الأزرار، وتخضع لحصص Firestore المجانية. الحد الحالي للنسخة السحابية 10 MB."
             ))
-            addView(makeActionBtn("رفع الذاكرة الحالية إلى السحابة", "#059669") {
+            addView(makeActionBtn("رفع الذاكرة إلى Firestore", "#059669") {
                 runAccountTask {
                     val bytes = accountSync.uploadMemorySnapshot()
-                    "اكتمل رفع النسخة السحابية (${bytes / 1024} KB)."
+                    "اكتمل حفظ النسخة في Firestore (${bytes / 1024} KB)."
                 }
             })
-            addView(makeActionBtn("تنزيل واستعادة آخر نسخة سحابية", "#0284C7") {
+            addView(makeActionBtn("تنزيل النسخة من Firestore", "#0284C7") {
                 runAccountTask {
                     val bytes = accountSync.downloadMemorySnapshot()
-                    "تم تنزيل النسخة (${bytes / 1024} KB). أغلق التطبيق وافتحه مجدداً لتطبيق الاستعادة قبل تحميل الذاكرة."
+                    "تم تنزيل النسخة (${bytes / 1024} KB). أعد تشغيل التطبيق لتطبيق الاستعادة."
                 }
             })
-            addView(makeActionBtn("تسجيل الخروج", "#475569") {
-                accountSync.signOut()
-                status.text = "تم تسجيل الخروج. ستبقى بيانات الهاتف المحلية كما هي."
+        })
+
+        contentContainer.addView(makeCard("#131D31", "#F59E0B").apply {
+            addView(sectionTitle("النسخ الاحتياطي المحلي على الهاتف"))
+            addView(bodyText(
+                "تُحفظ نسخة ZIP داخل مساحة التطبيق الخاصة على الهاتف، ولا تحتاج إلى حساب أو إنترنت. الاستعادة تُجهّز أولاً ثم تُطبّق عند إعادة تشغيل التطبيق."
+            ))
+            addView(makeActionBtn("إنشاء نسخة احتياطية محلية الآن", "#B45309") {
+                runAccountTask {
+                    val bytes = accountSync.createLocalMemoryBackup()
+                    "تم حفظ النسخة محلياً (${bytes / 1024} KB)."
+                }
+            })
+            addView(makeActionBtn("تجهيز استعادة النسخة المحلية", "#92400E") {
+                runAccountTask {
+                    val bytes = accountSync.stageLocalMemoryRestore()
+                    "تم تجهيز النسخة المحلية (${bytes / 1024} KB). أعد تشغيل التطبيق لتطبيق الاستعادة."
+                }
             })
         })
+
+        if (accountSync.isSignedIn) {
+            contentContainer.addView(makeCard("#131D31", "#475569").apply {
+                addView(makeActionBtn("تسجيل الخروج", "#475569") {
+                    accountSync.signOut()
+                    status.text = "تم تسجيل الخروج. ستبقى بيانات الهاتف المحلية كما هي."
+                    renderCurrentTab()
+                })
+            })
+        }
     }
 
     private fun renderDiagnosticsTab() {
