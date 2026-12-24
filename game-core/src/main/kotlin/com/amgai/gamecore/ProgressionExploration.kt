@@ -448,6 +448,13 @@ class ProgressionExplorationCoordinator(
     ) {
         pendingResourceInteractionAge++
         val routeObservationReliable = scene?.cameraMotionLikely != true
+        if (!routeObservationReliable) {
+            // A camera shift can change the coarse visual signature without moving
+            // the player. Drop the route origin so the next stable frame establishes
+            // a fresh baseline instead of learning a false edge across the shift.
+            lastWorldSignature = null
+            repeatedWorldFrames = 0
+        }
         if (stateSignature == null || !routeObservationReliable ||
             !actionDispatched || !outcomeMeasured || lastAction == null
         ) {
