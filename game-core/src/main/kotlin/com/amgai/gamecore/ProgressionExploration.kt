@@ -40,6 +40,7 @@ class ProgressionExplorationCoordinator(
     private var objectiveEpoch = 0
     private var objectiveConfidence = 0f
     private var targetHorizontalOffset: Float? = null
+    private var targetVerticalOffset: Float? = null
     private var objectiveStableFrames = 0
 
     @Synchronized
@@ -148,6 +149,14 @@ class ProgressionExplorationCoordinator(
                     activeObjective == QuestObjectiveKind.COLLECT ||
                     activeObjective == QuestObjectiveKind.INVESTIGATE ->
                     bias[ActionType.INTERACT.index] += 0.12f
+            }
+        }
+        // Horizontal-only alignment leaves targets above/below the reticle unresolved.
+        // Add a small vertical camera preference while preserving the policy's full action set.
+        targetVerticalOffset?.let { offset ->
+            when {
+                offset > 0.12f -> bias[ActionType.CAM_DOWN.index] += 0.08f
+                offset < -0.12f -> bias[ActionType.CAM_UP.index] += 0.08f
             }
         }
         return GameplayGuidance(
@@ -264,6 +273,7 @@ class ProgressionExplorationCoordinator(
                 )
             }
         targetHorizontalOffset = target?.box?.centerX?.minus(0.5f)
+        targetVerticalOffset = target?.box?.centerY?.minus(0.5f)
 
         reliable.asSequence()
             .filter { it.box.label in KNOWN_LANDMARK_LABELS }
