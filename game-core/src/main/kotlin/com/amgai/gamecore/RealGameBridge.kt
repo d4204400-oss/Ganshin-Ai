@@ -38,6 +38,10 @@ internal fun sceneTemporalSignal(events: List<SceneTemporalEvent>): Float {
  * Whole-frame pixel changes are intentionally excluded because camera rotation alone
  * can create a large visual delta without moving the character around the obstacle.
  */
+/** A fresh frame is an action outcome only when the requested gesture was dispatched. */
+internal fun hasMeasuredActionOutcome(dispatched: Boolean, frameAdvanced: Boolean): Boolean =
+    dispatched && frameAdvanced
+
 internal fun recoveryProgressReward(
     frontObstacleBefore: Float,
     frontObstacleAfter: Float
@@ -658,6 +662,7 @@ class RealGameController(
         val frameAfter = frameSource.latestFrame()
         val tsAfter = frameSource.latestFrameTimestampMs()
         val outcomeFrameFresh = frameAfter != null && tsAfter > tsBefore
+        val actionOutcomeMeasured = hasMeasuredActionOutcome(dispatched, outcomeFrameFresh)
 
         // If we dispatched a real gesture but no new frame arrived afterward, do NOT fabricate
         // rewards, penalize button calibration, or train on an unmeasured stale outcome.
@@ -768,7 +773,7 @@ class RealGameController(
 
         // Honest, strictly visual progress reward (never rewards merely dispatching a touch)
         var extReward = 0f
-        if (outcomeFrameFresh) {
+        if (actionOutcomeMeasured) {
             if (stateChanged) extReward += (visualDelta * 2.5f).coerceAtMost(0.45f)
             if (isNovel) extReward += 0.35f
             if (hpDelta > 0.05f) extReward += hpDelta * 1.5f
@@ -877,7 +882,7 @@ class RealGameController(
             trainLoss = loss,
             weightL2Delta = wDelta,
             learningType = eventType,
-            outcomeMeasured = outcomeFrameFresh,
+            outcomeMeasured = actionOutcomeMeasured,
             climbAssistTriggered = climbAssistTriggered,
             frameAgeMs = frameAgeMs,
             stateSignature = computeVisualSignature(obsAfter.visualGrid)
