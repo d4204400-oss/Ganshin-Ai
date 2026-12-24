@@ -476,8 +476,9 @@ class ProgressionExplorationTest {
             )
         )
         val withTarget = coordinator.observe(emptyList(), 3_400L, hostileScene, null)
-        assertTrue(withTarget.actionBias[ActionType.ATTACK_NORMAL.index] > 0f)
-        assertTrue(withTarget.actionBias[ActionType.ATTACK_SKILL.index] > 0f)
+        assertEquals(0f, withTarget.actionBias[ActionType.ATTACK_NORMAL.index], 1e-6f)
+        assertEquals(0f, withTarget.actionBias[ActionType.ATTACK_SKILL.index], 1e-6f)
+        assertTrue(withTarget.actionBias[ActionType.MOVE_NORTH.index] > 0f)
     }
 
     @Test
