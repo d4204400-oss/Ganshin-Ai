@@ -111,4 +111,30 @@ class LearnedSkillLibraryTest {
         assertEquals(1, library.size())
         assertEquals(0.5, library.snapshot().single().accumulatedOutcome, 1e-6)
     }
+    @Test
+    fun `active learned skills remain independent across games`() {
+        val library = LearnedSkillLibrary()
+        library.restore(
+            listOf(
+                LearnedSkillProgram("a", "game_a", 1L, listOf(LearnedSkillStep(ActionType.MOVE_NORTH), LearnedSkillStep(ActionType.JUMP)), 2.0),
+                LearnedSkillProgram("b", "game_b", 2L, listOf(LearnedSkillStep(ActionType.MOVE_EAST), LearnedSkillStep(ActionType.CAM_RIGHT)), 2.0)
+            )
+        )
+
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_a", 1L)?.action)
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("game_b", 2L)?.action)
+        assertEquals(ActionType.JUMP, library.nextStep("game_a", 1L)?.action)
+        assertEquals(ActionType.CAM_RIGHT, library.nextStep("game_b", 2L)?.action)
+    }
+
+    @Test
+    fun `restore replaces previous programs and pending observations`() {
+        val library = LearnedSkillLibrary()
+        library.observe("old_game", 3L, ActionType.JUMP, floatArrayOf(0.1f), 0.2, false)
+        library.restore(listOf(LearnedSkillProgram("new", "new_game", 4L, listOf(LearnedSkillStep(ActionType.MOVE_EAST)), 1.0)))
+
+        assertEquals(1, library.size())
+        assertNull(library.nextStep("old_game", 3L))
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("new_game", 4L)?.action)
+    }
 }

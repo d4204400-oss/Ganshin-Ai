@@ -40,16 +40,18 @@ class LearnedSkillLibrary {
 
     private val programs = linkedMapOf<String, LearnedSkillProgram>()
     private val recent = linkedMapOf<String, MutableList<ObservedStep>>()
-    private var activeSkillId: String? = null
-    private var activeStepIndex: Int = 0
+    private val activeSkillByGame = mutableMapOf<String, String>()
+    private val activeStepByGame = mutableMapOf<String, Int>()
     private val currentTriggerByGame = mutableMapOf<String, Long>()
     private val completedSkillsByGame = mutableMapOf<String, MutableSet<String>>()
 
     @Synchronized
     fun restore(items: Collection<LearnedSkillProgram>) {
+        programs.clear()
+        recent.clear()
         items.forEach { programs[it.skillId] = it }
-        activeSkillId = null
-        activeStepIndex = 0
+        activeSkillByGame.clear()
+        activeStepByGame.clear()
         currentTriggerByGame.clear()
         completedSkillsByGame.clear()
     }
@@ -63,11 +65,13 @@ class LearnedSkillLibrary {
     /** Returns the next step of a matching skill, or null when the policy acts freely. */
     @Synchronized
     fun nextStep(gameId: String, stateSignature: Long): LearnedSkillStep? {
-        val active = activeSkillId?.let(programs::get)
-        if (active != null && active.gameId == gameId) {
-            val step = active.steps.getOrNull(activeStepIndex)
+        val activeId = activeSkillByGame[gameId]
+        val active = activeId?.let(programs::get)
+        if (active != null) {
+            val index = activeStepByGame[gameId] ?: 0
+            val step = active.steps.getOrNull(index)
             if (step != null) {
-                activeStepIndex++
+                activeStepByGame[gameId] = index + 1
                 return step
             }
             programs[active.skillId] = active.copy(uses = active.uses + 1, updatedAtMs = System.currentTimeMillis())
@@ -77,8 +81,8 @@ class LearnedSkillLibrary {
             }
             completedSkillsByGame.getOrPut(gameId) { mutableSetOf() }.add(active.skillId)
         }
-        activeSkillId = null
-        activeStepIndex = 0
+        activeSkillByGame.remove(gameId)
+        activeStepByGame.remove(gameId)
         if (currentTriggerByGame[gameId] != stateSignature) {
             currentTriggerByGame[gameId] = stateSignature
             completedSkillsByGame[gameId] = mutableSetOf()
@@ -92,15 +96,16 @@ class LearnedSkillLibrary {
             }
             .maxByOrNull { it.accumulatedOutcome / (it.uses + 1.0) }
             ?: return null
-        activeSkillId = candidate.skillId
-        activeStepIndex = 1
+        activeSkillByGame[gameId] = candidate.skillId
+        activeStepByGame[gameId] = 1
         return candidate.steps.first()
     }
-
     /** Return an unexecuted skill step to the active sequence when dispatch did not occur. */
     @Synchronized
     fun cancelPendingStep() {
-        if (activeSkillId != null && activeStepIndex > 0) activeStepIndex--
+        val gameId = activeSkillByGame.keys.lastOrNull() ?: return
+        val index = activeStepByGame[gameId] ?: return
+        if (index > 0) activeStepByGame[gameId] = index - 1
     }
 
     /**
