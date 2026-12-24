@@ -637,4 +637,78 @@ class ProgressionExplorationTest {
         assertEquals(0.14f, newScene.actionBias[ActionType.EXPLORE_BURST.index], 1e-6f)
     }
 
+    @Test
+    fun discoveredResourceIsPersistedAndRestoredAsKnownNotCollected() {
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val resource = EntityTrack(
+            id = 710L,
+            box = NormalizedBox(0.44f, 0.44f, 0.12f, 0.12f, "resource_candidate", 0.78f),
+            ageFrames = 3,
+            missedFrames = 0
+        )
+        val original = ProgressionExplorationCoordinator()
+        original.observe(emptyList(), 0L, SceneAnalyzer().analyze(frame).copy(trackedEntities = listOf(resource)), 991L)
+        val markers = original.drainNewWorldMarkers()
+        assertTrue(markers.any { it.contains(":resource:seen:991:resource_candidate:") })
+        assertTrue(markers.none { it.contains(":resource:likely_collected:") })
+
+        val restored = ProgressionExplorationCoordinator()
+        restored.restore(emptyList(), markers)
+        restored.observe(emptyList(), 0L, SceneAnalyzer().analyze(frame).copy(trackedEntities = listOf(resource)), 991L)
+        assertTrue(restored.drainNewWorldMarkers().isEmpty())
+    }
+
+    @Test
+    fun resourceDisappearanceAfterMeasuredInteractionIsRememberedAsLikelyCollected() {
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val resource = EntityTrack(
+            id = 711L,
+            box = NormalizedBox(0.44f, 0.44f, 0.12f, 0.12f, "resource_candidate", 0.78f),
+            ageFrames = 3,
+            missedFrames = 0
+        )
+        val coordinator = ProgressionExplorationCoordinator()
+        coordinator.observe(emptyList(), 0L, SceneAnalyzer().analyze(frame).copy(trackedEntities = listOf(resource)), 992L)
+        coordinator.drainNewWorldMarkers()
+
+        coordinator.observe(
+            emptyList(), 0L,
+            SceneAnalyzer().analyze(frame).copy(
+                temporalEvents = listOf(
+                    SceneTemporalEvent(711L, "resource_candidate", "disappeared", resource.box, 0.78f)
+                )
+            ),
+            992L,
+            lastAction = ActionType.INTERACT,
+            actionDispatched = true,
+            outcomeMeasured = true
+        )
+        val markers = coordinator.drainNewWorldMarkers()
+        assertTrue(markers.any { it.contains(":resource:likely_collected:992:resource_candidate:") })
+    }
+
+    @Test
+    fun resourceDisappearanceWithoutMeasuredInteractionIsNotMarkedCollected() {
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val resource = EntityTrack(
+            id = 712L,
+            box = NormalizedBox(0.44f, 0.44f, 0.12f, 0.12f, "resource_candidate", 0.78f),
+            ageFrames = 3,
+            missedFrames = 0
+        )
+        val coordinator = ProgressionExplorationCoordinator()
+        coordinator.observe(emptyList(), 0L, SceneAnalyzer().analyze(frame).copy(trackedEntities = listOf(resource)), 993L)
+        coordinator.drainNewWorldMarkers()
+        coordinator.observe(
+            emptyList(), 0L,
+            SceneAnalyzer().analyze(frame).copy(
+                temporalEvents = listOf(
+                    SceneTemporalEvent(712L, "resource_candidate", "disappeared", resource.box, 0.78f)
+                )
+            ),
+            993L
+        )
+        assertTrue(coordinator.drainNewWorldMarkers().none { it.contains(":resource:likely_collected:") })
+    }
+
 }
