@@ -69,9 +69,13 @@ class LearnedSkillLibrary {
             if (history.isNotEmpty()) {
                 val pending = buildProgram(gameId, history)
                 val existing = persisted[pending.skillId]
-                persisted[pending.skillId] = if (existing == null) pending else existing.copy(
+                // The pending tail is a crash-recovery snapshot, not a second
+                // observation. Keep evidenceCount unchanged so repeated checkpoints
+                // cannot inflate confidence or promote an unfinished route.
+                persisted[pending.skillId] = if (existing == null) pending.copy(
+                    evidenceCount = 0L
+                ) else existing.copy(
                     accumulatedOutcome = existing.accumulatedOutcome + pending.accumulatedOutcome,
-                    evidenceCount = existing.evidenceCount + 1L,
                     updatedAtMs = System.currentTimeMillis()
                 )
             }

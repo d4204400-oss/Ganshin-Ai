@@ -511,21 +511,17 @@ object AmgaiRuntime {
                     saveActiveCheckpoint()
                     memoryStore.saveControlBindings(activeGid, stepTracker.allBindings())
                     memoryStore.saveDiscoveredStates(activeGid, stepController.exportDiscoveredSignatures())
-                    // Convert the in-memory observation tail into a durable program before snapshotting.
-                    learnedSkillLibrary.flushPending(activeGid)
+                    // Persist a non-destructive view of the unfinished observation tail.
+                    // Do not close the route at a training checkpoint.
                     memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
-                    // Preserve the active observation sequence across periodic saves.
-                    // Finalize it only at a game/session boundary.
                     clearPendingSession()
                     lastSaveMs = System.currentTimeMillis()
                 } else if (System.currentTimeMillis() - lastSaveMs > 20_000L && pendingSessionSteps > 0) {
                     memoryStore.saveControlBindings(activeGid, stepTracker.allBindings())
                     memoryStore.saveDiscoveredStates(activeGid, stepController.exportDiscoveredSignatures())
-                    // Convert the in-memory observation tail into a durable program before snapshotting.
-                    learnedSkillLibrary.flushPending(activeGid)
+                    // Persist a non-destructive view of the unfinished observation tail.
+                    // Do not close the route at a periodic checkpoint.
                     memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
-                    // Preserve the active observation sequence across periodic saves.
-                    // Finalize it only at a game/session boundary.
                     memoryStore.recordEpisode(
                         EpisodeRecord(
                             timestampMs = System.currentTimeMillis(),
@@ -738,7 +734,7 @@ object AmgaiRuntime {
             memoryStore.saveControlBindings(currentControlGameId, controlTracker.allBindings())
             if (::realGameController.isInitialized) {
                 memoryStore.saveDiscoveredStates(currentControlGameId, realGameController.exportDiscoveredSignatures())
-                learnedSkillLibrary.flushPending(currentControlGameId)
+                // Memory pressure is not a gameplay boundary; snapshot without closing the route.
                 memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
             }
         }
