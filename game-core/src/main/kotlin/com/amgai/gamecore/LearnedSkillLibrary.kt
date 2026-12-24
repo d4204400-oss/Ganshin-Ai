@@ -17,7 +17,10 @@ data class LearnedSkillStep(
     /** Sum of measured outcomes attributed to this exact action position. */
     val measuredOutcomeSum: Double = 0.0,
     /** Number of valid visual outcomes attributed to this exact action position. */
-    val measuredOutcomeSamples: Long = 0L
+    val measuredOutcomeSamples: Long = 0L,
+    /** Discounted downstream outcomes attributed to this action by eligibility traces. */
+    val delayedOutcomeSum: Double = 0.0,
+    val delayedOutcomeSamples: Long = 0L
 )
 
 data class LearnedSkillProgram(
@@ -535,7 +538,12 @@ class LearnedSkillLibrary {
         for (step in program.steps) {
             val samples = step.measuredOutcomeSamples.coerceAtLeast(0L)
             if (samples == 0L || !step.measuredOutcomeSum.isFinite()) continue
-            val average = step.measuredOutcomeSum / samples.toDouble()
+            val delayedSamples = step.delayedOutcomeSamples.coerceAtLeast(0L)
+            val delayedMean = if (delayedSamples > 0L && step.delayedOutcomeSum.isFinite()) {
+                step.delayedOutcomeSum / delayedSamples.toDouble()
+            } else 0.0
+            val average = step.measuredOutcomeSum / samples.toDouble() +
+                delayedMean * 0.5
             if (!average.isFinite()) continue
             val nextCount = (sampleCount + samples).coerceAtMost(Long.MAX_VALUE)
             val oldWeight = sampleCount.toDouble() / nextCount.toDouble()
@@ -609,6 +617,24 @@ class LearnedSkillLibrary {
     ) {
         if (!measuredOutcome.isFinite()) return
         val history = recent.getOrPut(gameId) { mutableListOf() }
+        // A later visual result can be caused by several preceding controls. Keep
+        // a short, decaying eligibility trace so downstream progress informs earlier
+        // actions without replacing their own immediate measured outcome.
+        val traceDepth = 4
+        val traceDecay = 0.55
+        val traceStart = (history.size - traceDepth).coerceAtLeast(0)
+        for (index in traceStart until history.size) {
+            val distance = history.lastIndex - index + 1
+            val credit = measuredOutcome * Math.pow(traceDecay, distance.toDouble())
+            val prior = history[index]
+            val oldSum = prior.step.delayedOutcomeSum.takeIf { it.isFinite() } ?: 0.0
+            val combined = oldSum + credit
+            val samples = prior.step.delayedOutcomeSamples.coerceAtLeast(0L)
+            history[index] = prior.copy(step = prior.step.copy(
+                delayedOutcomeSum = combined.takeIf { it.isFinite() } ?: oldSum,
+                delayedOutcomeSamples = if (samples < Long.MAX_VALUE) samples + 1L else samples
+            ))
+        }
         history += ObservedStep(
             stateSignature,
             LearnedSkillStep(
@@ -1020,7 +1046,9 @@ class LearnedSkillLibrary {
             } else {
                 observed.step.copy(
                     measuredOutcomeSum = previousSum + observed.outcome,
-                    measuredOutcomeSamples = 1L
+                    measuredOutcomeSamples = 1L,
+                    delayedOutcomeSum = observed.step.delayedOutcomeSum,
+                    delayedOutcomeSamples = observed.step.delayedOutcomeSamples
                 )
             }
         }
