@@ -415,8 +415,11 @@ class LearnedSkillLibrary {
     ): LearnedSkillStep? {
         val previous = lastSignatureByGame.put(gameId, stateSignature)
         if (previous != null && previous != stateSignature) {
-            // A new visit to a visual state may reuse skills learned for that state.
-            completedByTrigger.remove(TriggerKey(gameId, stateSignature))
+            // Completed-skill suppression is only needed for the state currently being
+            // replayed. Retire the state we just left; when it is visited again, its
+            // stale suppression entry will already be gone. This preserves revisit
+            // behavior without retaining every historical visual signature forever.
+            completedByTrigger.remove(TriggerKey(gameId, previous))
         }
 
         val active = activeSkillByGame[gameId]?.let(programs::get)
