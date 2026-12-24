@@ -659,6 +659,28 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun resourceDiscoveryIsRememberedDuringFreeExplorationWithoutCollectObjective() {
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val resource = EntityTrack(
+            id = 709L,
+            box = NormalizedBox(0.44f, 0.44f, 0.12f, 0.12f, "resource_candidate", 0.78f),
+            ageFrames = 3,
+            missedFrames = 0
+        )
+        val coordinator = ProgressionExplorationCoordinator()
+        val guidance = coordinator.observe(
+            emptyList(), 0L,
+            SceneAnalyzer().analyze(frame).copy(trackedEntities = listOf(resource)),
+            990L
+        )
+
+        assertNull(guidance.activeObjective)
+        val markers = coordinator.drainNewWorldMarkers()
+        assertTrue(markers.any { it.contains(":resource:seen:990:resource_candidate:") })
+        assertTrue(markers.none { it.contains(":resource:likely_collected:") })
+    }
+
+    @Test
     fun resourceDisappearanceAfterMeasuredInteractionIsRememberedAsLikelyCollected() {
         val frame = FrameBuffer(24, 16, IntArray(24 * 16))
         val resource = EntityTrack(
