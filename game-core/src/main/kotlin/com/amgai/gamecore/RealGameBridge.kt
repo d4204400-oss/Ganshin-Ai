@@ -443,15 +443,20 @@ class RealGameController(
                 climbAssistTriggered = true
                 totalClimbAssists++
             } else if (consecutiveStuckCount >= 4 && effectiveAction != ActionType.IDLE) {
-                // Avoid repeating jumps as a generic recovery response. Preserve
-                // forward input near a wall for native climbing; otherwise rotate
-                // the camera to search for a new traversable direction.
-                effectiveAction = if (consecutiveStuckCount % 2 == 0) {
-                    ActionType.CAM_RIGHT
+                // When the visual front is blocked, deliberately keep forward pressure
+                // so Genshin can enter its native wall-climbing state. In open space,
+                // alternate camera search with lateral escape instead of jump-spamming.
+                effectiveAction = if (preliminary.frontObstacleDensity > 0.34f) {
+                    ActionType.MOVE_NORTH
                 } else {
-                    ActionType.CAM_LEFT
+                    when (consecutiveStuckCount % 4) {
+                        0 -> ActionType.CAM_RIGHT
+                        1 -> ActionType.MOVE_WEST
+                        2 -> ActionType.CAM_LEFT
+                        else -> ActionType.MOVE_EAST
+                    }
                 }
-                climbAssistTriggered = true
+                climbAssistTriggered = effectiveAction == ActionType.MOVE_NORTH
                 totalClimbAssists++
             }
         }
