@@ -778,7 +778,7 @@ class RealGameController(
             gameId = gameId,
             action = effectiveAction,
             policyAction = policy.action,
-            policyActionExecuted = effectiveAction == policy.action,
+            policyActionExecuted = dispatched && effectiveAction == policy.action,
             binding = modulatedBinding,
             dispatched = dispatched,
             visualDelta = visualDelta,
