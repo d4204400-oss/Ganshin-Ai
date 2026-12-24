@@ -240,9 +240,12 @@ class RobotOverlayService : Service() {
         statusText?.text = buildString {
             appendLine("اللعبة: ${st.activeGameName}")
             appendLine("شاشة: ${if (AmgaiRuntime.screenCaptureActive) "✓" else "✗"} | تحكم: ${if (AmgaiRuntime.accessibilityConnected) "✓" else "✗"} | إطار: ${st.lastFrameAgeMs}ms")
-            appendLine("إيماءات: ${st.realGesturesDispatched} | دفعات تعلم: ${st.realOnlineTrainBatches}")
+            appendLine("إيماءات: ${st.realGesturesDispatched} | دفعات تحديث الأوزان: ${st.realOnlineTrainBatches}")
+            appendLine("قرار AMGAI: ${if (st.policyDecisionActive) st.lastPolicyActionAr else "بانتظار إطار وقرار"}")
+            appendLine("الفعل المنفذ: ${st.lastActionAr} | مطابق لقرار الشبكة: ${if (st.lastPolicyActionExecuted) "نعم" else "لا/لم ينفذ"}")
+            appendLine("آخر دورة: ${if (st.lastWeightUpdate) "تم تحديث أوزان النموذج" else "تجميع خبرة/لا تحديث أوزان في هذه الدورة"}")
             appendLine("مهارات مكتسبة: ${st.learnedSkillCount} | حالات مكتشفة: ${st.discoveredStatesCount} | تسلق تلقائي: ${st.climbAssistsCount}")
-            appendLine("آخر فعل: ${st.lastActionAr} | Δ: ${"%.3f".format(Locale.US, st.lastVisualDelta)}")
+            appendLine("Δ بصري: ${"%.3f".format(Locale.US, st.lastVisualDelta)} | مكافأة: ${"%.3f".format(Locale.US, st.lastReward)}")
             when {
                 activeTransient != null -> append(activeTransient)
                 st.hasProblem -> append("تنبيه: ${st.problemMessage}")
