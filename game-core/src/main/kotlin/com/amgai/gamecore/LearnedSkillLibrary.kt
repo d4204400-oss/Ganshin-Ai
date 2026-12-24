@@ -75,6 +75,9 @@ class LearnedSkillLibrary {
     private val pendingReplayStepsByGame = mutableMapOf<String, Long>()
     private val pendingReplayDispatchByGame = mutableMapOf<String, Boolean>()
 
+    private fun incrementSampleCount(value: Long): Long =
+        if (value >= Long.MAX_VALUE) Long.MAX_VALUE else value.coerceAtLeast(0L) + 1L
+
     @Synchronized
     fun restore(items: Collection<LearnedSkillProgram>) {
         programs.clear()
@@ -493,7 +496,7 @@ class LearnedSkillLibrary {
                 nextStateSignature = nextStateSignature ?: dispatched.nextStateSignature,
                 measuredOutcomeSum = (dispatched.measuredOutcomeSum + measuredOutcome)
                     .takeIf { it.isFinite() } ?: dispatched.measuredOutcomeSum,
-                measuredOutcomeSamples = dispatched.measuredOutcomeSamples + 1L
+                measuredOutcomeSamples = incrementSampleCount(dispatched.measuredOutcomeSamples)
             )
         }
         programs[skillId] = active.copy(
@@ -503,10 +506,12 @@ class LearnedSkillLibrary {
         // Re-evaluate weak positions immediately as replay evidence arrives; the
         // alternative is still derived only from a directly measured matching edge.
         programs[skillId]?.let { deriveMeasuredStepAlternatives(gameId, it) }
+        val previousReplayOutcome = pendingReplayOutcomeByGame[gameId] ?: 0.0
         pendingReplayOutcomeByGame[gameId] =
-            (pendingReplayOutcomeByGame[gameId] ?: 0.0) + measuredOutcome
+            (previousReplayOutcome + measuredOutcome).takeIf { it.isFinite() }
+                ?: previousReplayOutcome
         pendingReplayStepsByGame[gameId] =
-            (pendingReplayStepsByGame[gameId] ?: 0L) + 1L
+            incrementSampleCount(pendingReplayStepsByGame[gameId] ?: 0L)
         if (nextIndex >= active.steps.size) {
             // Commit the score only after a completed or otherwise measured replay.
             finishMeasuredReplay(gameId, skillId)
@@ -601,11 +606,13 @@ class LearnedSkillLibrary {
         if (measuredSteps <= 0L) return
         val program = programs[skillId] ?: return
         programs[skillId] = program.copy(
-            accumulatedOutcome = program.accumulatedOutcome + measuredOutcome,
-            uses = program.uses + 1L,
-            evidenceCount = if (program.derivedFromComposition) program.evidenceCount else program.evidenceCount + 1L,
+            accumulatedOutcome = (program.accumulatedOutcome + measuredOutcome)
+                .takeIf { it.isFinite() } ?: program.accumulatedOutcome,
+            uses = incrementSampleCount(program.uses),
+            evidenceCount = if (program.derivedFromComposition) program.evidenceCount
+                else incrementSampleCount(program.evidenceCount),
             localOutcomeSamples = if (program.sourceSkillId != null || program.derivedFromComposition) {
-                program.localOutcomeSamples + 1L
+                incrementSampleCount(program.localOutcomeSamples)
             } else program.localOutcomeSamples,
             updatedAtMs = System.currentTimeMillis()
         )
