@@ -110,6 +110,8 @@ class MainActivity : AppCompatActivity() {
         appendLine("التقاط الشاشة: ${if (AmgaiRuntime.screenCaptureActive) "متصل ✓" else "غير مفعّل ✗"} | الوصول: ${if (AmgaiRuntime.accessibilityConnected) "متصل ✓" else "غير مفعّل ✗"}")
         appendLine("الحزمة المكتشفة: ${st.detectedPackage.ifBlank { "—" }} | ملف التحكم: ${AmgaiRuntime.currentControlGameId}")
         appendLine("الإيماءات المُرسلة: ${st.realGesturesDispatched} | دفعات التدريب الحي: ${st.realOnlineTrainBatches} | Δ: ${"%.3f".format(Locale.US, st.lastVisualDelta)} | إطار: ${st.lastFrameAgeMs}ms")
+        appendLine("قرار AMGAI: ${if (st.policyDecisionActive) st.lastPolicyActionAr else "بانتظار قرار"} | الفعل المنفذ: ${st.lastActionAr}")
+        appendLine("مطابقة الفعل لقرار الشبكة: ${if (st.lastPolicyActionExecuted) "نعم" else "لا/لم ينفذ"} | تحديث الأوزان في آخر دورة: ${if (st.lastWeightUpdate) "نعم" else "لا"}")
         appendLine("تكيفات الأزرار: ${AmgaiRuntime.realGameController.totalAdaptations} | تسلق تلقائي: ${st.climbAssistsCount} | إطارات مهملة: ${AmgaiRuntime.realGameController.totalStaleOutcomesSkipped}")
         appendLine("حالات جديدة مكتشفة: ${AmgaiRuntime.realGameController.discoveredStatesCount()}")
         append(st.realLoopHint)
