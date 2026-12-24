@@ -240,7 +240,10 @@ class SceneEntityTracker(
         updateWithEvents(detections).tracks
 
     @Synchronized
-    fun updateWithEvents(detections: List<NormalizedBox>): EntityTrackUpdate {
+    fun updateWithEvents(
+        detections: List<NormalizedBox>,
+        sceneMotionEnergy: Float = 0f
+    ): EntityTrackUpdate {
         val regions = mergeAdjacent(detections)
         tracks.values.forEach { it.missedFrames++ }
         val expired = tracks.values.filter { it.missedFrames > maxMissedFrames }
@@ -281,9 +284,10 @@ class SceneEntityTracker(
                 // Motion is accumulated across consecutive observations and slowly
                 // decays when the region is stable. This helps distinguish moving actors
                 // from stationary blue effects without treating one camera shift as proof.
-                if (displacement >= 0.025f) {
+                val cameraMotionLikely = sceneMotionEnergy.isFinite() && sceneMotionEnergy >= 0.045f
+                if (displacement >= 0.025f && !cameraMotionLikely) {
                     candidate.motionEvidence = (candidate.motionEvidence + 1).coerceAtMost(8)
-                } else {
+                } else if (!cameraMotionLikely) {
                     candidate.motionEvidence = (candidate.motionEvidence - 1).coerceAtLeast(0)
                 }
                 val semanticRegion = if (
@@ -302,7 +306,7 @@ class SceneEntityTracker(
                 candidate.ageFrames++
                 candidate.missedFrames = 0
                 unmatched.remove(candidate)
-                if (candidate.ageFrames >= 2 && displacement >= 0.035f) {
+                if (candidate.ageFrames >= 2 && displacement >= 0.035f && !cameraMotionLikely) {
                     events.add(SceneTemporalEvent(
                         candidate.id, semanticRegion.label, "moved", semanticRegion, semanticRegion.confidence
                     ))
@@ -655,7 +659,7 @@ class SceneAnalyzer(
             paddedTelemetry[i] = telemetry[i].takeIf { it.isFinite() } ?: 0f
         }
 
-        val entityUpdate = entityTracker.updateWithEvents(detectedEntities)
+        val entityUpdate = entityTracker.updateWithEvents(detectedEntities, avgMotion)
         return SceneAnalysis(
             observation = NetworkObservation(grid, paddedTelemetry),
             motionEnergy = avgMotion,
