@@ -32,6 +32,8 @@ class ProgressionExplorationCoordinator(
     private val seenSignatures = linkedSetOf<Long>()
     private val landmarkMarkers = linkedSetOf<String>()
     private val questMarkers = linkedSetOf<String>()
+    private val discoveredResourceMarkers = linkedSetOf<String>()
+    private val likelyCollectedResourceMarkers = linkedSetOf<String>()
     private val candidateFrames = linkedMapOf<String, Int>()
     private var lastTextFrameTimestamp = Long.MIN_VALUE
     private var lastWorldSignature: Long? = null
@@ -47,6 +49,10 @@ class ProgressionExplorationCoordinator(
     private var targetApparentArea = 0f
     private var previousTargetId: Long? = null
     private var previousTargetArea = 0f
+    private var previousTargetResourceMarker: String? = null
+    private var pendingResourceInteractionTrackId: Long? = null
+    private var pendingResourceInteractionMarker: String? = null
+    private var pendingResourceInteractionAge = 0
     private var targetApproachTrend = 0f
     private var objectiveStableFrames = 0
 
@@ -84,6 +90,16 @@ class ProgressionExplorationCoordinator(
         }
         worldHistory.filter { it.startsWith(WORLD_PREFIX) }.forEach { marker ->
             landmarkMarkers.add(marker)
+            when {
+                marker.startsWith(WORLD_PREFIX + "resource:seen:") ->
+                    discoveredResourceMarkers.add(marker)
+                marker.startsWith(WORLD_PREFIX + "resource:likely_collected:") -> {
+                    likelyCollectedResourceMarkers.add(marker)
+                    discoveredResourceMarkers.add(
+                        marker.replace(":likely_collected:", ":seen:")
+                    )
+                }
+            }
             if (marker.startsWith(WORLD_PREFIX + "scene:")) {
                 marker.substringAfterLast(':').toLongOrNull()?.let {
                     seenSignatures.add(it)
@@ -100,13 +116,16 @@ class ProgressionExplorationCoordinator(
         recognizedText: List<RecognizedText>,
         textFrameTimestampMs: Long,
         scene: SceneAnalysis?,
-        stateSignature: Long?
+        stateSignature: Long?,
+        lastAction: ActionType? = null,
+        actionDispatched: Boolean = false,
+        outcomeMeasured: Boolean = false
     ): GameplayGuidance {
         if (textFrameTimestampMs > 0L && textFrameTimestampMs != lastTextFrameTimestamp) {
             lastTextFrameTimestamp = textFrameTimestampMs
             observeTextFrame(recognizedText)
         }
-        observeWorld(scene, stateSignature)
+        observeWorld(scene, stateSignature, lastAction, actionDispatched, outcomeMeasured)
         return guidance()
     }
 
@@ -290,7 +309,33 @@ class ProgressionExplorationCoordinator(
         trimMarkerSets()
     }
 
-    private fun observeWorld(scene: SceneAnalysis?, stateSignature: Long?) {
+    private fun observeWorld(
+        scene: SceneAnalysis?,
+        stateSignature: Long?,
+        lastAction: ActionType?,
+        actionDispatched: Boolean,
+        outcomeMeasured: Boolean
+    ) {
+        pendingResourceInteractionAge++
+        val disappearedResource = scene?.temporalEvents.orEmpty().firstOrNull { event ->
+            event.transition == "disappeared" &&
+                event.trackId == pendingResourceInteractionTrackId &&
+                event.confidence >= RESOURCE_EVIDENCE_CONFIDENCE
+        }
+        if (disappearedResource != null && pendingResourceInteractionAge <= RESOURCE_CONFIRMATION_WINDOW) {
+            pendingResourceInteractionMarker?.let { seenMarker ->
+                val collectedMarker = seenMarker.replace(":resource:seen:", ":resource:likely_collected:")
+                if (landmarkMarkers.add(collectedMarker)) pendingWorldMarkers.add(collectedMarker)
+                likelyCollectedResourceMarkers.add(collectedMarker)
+            }
+            pendingResourceInteractionTrackId = null
+            pendingResourceInteractionMarker = null
+            pendingResourceInteractionAge = 0
+        } else if (pendingResourceInteractionAge > RESOURCE_CONFIRMATION_WINDOW) {
+            pendingResourceInteractionTrackId = null
+            pendingResourceInteractionMarker = null
+            pendingResourceInteractionAge = 0
+        }
         targetInteractionAligned = false
         combatTargetVisible = false
         targetApparentArea = 0f
@@ -330,6 +375,9 @@ class ProgressionExplorationCoordinator(
             else -> KNOWN_LANDMARK_LABELS
         }
         val targetCandidates = reliable.filter { it.box.label in desiredLabels }
+        val resourceCandidates = targetCandidates.filter {
+            it.box.label == "resource_candidate" || it.box.label == "collectible_candidate"
+        }
         val target = if (activeObjective == QuestObjectiveKind.COLLECT) {
             // Prefer semantically specific harvestable candidates over generic
             // salient regions, even when a generic region happens to be nearer
@@ -341,12 +389,13 @@ class ProgressionExplorationCoordinator(
                         "chest_or_reward" -> 1
                         else -> 2
                     }
-                }.thenBy {
-                    kotlin.math.hypot(
-                        (it.box.centerX - 0.5f).toDouble(),
-                        (it.box.centerY - 0.5f).toDouble()
-                    )
-                }
+                }.thenBy { resourceMemoryRank(it, stateSignature) }
+                    .thenBy {
+                        kotlin.math.hypot(
+                            (it.box.centerX - 0.5f).toDouble(),
+                            (it.box.centerY - 0.5f).toDouble()
+                        )
+                    }
             )
         } else {
             targetCandidates.minByOrNull {
@@ -359,6 +408,24 @@ class ProgressionExplorationCoordinator(
         targetHorizontalOffset = target?.box?.centerX?.minus(0.5f)
         targetVerticalOffset = target?.box?.centerY?.minus(0.5f)
         targetApparentArea = target?.box?.let { (it.w * it.h).coerceAtLeast(0f) } ?: 0f
+        previousTargetResourceMarker = target?.takeIf {
+            it.box.label == "resource_candidate" || it.box.label == "collectible_candidate"
+        }?.let { resourceMarkerFor(it, stateSignature) }
+        if (
+            actionDispatched && outcomeMeasured && lastAction == ActionType.INTERACT &&
+            previousTargetId != null && previousTargetResourceMarker != null
+        ) {
+            pendingResourceInteractionTrackId = previousTargetId
+            pendingResourceInteractionMarker = previousTargetResourceMarker
+            pendingResourceInteractionAge = 0
+        }
+        resourceCandidates.forEach { candidate ->
+            val marker = resourceMarkerFor(candidate, stateSignature)
+            if (landmarkMarkers.add(marker)) {
+                pendingWorldMarkers.add(marker)
+                discoveredResourceMarkers.add(marker)
+            }
+        }
         if (target != null) {
             if (previousTargetId == target.id && previousTargetArea > 0f) {
                 val relativeAreaChange = (targetApparentArea - previousTargetArea) /
@@ -399,6 +466,22 @@ class ProgressionExplorationCoordinator(
                 if (landmarkMarkers.add(marker)) pendingWorldMarkers.add(marker)
             }
         trimMarkerSets()
+    }
+
+    private fun resourceMarkerFor(entity: EntityTrack, stateSignature: Long?): String {
+        val x = (entity.box.centerX * 10f).toInt().coerceIn(0, 10)
+        val y = (entity.box.centerY * 10f).toInt().coerceIn(0, 10)
+        val scene = stateSignature?.toString() ?: "unknown"
+        return WORLD_PREFIX + "resource:seen:" + scene + ":" + entity.box.label + ":$x:$y"
+    }
+
+    private fun resourceMemoryRank(entity: EntityTrack, stateSignature: Long?): Int {
+        val marker = resourceMarkerFor(entity, stateSignature)
+        return when {
+            likelyCollectedResourceMarkers.contains(marker.replace(":seen:", ":likely_collected:")) -> 2
+            discoveredResourceMarkers.contains(marker) -> 1
+            else -> 0
+        }
     }
 
     private fun normalizeQuestText(raw: String): String = raw.lowercase(Locale.ROOT)
@@ -491,6 +574,8 @@ class ProgressionExplorationCoordinator(
         private const val REVISIT_LATERAL_BIAS = 0.10f
         private const val REVISIT_CAMERA_BIAS = 0.06f
         private const val MAX_REPEATED_WORLD_FRAMES = 32
+        private const val RESOURCE_EVIDENCE_CONFIDENCE = 0.60f
+        private const val RESOURCE_CONFIRMATION_WINDOW = 4
         private const val MIN_TARGET_AREA = 0.0001f
         private const val APPROACH_PROGRESS_EPSILON = 0.08f
         private const val MIN_TEXT_CONFIDENCE = 0.68f
