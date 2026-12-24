@@ -2034,4 +2034,43 @@ class LearnedSkillLibraryTest {
         )
     }
 
+    @Test
+    fun `fragment contributor history remains complete beyond 256 parent routes`() {
+        val library = LearnedSkillLibrary()
+
+        fun observeParent(prefix: Long) {
+            library.observe(
+                "game_many_parents", prefix, ActionType.MOVE_NORTH,
+                floatArrayOf(0.1f), 0.5, true, nextStateSignature = 100L
+            )
+            library.observe(
+                "game_many_parents", 100L, ActionType.JUMP,
+                floatArrayOf(0.2f), 0.5, true, nextStateSignature = 101L
+            )
+            library.observe(
+                "game_many_parents", 101L, ActionType.INTERACT,
+                floatArrayOf(0.3f), 0.5, false, nextStateSignature = 102L
+            )
+            library.flushPending("game_many_parents")
+        }
+
+        repeat(257) { index -> observeParent(1_000L + index) }
+        val fragmentBeforeRepeat = library.snapshot().first {
+            it.skillId.startsWith("fragment_") &&
+                it.triggerSignature == 100L &&
+                it.steps.size == 2
+        }
+        assertEquals(257, fragmentBeforeRepeat.contributingSkillIds.size)
+        val inheritedBeforeRepeat = fragmentBeforeRepeat.inheritedPriorOutcome
+
+        // Re-observing an old contributor must not be counted as a new source
+        // after the contributor set grows beyond the former 256-entry retention.
+        observeParent(1_000L)
+        val fragmentAfterRepeat = library.snapshot().first {
+            it.skillId == fragmentBeforeRepeat.skillId
+        }
+        assertEquals(257, fragmentAfterRepeat.contributingSkillIds.size)
+        assertEquals(inheritedBeforeRepeat, fragmentAfterRepeat.inheritedPriorOutcome, 1e-9)
+    }
+
 }
