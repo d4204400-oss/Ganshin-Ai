@@ -457,10 +457,18 @@ class AutonomousEvolutionSystem(
         val note: String
         if (promoted) {
             candidate.generationTag = "gen-$generationCounter-promoted"
-            activeNetwork.restoreFrom(candidate)
             val ckpt = File(checkpointsDir, "amgai_gen_${generationCounter}.bin")
-            CheckpointIO.save(activeNetwork, ckpt)
-            CheckpointIO.save(activeNetwork, baselineBestFile)
+            try {
+                // Make both durable checkpoint copies before replacing the live model.
+                // A disk failure must never leave an uncheckpointed candidate active.
+                CheckpointIO.save(candidate, ckpt)
+                CheckpointIO.save(candidate, baselineBestFile)
+            } catch (saveError: Throwable) {
+                ckpt.delete()
+                activeNetwork.restoreFrom(backupSnap)
+                throw saveError
+            }
+            activeNetwork.restoreFrom(candidate)
             savedPath = ckpt.absolutePath
 
             // Commit candidate training episodes into long-term memory only after promotion is verified
