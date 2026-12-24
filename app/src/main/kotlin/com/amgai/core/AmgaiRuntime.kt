@@ -364,7 +364,7 @@ object AmgaiRuntime {
                             totalReward = pendingSessionExt + pendingSessionInt,
                             extrinsicReward = pendingSessionExt,
                             intrinsicReward = pendingSessionInt,
-                            explorationCoverage = (realGameController.discoveredStatesCount() / 64f).coerceIn(0f, 1f),
+                            explorationCoverage = 0.0, // No fixed exploration target is defined.
                             enemiesDefeated = 0,
                             itemsCollected = 0,
                             puzzlesSolved = 0,
@@ -378,8 +378,8 @@ object AmgaiRuntime {
                     saveActiveCheckpoint()
                     memoryStore.saveControlBindings(activeGid, controlTracker.allBindings())
                     memoryStore.saveDiscoveredStates(activeGid, realGameController.exportDiscoveredSignatures())
-                    learnedSkillLibrary.flushPending(activeGid)
-                    memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
+                    // Preserve the active observation sequence across periodic saves.
+                    // Finalize it only at a game/session boundary.
                     pendingSessionExt = 0.0
                     pendingSessionInt = 0.0
                     pendingSessionSteps = 0
@@ -388,8 +388,8 @@ object AmgaiRuntime {
                 } else if (System.currentTimeMillis() - lastSaveMs > 20_000L && pendingSessionSteps > 0) {
                     memoryStore.saveControlBindings(activeGid, controlTracker.allBindings())
                     memoryStore.saveDiscoveredStates(activeGid, realGameController.exportDiscoveredSignatures())
-                    learnedSkillLibrary.flushPending(activeGid)
-                    memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
+                    // Preserve the active observation sequence across periodic saves.
+                    // Finalize it only at a game/session boundary.
                     memoryStore.recordEpisode(
                         EpisodeRecord(
                             timestampMs = System.currentTimeMillis(),
@@ -398,7 +398,7 @@ object AmgaiRuntime {
                             totalReward = pendingSessionExt + pendingSessionInt,
                             extrinsicReward = pendingSessionExt,
                             intrinsicReward = pendingSessionInt,
-                            explorationCoverage = (realGameController.discoveredStatesCount() / 64f).coerceIn(0f, 1f),
+                            explorationCoverage = 0.0, // No fixed exploration target is defined.
                             enemiesDefeated = 0,
                             itemsCollected = 0,
                             puzzlesSolved = 0,
@@ -431,7 +431,7 @@ object AmgaiRuntime {
                         learnedSkillCount = learnedSkillLibrary.size(),
                         discoveredStatesCount = realGameController.discoveredStatesCount(),
                         climbAssistsCount = realGameController.totalClimbAssists,
-                        explorationPct = ((realGameController.discoveredStatesCount() / 64f).coerceIn(0f, 1f) * 100).toInt(),
+                        explorationPct = 0, // Discovery is reported as an unbounded count, not target completion.
                         totalTrainSteps = net.totalTrainSteps,
                         lastLoss = net.lastLoss,
                         weightGeneration = net.generationTag,
@@ -464,7 +464,7 @@ object AmgaiRuntime {
                             totalReward = pendingSessionExt + pendingSessionInt,
                             extrinsicReward = pendingSessionExt,
                             intrinsicReward = pendingSessionInt,
-                            explorationCoverage = (realGameController.discoveredStatesCount() / 64f).coerceIn(0f, 1f),
+                            explorationCoverage = 0.0, // No fixed exploration target is defined.
                             enemiesDefeated = 0,
                             itemsCollected = 0,
                             puzzlesSolved = 0,
