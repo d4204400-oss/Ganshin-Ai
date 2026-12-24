@@ -198,6 +198,8 @@ class SceneAnalyzer(
     private var healthBarMaxWidthPx = 0f
     private var smoothedHealthRatio = 1f
     private var lastHealthBarColor: String? = null
+    private var lastHealthBarCenterX = Float.NaN
+    private var lastHealthBarCenterY = Float.NaN
     private var healthBarStableFrames = 0
 
     fun reset() {
@@ -206,6 +208,8 @@ class SceneAnalyzer(
         healthBarMaxWidthPx = 0f
         smoothedHealthRatio = 1f
         lastHealthBarColor = null
+        lastHealthBarCenterX = Float.NaN
+        lastHealthBarCenterY = Float.NaN
         healthBarStableFrames = 0
     }
 
@@ -379,12 +383,27 @@ class SceneAnalyzer(
             (it.xEnd - it.xStart + scanXStep).toFloat().coerceAtLeast(1f)
         }
         if (healthCandidate != null && candidateWidthPx != null) {
+            val centerX = ((healthCandidate.xStart + healthCandidate.xEnd) * 0.5f) / frame.width
+            val centerY = healthCandidate.y.toFloat() / frame.height
             val sameColor = lastHealthBarColor == healthCandidate.color
-            healthBarStableFrames = if (sameColor) healthBarStableFrames + 1 else 1
+            val sameLocation = lastHealthBarCenterX.isFinite() &&
+                hypot(
+                    (centerX - lastHealthBarCenterX).toDouble(),
+                    (centerY - lastHealthBarCenterY).toDouble()
+                ) <= 0.08
+            val sameTrack = sameColor && sameLocation
+            if (!sameTrack) {
+                // A different colored run elsewhere on the HUD is a new candidate,
+                // not evidence that the current player's health changed.
+                healthBarMaxWidthPx = candidateWidthPx
+                healthBarStableFrames = 1
+            } else {
+                healthBarStableFrames++
+                healthBarMaxWidthPx = maxOf(healthBarMaxWidthPx, candidateWidthPx)
+            }
             lastHealthBarColor = healthCandidate.color
-            // Learn the largest observed width within this scene/session as the local
-            // reference width. This avoids assuming a fixed HUD percentage across devices.
-            healthBarMaxWidthPx = maxOf(healthBarMaxWidthPx, candidateWidthPx)
+            lastHealthBarCenterX = centerX
+            lastHealthBarCenterY = centerY
             val measuredRatio = (candidateWidthPx / healthBarMaxWidthPx.coerceAtLeast(1f))
                 .coerceIn(0.05f, 1f)
             val alpha = if (healthBarStableFrames < 3) 0.18f else 0.35f
