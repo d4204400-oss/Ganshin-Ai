@@ -1503,4 +1503,37 @@ class LearnedSkillLibraryTest {
         )
     }
 
+
+    @Test
+    fun `duplicate replay feedback is ignored until another action is dispatched`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(LearnedSkillProgram(
+            skillId = "deduplicated_feedback",
+            gameId = "game_feedback",
+            triggerSignature = 10L,
+            steps = listOf(
+                LearnedSkillStep(ActionType.MOVE_EAST),
+                LearnedSkillStep(ActionType.JUMP)
+            ),
+            accumulatedOutcome = 1.0
+        )))
+
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("game_feedback", 10L)?.action)
+        library.recordReplayOutcome("game_feedback", 0.5, nextStateSignature = 11L)
+        library.recordReplayOutcome("game_feedback", 9.0, nextStateSignature = 99L)
+
+        assertEquals(ActionType.JUMP, library.nextStep("game_feedback", 11L)?.action)
+        val afterFirstStep = library.snapshot().first { it.skillId == "deduplicated_feedback" }
+        assertEquals(0.5, afterFirstStep.steps[0].measuredOutcomeSum, 1e-9)
+        assertEquals(1L, afterFirstStep.steps[0].measuredOutcomeSamples)
+
+        library.recordReplayOutcome("game_feedback", 0.25, nextStateSignature = 12L)
+        val completed = library.snapshot().first { it.skillId == "deduplicated_feedback" }
+        assertEquals(0.5, completed.steps[0].measuredOutcomeSum, 1e-9)
+        assertEquals(1L, completed.steps[0].measuredOutcomeSamples)
+        assertEquals(0.25, completed.steps[1].measuredOutcomeSum, 1e-9)
+        assertEquals(1L, completed.steps[1].measuredOutcomeSamples)
+        assertEquals(1.75, completed.accumulatedOutcome, 1e-9)
+    }
+
 }

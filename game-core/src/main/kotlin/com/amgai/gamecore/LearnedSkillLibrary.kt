@@ -347,6 +347,9 @@ class LearnedSkillLibrary {
         nextStateSignature: Long? = null
     ) {
         if (!measuredOutcome.isFinite()) return
+        // Accept exactly one measured result for each dispatched action. Duplicate
+        // frame callbacks must not inflate step evidence or replay rewards.
+        if (pendingReplayDispatchByGame[gameId] != true) return
         val skillId = activeSkillByGame[gameId] ?: return
         pendingReplayDispatchByGame[gameId] = false
         val active = programs[skillId] ?: return
