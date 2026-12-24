@@ -155,11 +155,15 @@ class GameAccessibilityService : AccessibilityService() {
         if (isBusyWithWatchdog()) return false
 
         val (w, h) = screenSizePx()
-        // Persisted calibration and model outputs are external numeric inputs. Sanitize
-        // them before constructing Android Paths: NaN/Infinity coordinates can reject
-        // a whole gesture and terminate the live control cycle.
-        val normalizedX = binding.normX.takeIf { it.isFinite() }?.coerceIn(0.05f, 0.95f) ?: 0.16f
-        val normalizedY = binding.normY.takeIf { it.isFinite() }?.coerceIn(0.05f, 0.95f) ?: 0.72f
+        // Persisted calibration and model outputs are external numeric inputs. Reject
+        // an invalid touch origin rather than guessing a coordinate that could press an
+        // unrelated on-screen control; sanitize only the optional steering vectors.
+        if (!binding.normX.isFinite() || !binding.normY.isFinite()) {
+            lastGestureError = "إحداثيات التحكم غير صالحة (${action.labelAr})"
+            return false
+        }
+        val normalizedX = binding.normX.coerceIn(0.05f, 0.95f)
+        val normalizedY = binding.normY.coerceIn(0.05f, 0.95f)
         var swipeDx = binding.swipeDx.takeIf { it.isFinite() }?.coerceIn(-0.24f, 0.24f) ?: 0f
         var swipeDy = binding.swipeDy.takeIf { it.isFinite() }?.coerceIn(-0.24f, 0.24f) ?: 0f
         val safeContinuous = FloatArray(continuousAction.size) { index ->
