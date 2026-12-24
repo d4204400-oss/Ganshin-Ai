@@ -40,7 +40,23 @@ class ProgressionExplorationCoordinator(
 
     @Synchronized
     fun restore(questHistory: Collection<String>, worldHistory: Collection<String>) {
-        questHistory.filter { it.startsWith(QUEST_PREFIX) }.forEach(questMarkers::add)
+        questHistory.filter { it.startsWith(QUEST_PREFIX) }.forEach { marker ->
+            questMarkers.add(marker)
+            val value = marker.removePrefix(QUEST_PREFIX)
+            if (value.startsWith("observed_completion:")) {
+                activeObjective = null
+                objectiveConfidence = 0f
+            } else {
+                val restored = runCatching {
+                    QuestObjectiveKind.valueOf(value.uppercase(Locale.ROOT))
+                }.getOrNull()
+                if (restored != null) {
+                    activeObjective = restored
+                    objectiveConfidence = 0.68f
+                    objectiveStableFrames = REQUIRED_TEXT_FRAMES
+                }
+            }
+        }
         worldHistory.filter { it.startsWith(WORLD_PREFIX) }.forEach { marker ->
             landmarkMarkers.add(marker)
             marker.substringAfterLast(':').toLongOrNull()?.let(seenSignatures::add)
