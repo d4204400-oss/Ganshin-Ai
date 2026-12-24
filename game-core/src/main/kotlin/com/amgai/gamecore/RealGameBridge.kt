@@ -422,7 +422,12 @@ class RealGameController(
             if (dispatched && !stateChanged) extReward -= 0.03f
         }
 
-        val intrinsic = if (outcomeFrameFresh) {
+        // Curiosity belongs only to the sampled policy action when that exact action
+        // was actually dispatched. Never credit a learned-skill or climb override.
+        val intrinsic = if (
+            outcomeFrameFresh && dispatched && learnedStep == null &&
+            !climbAssistTriggered && effectiveAction == policy.action
+        ) {
             network.computeIntrinsicReward(
                 latent = policy.latent,
                 actionIndex = policy.actionIndex,
@@ -445,7 +450,9 @@ class RealGameController(
             } else {
                 learnedSkillLibrary.recordReplayOutcome(
                     gameId = gameId,
-                    measuredOutcome = (extReward + intrinsic).toDouble(),
+                    // Replay outcomes use the measured environmental reward only;
+                    // policy curiosity is not evidence for a different learned action.
+                    measuredOutcome = extReward.toDouble(),
                     nextStateSignature = computeVisualSignature(obsAfter.visualGrid)
                 )
             }
