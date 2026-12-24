@@ -136,7 +136,7 @@ class ScreenCaptureService : Service() {
         val scale = maxDim / maxOf(dw, dh).toFloat()
         // Keep even dimensions >= 64 preserving screen aspect ratio for accurate normalized coordinates
         val w = (((dw * scale).toInt() / 2) * 2).coerceIn(64, 640)
-        val h = (((dh * scale).toInt() / 2) * 2).coerceIn(64, 192)
+        val h = (((dh * scale).toInt() / 2) * 2).coerceIn(64, 640)
         return w to h
     }
 
