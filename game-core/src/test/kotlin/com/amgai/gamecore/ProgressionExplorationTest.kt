@@ -1027,6 +1027,18 @@ class ProgressionExplorationTest {
         restored.restore(emptyList(), markers)
         restored.observe(emptyList(), 0L, null, 620L)
         assertTrue(restored.guidance().actionBias[ActionType.MOVE_EAST.index] > 0f)
+
+        // Once the first measured edge reaches the stored middle scene, the
+        // sequence memory can also suggest its learned continuation.
+        val continuation = restored.observe(
+            emptyList(), 0L, null, 621L,
+            lastAction = ActionType.MOVE_EAST,
+            actionDispatched = true,
+            outcomeMeasured = true,
+            stateChanged = true,
+            routeOutcome = 0.8f
+        )
+        assertTrue(continuation.actionBias[ActionType.MOVE_NORTH.index] > 0f)
     }
 
     @Test
