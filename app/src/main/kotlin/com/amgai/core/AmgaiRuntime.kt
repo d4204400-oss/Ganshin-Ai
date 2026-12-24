@@ -519,12 +519,23 @@ object AmgaiRuntime {
             // Restore the exact untrained policy batch before any reset or new action.
             if (realGameController.pendingTransitionsCount() == 0) {
                 val restored = runCatching {
-                    memoryStore.loadPendingTransitions(currentControlGameId).also {
-                        if (it.isNotEmpty()) realGameController.restorePendingTransitions(it, net)
+                    val journal = memoryStore.loadPendingTransitions(currentControlGameId)
+                    if (journal != null) {
+                        when {
+                            net.totalTrainSteps == journal.baseTrainSteps ->
+                                realGameController.restorePendingTransitions(journal.transitions, net)
+                            net.totalTrainSteps > journal.baseTrainSteps ->
+                                // The checkpoint advanced after this journal was written:
+                                // the optimizer batch is already committed; never train it twice.
+                                memoryStore.savePendingTransitions(currentControlGameId, net.totalTrainSteps, emptyList())
+                            else -> error(
+                                "Active checkpoint predates the pending policy journal; recovery is ambiguous."
+                            )
+                        }
                     }
                 }
                 if (restored.isFailure) {
-                    val hint = "تعذر التحقق من دفعة التعلم المحفوظة؛ أُوقف التشغيل لحماية بيانات النموذج."
+                    val hint = "تعذر مطابقة سجل التعلم مع نسخة النموذج؛ أُوقف التشغيل لحماية الأوزان والخبرة من التكرار أو الفقد."
                     lastControlStopReason = hint
                     updateStatus { it.copy(hasProblem = true, problemMessage = hint, realLoopHint = hint) }
                     return false to hint
@@ -570,7 +581,7 @@ object AmgaiRuntime {
                 return false to hint
             }
             if (realGameController.pendingTransitionsCount() == 0) {
-                memoryStore.savePendingTransitions(currentControlGameId, emptyList())
+                memoryStore.savePendingTransitions(currentControlGameId, net.totalTrainSteps, emptyList())
             }
             realGameController.resetSession(net, preserveDiscoveredStates = true)
         }
@@ -885,6 +896,7 @@ object AmgaiRuntime {
                 if (!step.trainedNow) {
                     memoryStore.savePendingTransitions(
                         activeGid,
+                        net.totalTrainSteps,
                         stepController.exportPendingTransitions()
                     )
                 }
@@ -914,7 +926,7 @@ object AmgaiRuntime {
                     }
                     // The optimizer update and model checkpoint are now durable; retire
                     // the corresponding transition journal only after that checkpoint succeeds.
-                    memoryStore.savePendingTransitions(activeGid, emptyList())
+                    memoryStore.savePendingTransitions(activeGid, net.totalTrainSteps, emptyList())
                     // Record each genuine online optimizer update separately from experience storage.
                     // Audit failure must not invalidate already-checkpointed model weights.
                     runCatching {
@@ -1093,9 +1105,9 @@ object AmgaiRuntime {
                         }
                     }
                     if (finalController.pendingTransitionsCount() == 0) {
-                        memoryStore.savePendingTransitions(finalGameId, emptyList())
+                        memoryStore.savePendingTransitions(finalGameId, net?.totalTrainSteps ?: 0L, emptyList())
                     } else {
-                        memoryStore.savePendingTransitions(finalGameId, finalController.exportPendingTransitions())
+                        memoryStore.savePendingTransitions(finalGameId, net?.totalTrainSteps ?: 0L, finalController.exportPendingTransitions())
                     }
                     if (trained && net != null) {
                         // Include the final partial batch in the durable audit trail too.
