@@ -114,22 +114,6 @@ class AmgaiNetwork(
 
     val optimizer = AdamOptimizer(learningRate = 1.5e-3f, weightDecay = 1e-4f, maxGradNorm = 1.0f)
 
-    init {
-        require(config.gridH >= 3 && config.gridW >= 3) {
-            "Visual grid dimensions must be at least 3x3 for convolution and pooling."
-        }
-        require(config.gridChannels > 0 && config.convOutChannels > 0) {
-            "Visual channel counts must be positive."
-        }
-        require(config.telemetryDim > 0 && config.latentDim > 0 && config.hiddenDim > 0) {
-            "Telemetry, latent, and hidden dimensions must be positive."
-        }
-        require(config.actionCount > 0 && config.continuousActionDim >= 0) {
-            "Action dimensions are invalid."
-        }
-        require(config.version.isNotBlank()) { "Model version must not be blank." }
-    }
-
     var totalTrainSteps: Long = 0L
     var totalEnvironmentSteps: Long = 0L
     var cumulativeWeightDelta: Double = 0.0
