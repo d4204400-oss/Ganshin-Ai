@@ -239,7 +239,9 @@ class ProgressionExplorationCoordinator(
         }
         val desiredLabels = when (activeObjective) {
             QuestObjectiveKind.DEFEAT -> setOf("enemy_or_hazard", "enemy_candidate")
-            QuestObjectiveKind.COLLECT -> setOf("chest_or_reward")
+            QuestObjectiveKind.COLLECT -> setOf(
+                "chest_or_reward", "resource_candidate", "collectible_candidate", "salient_object"
+            )
             QuestObjectiveKind.UNLOCK -> setOf("energy_or_portal", "salient_object", "chest_or_reward")
             QuestObjectiveKind.NAVIGATE -> setOf("energy_or_portal", "salient_object")
             QuestObjectiveKind.INVESTIGATE -> setOf("salient_object", "chest_or_reward", "energy_or_portal")
@@ -286,7 +288,14 @@ class ProgressionExplorationCoordinator(
             containsAny(t, "defeat", "slay", "eliminate", "اهزم", "اقض على") -> QuestObjectiveKind.DEFEAT
             containsAny(t, "unlock", "activate", "open the", "unlock the", "unlock waypoint", "activate waypoint", "statue of the seven", "teleport waypoint", "افتح", "فعّل") -> QuestObjectiveKind.UNLOCK
             containsAny(t, "talk", "speak to", "interact", "open", "accept", "confirm", "select", "continue", "claim", "teleport", "تحدث إلى", "تفاعل") -> QuestObjectiveKind.INTERACT
-            containsAny(t, "collect", "gather", "obtain", "pick up", "اجمع", "احصل على") -> QuestObjectiveKind.COLLECT
+            containsAny(
+                t,
+                "collect", "gather", "obtain", "pick up", "harvest", "mine", "forage",
+                "local specialty", "regional specialty", "ore deposit", "wood", "plant",
+                "flowers", "mushroom", "fruit", "crystal chunk", "common chest",
+                "اجمع", "احصل على", "التقط", "اجمع الموارد", "اجمع المواد", "اجمع النباتات",
+                "اجمع الخامات", "قطف", "احصد", "استخرج"
+            ) -> QuestObjectiveKind.COLLECT
             containsAny(t, "investigate", "examine", "search", "تحقق", "افحص") -> QuestObjectiveKind.INVESTIGATE
             containsAny(t, "navigate", "go to", "head to", "reach", "travel to", "اذهب إلى", "توجه إلى") -> QuestObjectiveKind.NAVIGATE
             containsAny(t, "explore", "discover", "explore the", "استكشف", "اكتشف") -> QuestObjectiveKind.EXPLORE
