@@ -887,7 +887,7 @@ class LearnedSkillLibrary {
         if (!parentScore.isFinite() || parentScore <= 0.0) return
 
         for (start in route.steps.indices) {
-            for (endExclusive in (start + 1)..route.steps.size) {
+            for (endExclusive in (start + 2)..route.steps.size) {
                 val fragment = route.steps.subList(start, endExclusive)
                 val trace = mutableListOf<Long>()
                 var connected = true
