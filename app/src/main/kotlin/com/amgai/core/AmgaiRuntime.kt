@@ -495,19 +495,6 @@ object AmgaiRuntime {
                 pendingSessionSteps++
 
                 // Try cross-game transfer only after a fresh, measured target-game frame.
-                // The current target signature replaces source-game visual signatures;
-                // incompatible actions are rejected by the target profile's control map.
-                if (step.dispatched && step.outcomeMeasured && step.stateSignature != null) {
-                    val transferred = pluginRegistry.transferSuccessfulSkills(
-                        library = learnedSkillLibrary,
-                        targetGameId = activeGid,
-                        targetTriggerSignature = step.stateSignature
-                    )
-                    if (transferred.isNotEmpty()) {
-                        persistLearnedSkillPrograms()
-                    }
-                }
-
                 // Feed measured real-play outcomes into open-ended behavioral evolution.
                 // The evolution system updates bounded per-game action priors; it does not
                 // mutate network weights here or race the controller's locked training step.

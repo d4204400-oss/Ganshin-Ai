@@ -152,21 +152,38 @@ class LearnedSkillLibrary {
     @Synchronized
     fun transferSuccessfulSkillsToGame(
         targetGameId: String,
-        targetTriggerSignature: Long,
-        targetSupportedActions: Set<ActionType>
+        targetObservedSteps: List<LearnedSkillStep>
     ): List<LearnedSkillProgram> {
+        if (targetObservedSteps.isEmpty() || targetObservedSteps.any {
+                it.expectedStateSignature == null || it.nextStateSignature == null ||
+                    !it.continuousAction.all(Float::isFinite)
+            }
+        ) return emptyList()
+
+        // A target route is the evidence for transfer. Do not manufacture a new
+        // hypothesis for every transient screen signature during ordinary gameplay.
+        val targetActions = targetObservedSteps.map { it.action }
+        val targetTrigger = targetObservedSteps.first().expectedStateSignature ?: return emptyList()
+        val supportedActions = targetActions.toSet()
         val sources = programs.values
-            .filter { it.gameId != targetGameId && it.steps.isNotEmpty() }
+            .filter { it.gameId != targetGameId && it.steps.map { step -> step.action } == targetActions }
             .map { it.skillId }
+
         return sources.mapNotNull { sourceId ->
             val before = programs.keys.toSet()
             val adapted = transferSkillToGame(
                 sourceSkillId = sourceId,
                 targetGameId = targetGameId,
-                targetTriggerSignature = targetTriggerSignature,
-                targetSupportedActions = targetSupportedActions
-            )
-            adapted?.takeIf { it.skillId !in before }
+                targetTriggerSignature = targetTrigger,
+                targetSupportedActions = supportedActions
+            ) ?: return@mapNotNull null
+            if (adapted.targetCalibrationSamples == 0L &&
+                calibrateTransferredSkill(adapted.skillId, targetObservedSteps)
+            ) {
+                programs[adapted.skillId]
+            } else if (adapted.skillId !in before) {
+                adapted
+            } else null
         }
     }
 
@@ -484,6 +501,13 @@ class LearnedSkillLibrary {
                 .forEach { candidate ->
                     calibrateTransferredSkill(candidate.skillId, learned.steps)
                 }
+        }
+
+        // Cross-game transfer is attempted only after a complete, positive target-game
+        // route has been measured. Its observed transitions calibrate the new variant
+        // immediately, avoiding one speculative copy per transient frame signature.
+        if (skillScore(learned) > 0.0) {
+            transferSuccessfulSkillsToGame(gameId, learned.steps)
         }
 
         // Recombine at any measured intermediate transition, not only at route ends.
