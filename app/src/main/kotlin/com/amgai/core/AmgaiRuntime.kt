@@ -1025,12 +1025,37 @@ object AmgaiRuntime {
     }
 
     fun saveActiveCheckpoint(): Boolean {
-        val net = ModelEngineRegistry.getCoreNetworkIfLoaded() ?: return false
+        if (!::memoryStore.isInitialized || !::learnedSkillLibrary.isInitialized ||
+            !::controlTracker.isInitialized
+        ) return false
+
         return synchronized(networkLock) {
-            runCatching {
-                CheckpointIO.save(net, activeModelFile)
+            // Activity pause is a persistence boundary, not a gameplay boundary:
+            // snapshot unfinished routes without flushing or splitting them.
+            val memorySaved = runCatching {
+                val gameId = currentControlGameId
+                if (pendingSessionSteps > 0) {
+                    persistPendingSession(pendingSessionGameId.ifBlank { gameId })
+                }
+                memoryStore.saveControlBindings(gameId, controlTracker.allBindings())
+                if (::realGameController.isInitialized) {
+                    memoryStore.saveDiscoveredStates(
+                        gameId,
+                        realGameController.exportDiscoveredSignatures()
+                    )
+                }
+                persistLearnedSkillPrograms()
                 true
             }.getOrDefault(false)
+
+            val net = ModelEngineRegistry.getCoreNetworkIfLoaded()
+            val modelSaved = if (net != null) {
+                runCatching {
+                    CheckpointIO.save(net, activeModelFile)
+                    true
+                }.getOrDefault(false)
+            } else false
+            memorySaved && modelSaved
         }
     }
 
