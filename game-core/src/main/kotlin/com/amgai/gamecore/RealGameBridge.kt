@@ -8,6 +8,21 @@ import kotlin.math.hypot
 import kotlin.random.Random
 
 /**
+ * Encodes coarse OCR categories into the existing HUD telemetry channel.
+ * This is an observation feature only: it never selects actions or grants rewards.
+ */
+internal fun hudSemanticSignal(recognizedText: List<RecognizedText>): Float {
+    val categoryWeights = mapOf(
+        "interaction_prompt" to 0.25f,
+        "combat_status" to 0.50f,
+        "numeric_hud" to 0.75f,
+        "numeric_percent" to 1.0f
+    )
+    val signals = recognizedText.mapNotNull { categoryWeights[it.semanticTag] }.distinct()
+    return if (signals.isEmpty()) 0f else (signals.average().toFloat()).coerceIn(0f, 1f)
+}
+
+/**
  * Abstract frame source decoupled from Android MediaProjection so the real-game loop
  * can be thoroughly unit-tested on the JVM as well as driven by ScreenCaptureService on Android.
  */
@@ -178,7 +193,8 @@ class RealGameController(
         // never become direct action or reward commands.
         val meaningfulHudLines = analysis.recognizedText.count { it.semanticTag != "unknown" }
         val textUiDensity = (meaningfulHudLines / 12f).coerceIn(0f, 1f)
-        out[4] = maxOf(analysis.uiOverlayRatio, textUiDensity).coerceIn(0f, 1f)
+        val hudMeaning = hudSemanticSignal(analysis.recognizedText)
+        out[4] = maxOf(analysis.uiOverlayRatio, textUiDensity, hudMeaning).coerceIn(0f, 1f)
         out[5] = (enemyCount / totalCells).coerceIn(0f, 1f)
         out[6] = (rewardCount / totalCells).coerceIn(0f, 1f)
         out[7] = (portalCount / totalCells).coerceIn(0f, 1f)
