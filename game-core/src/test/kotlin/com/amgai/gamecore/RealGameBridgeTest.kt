@@ -595,6 +595,43 @@ class RealGameBridgeTest {
     }
 
     @Test
+    fun `camera motion suppresses stale hostile combat preference`() {
+        val scene = SceneAnalyzer().analyze(FrameBuffer(24, 16, IntArray(24 * 16))).copy(
+            cameraMotionLikely = true,
+            trackedEntities = listOf(
+                EntityTrack(
+                    id = 88L,
+                    box = NormalizedBox(0.40f, 0.40f, 0.22f, 0.22f, "enemy_or_hazard", 0.90f),
+                    ageFrames = 8,
+                    missedFrames = 0,
+                    motionEvidence = 3
+                )
+            )
+        )
+        val bias = contextualGameplayBias(scene)
+        assertTrue(bias[ActionType.ATTACK_NORMAL.index] < 0f)
+        assertTrue(bias[ActionType.ATTACK_SKILL.index] < 0f)
+    }
+
+    @Test
+    fun `combat attack preference is softer until target is centered`() {
+        val centered = EntityTrack(
+            id = 89L,
+            box = NormalizedBox(0.43f, 0.43f, 0.14f, 0.14f, "enemy_candidate", 0.86f),
+            ageFrames = 6,
+            missedFrames = 0,
+            motionEvidence = 3
+        )
+        val offCenter = centered.copy(
+            box = centered.box.copy(x = 0.78f)
+        )
+        val centeredBias = combatEngagementBias(listOf(centered))
+        val offCenterBias = combatEngagementBias(listOf(offCenter))
+        assertTrue(centeredBias[ActionType.ATTACK_NORMAL.index] > offCenterBias[ActionType.ATTACK_NORMAL.index])
+        assertTrue(offCenterBias[ActionType.CAM_RIGHT.index] > 0f)
+    }
+
+    @Test
     fun `stationary color proposals do not create combat preference`() {
         val stationary = EntityTrack(
             id = 783L,
