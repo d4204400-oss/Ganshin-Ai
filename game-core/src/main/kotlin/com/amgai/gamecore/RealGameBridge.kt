@@ -106,6 +106,7 @@ internal fun combatEngagementBias(hostiles: List<EntityTrack>): FloatArray {
     val target = hostiles.asSequence()
         .filter {
             it.ageFrames >= 2 && it.missedFrames == 0 && it.box.confidence >= 0.54f &&
+                it.motionEvidence > 0 &&
                 (it.box.label == "enemy_or_hazard" || it.box.label == "enemy_candidate")
         }
         .maxByOrNull {
@@ -168,6 +169,7 @@ internal fun contextualGameplayBias(
         it.ageFrames >= 2 &&
             it.missedFrames == 0 &&
             it.box.confidence >= 0.54f &&
+            it.motionEvidence > 0 &&
             (it.box.label == "enemy_or_hazard" || it.box.label == "enemy_candidate")
     }
     val trackedHostile = trackedHostiles.isNotEmpty()
