@@ -399,8 +399,11 @@ class ProgressionExplorationCoordinator(
             containsAny(
                 t,
                 "collect", "gather", "obtain", "pick up", "harvest", "mine", "forage",
-                "local specialty", "regional specialty", "ore deposit", "wood", "plant",
-                "flowers", "mushroom", "fruit", "crystal chunk", "common chest",
+                "local specialty", "local specialties", "regional specialty", "regional specialties",
+                "ore deposit", "ore", "ores", "wood", "plant", "plants", "flower", "flowers",
+                "mushroom", "mushrooms", "fruit", "fruits", "crystal", "crystals", "crystal chunk",
+                "materials", "resources", "harvestable", "common chest", "silk flower", "valberry",
+                "cor lapis", "noctilucous jade", "scarab", "lotus",
                 "bring me", "deliver", "hand over", "offer up", "gather supplies",
                 "obtain the", "retrieve the", "pick up the",
                 "اجمع", "احصل على", "التقط", "اجمع الموارد", "اجمع المواد", "اجمع النباتات",
