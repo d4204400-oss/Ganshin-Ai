@@ -89,6 +89,8 @@ object AmgaiRuntime {
     private var realGameJob: Job? = null
     @Volatile
     private var stoppingRealGameLoop: Boolean = false
+    @Volatile
+    private var blockFinalFlushAfterJournalFailure: Boolean = false
     private val statusLock = Any()
     val networkLock = Any()
 
@@ -725,6 +727,7 @@ object AmgaiRuntime {
                     } else {
                         "تعذر حفظ سجل انتقالات التعلم حتى في محاولة الإنقاذ؛ لم يُنفذ تدريب إضافي. ${failure?.message.orEmpty()}"
                     }
+                    blockFinalFlushAfterJournalFailure = journalRetry.isFailure
                     lastControlStopReason = reason
                     updateStatus {
                         it.copy(
@@ -1106,16 +1109,26 @@ object AmgaiRuntime {
                     val finalTracker = controlTracker
                     val net = ModelEngineRegistry.getCoreNetworkIfLoaded()
                     if (finalController.pendingTransitionsCount() > 0 &&
-                        (!realGameTrainEnabled || net == null)
+                        (!realGameTrainEnabled || net == null || blockFinalFlushAfterJournalFailure)
                     ) {
-                        // Do not finalize/clear the episode while its policy batch is still
-                        // untrained. The active-session journal remains available for retry.
+                        // Do not train or finalize a batch after its durable journal write failed.
+                        // Keep the episode pending so startup can retry persistence first.
                         persistPendingSession(finalGameId)
+                        runCatching {
+                            memoryStore.savePendingTransitions(
+                                finalGameId,
+                                net?.totalTrainSteps ?: 0L,
+                                finalController.exportPendingTransitions()
+                            )
+                        }
                         throw IllegalStateException(
-                            if (!realGameTrainEnabled) {
-                                "هناك انتقالات سياسة غير مدرّبة؛ أبقِ التدريب مفعلاً ثم أوقف الجلسة لحفظها."
-                            } else {
-                                "هناك انتقالات غير مدرّبة ولا يوجد نموذج نشط؛ بقيت الجلسة معلّقة للحفاظ عليها."
+                            when {
+                                blockFinalFlushAfterJournalFailure ->
+                                    "تعذر حفظ سجل انتقالات التعلم؛ أُبقيت الدفعة معلّقة دون تدريب إضافي."
+                                !realGameTrainEnabled ->
+                                    "هناك انتقالات سياسة غير مدرّبة؛ أبقِ التدريب مفعلاً ثم أوقف الجلسة لحفظها."
+                                else ->
+                                    "هناك انتقالات غير مدرّبة ولا يوجد نموذج نشط؛ بقيت الجلسة معلّقة للحفاظ عليها."
                             }
                         )
                     }
