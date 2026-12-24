@@ -107,6 +107,7 @@ class SceneEntityTracker(
     fun update(detections: List<NormalizedBox>): List<EntityTrack> {
         val regions = mergeAdjacent(detections)
         tracks.values.forEach { it.missedFrames++ }
+        tracks.entries.removeAll { it.value.missedFrames > maxMissedFrames }
         val unmatched = tracks.values.toMutableList()
         for (region in regions.sortedByDescending { it.confidence }) {
             val candidate = unmatched
@@ -131,7 +132,6 @@ class SceneEntityTracker(
                 unmatched.remove(candidate)
             }
         }
-        tracks.entries.removeAll { it.value.missedFrames > maxMissedFrames }
         return tracks.values
             .filter { it.missedFrames == 0 }
             .map { EntityTrack(it.id, it.box, it.ageFrames, it.missedFrames) }
