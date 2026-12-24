@@ -28,7 +28,8 @@ data class PolicyOutput(
     val continuousAction: FloatArray,
     val value: Float,
     val latent: FloatArray,
-    val hiddenOut: FloatArray
+    val hiddenOut: FloatArray,
+    val temperature: Float = 1.0f
 )
 
 /**
@@ -44,7 +45,11 @@ data class Transition(
     val intrinsicReward: Float,
     val done: Boolean,
     val nextObs: NetworkObservation,
-    val hiddenIn: FloatArray
+    val hiddenIn: FloatArray,
+    /** Exact behavior-policy distribution used when this action was sampled. */
+    val behaviorProbs: FloatArray = FloatArray(0),
+    /** Temperature applied to logits when behaviorProbs was produced. */
+    val policyTemperature: Float = 1.0f
 ) {
     val totalReward: Float get() = extrinsicReward + intrinsicReward
 }
@@ -280,7 +285,8 @@ class AmgaiNetwork(
             continuousAction = cache.contOut,
             value = cache.value,
             latent = cache.latent,
-            hiddenOut = cache.hiddenOut
+            hiddenOut = cache.hiddenOut,
+            temperature = temperature.coerceAtLeast(0.15f)
         )
     }
 
@@ -356,7 +362,16 @@ class AmgaiNetwork(
             val cache = forwardWithCache(tr.obs, tr.hiddenIn)
             if (tr.done) gradHCarry.fill(0f)
 
-            val probs = cache.probs
+            val probs = if (tr.behaviorProbs.size == config.actionCount &&
+                tr.behaviorProbs.all { it.isFinite() && it >= 0f } &&
+                tr.behaviorProbs.sum() > 0f
+            ) {
+                val total = tr.behaviorProbs.sum()
+                FloatArray(config.actionCount) { i -> tr.behaviorProbs[i] / total }
+            } else {
+                cache.probs
+            }
+            val policyTemperature = tr.policyTemperature.takeIf { it.isFinite() && it >= 0.15f } ?: 1.0f
             val a = tr.actionIndex.coerceIn(0, config.actionCount - 1)
             val pA = probs[a].coerceAtLeast(1e-8f)
             val logPA = ln(pA.toDouble()).toFloat()
@@ -378,7 +393,7 @@ class AmgaiNetwork(
                 val logPi = ln(probs[i].toDouble().coerceAtLeast(1e-8)).toFloat()
                 // d(-entropy)/d(logit_i) = p_i * (log p_i + H)
                 val dEntropy = probs[i] * (logPi + ent.toFloat())
-                dLogits[i] = (dPolicy + entropyCoef * dEntropy) * invN
+                dLogits[i] = ((dPolicy + entropyCoef * dEntropy) / policyTemperature) * invN
             }
 
             // Critic value loss: 0.5 * (V - R)^2
