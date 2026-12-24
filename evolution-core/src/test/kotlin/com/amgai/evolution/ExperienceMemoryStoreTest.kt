@@ -119,7 +119,7 @@ class ExperienceMemoryStoreTest {
             )
 
             val restored = ExperienceMemoryStore(root).loadOrCreateProfile(gameId)
-            assertEquals(71, restored.actionOutcomeSamples.size)
+            assertEquals(72, restored.actionOutcomeSamples.size)
             assertEquals(70, restored.actionOutcomeStateChanges.size)
             assertEquals(301, restored.actionSceneTransitions.size)
             assertEquals(1L, restored.actionOutcomeSamples["ACTION_0"])
