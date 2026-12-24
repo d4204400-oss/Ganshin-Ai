@@ -118,7 +118,10 @@ class LearnedSkillLibrary {
             ),
             measuredOutcome
         )
-        if (stateChanged && history.isNotEmpty()) {
+        // Keep successful state transitions together as a reusable route.
+        // A no-progress observation closes the current sequence; periodic/session
+        // flushes also persist an unfinished route without imposing a fixed length.
+        if (!stateChanged && history.isNotEmpty()) {
             recordSequence(gameId, history)
             history.clear()
         }

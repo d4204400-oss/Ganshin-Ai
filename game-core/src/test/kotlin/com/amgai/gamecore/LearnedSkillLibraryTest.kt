@@ -11,9 +11,9 @@ class LearnedSkillLibraryTest {
     @Test
     fun `successful experience becomes a reusable multi-step skill`() {
         val library = LearnedSkillLibrary()
-        library.observe("game_a", 100L, ActionType.MOVE_NORTH, floatArrayOf(0.1f, 0.2f), 0.2, false)
-        library.observe("game_a", 101L, ActionType.JUMP, floatArrayOf(0.3f, 0.4f), 0.2, false)
-        library.observe("game_a", 102L, ActionType.ATTACK_SKILL, floatArrayOf(0.5f, 0.6f), 0.2, true)
+        library.observe("game_a", 100L, ActionType.MOVE_NORTH, floatArrayOf(0.1f, 0.2f), 0.2, true)
+        library.observe("game_a", 101L, ActionType.JUMP, floatArrayOf(0.3f, 0.4f), 0.2, true)
+        library.observe("game_a", 102L, ActionType.ATTACK_SKILL, floatArrayOf(0.5f, 0.6f), 0.2, false)
 
         assertEquals(1, library.size())
         val first = library.nextStep("game_a", 100L)
@@ -77,9 +77,9 @@ class LearnedSkillLibraryTest {
     @Test
     fun `learned programs can be restored after restart`() {
         val source = LearnedSkillLibrary()
-        source.observe("game_b", 7L, ActionType.MOVE_EAST, floatArrayOf(0.2f), 0.1, false)
-        source.observe("game_b", 8L, ActionType.CAM_RIGHT, floatArrayOf(0.3f), 0.1, false)
-        source.observe("game_b", 9L, ActionType.INTERACT, floatArrayOf(0.4f), 0.1, true)
+        source.observe("game_b", 7L, ActionType.MOVE_EAST, floatArrayOf(0.2f), 0.1, true)
+        source.observe("game_b", 8L, ActionType.CAM_RIGHT, floatArrayOf(0.3f), 0.1, true)
+        source.observe("game_b", 9L, ActionType.INTERACT, floatArrayOf(0.4f), 0.1, false)
 
         val restored = LearnedSkillLibrary()
         restored.restore(source.snapshot())
@@ -93,8 +93,9 @@ class LearnedSkillLibraryTest {
     @Test
     fun `different continuous controls produce distinct learned skills`() {
         val library = LearnedSkillLibrary()
-        library.observe("game_controls", 5L, ActionType.MOVE_NORTH, floatArrayOf(0.10f, 0.20f), 0.4, true)
-        library.observe("game_controls", 5L, ActionType.MOVE_NORTH, floatArrayOf(0.80f, 0.90f), 0.6, true)
+        library.observe("game_controls", 5L, ActionType.MOVE_NORTH, floatArrayOf(0.10f, 0.20f), 0.4, false)
+        library.observe("game_controls", 5L, ActionType.MOVE_NORTH, floatArrayOf(0.80f, 0.90f), 0.6, false)
+        library.flushPending("game_controls")
 
         assertEquals(2, library.size())
         val first = library.nextStep("game_controls", 5L)
@@ -107,8 +108,9 @@ class LearnedSkillLibraryTest {
     @Test
     fun `nearby continuous controls reuse a quantized skill signature`() {
         val library = LearnedSkillLibrary()
-        library.observe("game_quantized", 6L, ActionType.MOVE_EAST, floatArrayOf(0.101f), 0.2, true)
-        library.observe("game_quantized", 6L, ActionType.MOVE_EAST, floatArrayOf(0.102f), 0.3, true)
+        library.observe("game_quantized", 6L, ActionType.MOVE_EAST, floatArrayOf(0.101f), 0.2, false)
+        library.observe("game_quantized", 6L, ActionType.MOVE_EAST, floatArrayOf(0.102f), 0.3, false)
+        library.flushPending("game_quantized")
 
         assertEquals(1, library.size())
         assertEquals(0.5, library.snapshot().single().accumulatedOutcome, 1e-6)
@@ -116,7 +118,8 @@ class LearnedSkillLibraryTest {
     @Test
     fun `negative outcome experiences remain stored but are not replayed as skills`() {
         val library = LearnedSkillLibrary()
-        library.observe("game_negative", 12L, ActionType.MOVE_NORTH, floatArrayOf(0.1f), -0.8, true)
+        library.observe("game_negative", 12L, ActionType.MOVE_NORTH, floatArrayOf(0.1f), -0.8, false)
+        library.flushPending("game_negative")
 
         assertEquals(1, library.size())
         assertNull(library.nextStep("game_negative", 12L))
