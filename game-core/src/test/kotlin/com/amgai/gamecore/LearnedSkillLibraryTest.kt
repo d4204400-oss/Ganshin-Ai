@@ -479,6 +479,36 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `replay evidence counters saturate instead of wrapping`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(LearnedSkillProgram(
+            skillId = "saturated_route",
+            gameId = "saturated_game",
+            triggerSignature = 7L,
+            steps = listOf(LearnedSkillStep(
+                ActionType.MOVE_EAST,
+                expectedStateSignature = 7L,
+                nextStateSignature = 8L,
+                measuredOutcomeSum = Double.MAX_VALUE,
+                measuredOutcomeSamples = Long.MAX_VALUE
+            )),
+            accumulatedOutcome = Double.MAX_VALUE,
+            uses = Long.MAX_VALUE,
+            evidenceCount = Long.MAX_VALUE
+        )))
+
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("saturated_game", 7L)?.action)
+        library.recordReplayOutcome("saturated_game", 1.0, nextStateSignature = 8L)
+
+        val saved = library.snapshot().first { it.skillId == "saturated_route" }
+        assertEquals(Long.MAX_VALUE, saved.steps.single().measuredOutcomeSamples)
+        assertEquals(Long.MAX_VALUE, saved.uses)
+        assertEquals(Long.MAX_VALUE, saved.evidenceCount)
+        assertTrue(saved.accumulatedOutcome.isFinite())
+        assertEquals(Double.MAX_VALUE, saved.accumulatedOutcome)
+    }
+
+    @Test
     fun `learned programs can be restored after restart`() {
         val source = LearnedSkillLibrary()
         source.observe("game_b", 7L, ActionType.MOVE_EAST, floatArrayOf(0.2f), 0.1, true)
