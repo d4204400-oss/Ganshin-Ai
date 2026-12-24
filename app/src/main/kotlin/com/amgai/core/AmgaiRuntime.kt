@@ -11,6 +11,7 @@ import com.amgai.aicore.LearningEventType
 import com.amgai.aicore.ModelEngineRegistry
 import com.amgai.devengine.AutonomousDevEngine
 import com.amgai.devengine.LocalApkBuilder
+import com.amgai.evolution.ActiveGameSessionSnapshot
 import com.amgai.evolution.AutonomousEvolutionSystem
 import com.amgai.evolution.EpisodeRecord
 import com.amgai.evolution.ExperienceMemoryStore
@@ -141,6 +142,8 @@ object AmgaiRuntime {
     private var pendingSessionSteps: Int = 0
     @Volatile
     private var pendingSessionStuck: Int = 0
+    @Volatile
+    private var pendingSessionGameId: String = ""
 
     val checkpointsDir: File by lazy { File(appContext.filesDir, "checkpoints").apply { mkdirs() } }
     val activeModelFile: File by lazy { File(checkpointsDir, "amgai_active.bin") }
@@ -151,6 +154,13 @@ object AmgaiRuntime {
         if (::appContext.isInitialized) return
         appContext = context.applicationContext
         memoryStore = ExperienceMemoryStore(File(appContext.filesDir, "experience_memory"))
+        memoryStore.loadActiveSession()?.let { saved ->
+            pendingSessionGameId = saved.gameId
+            pendingSessionExt = saved.pendingExtrinsicReward
+            pendingSessionInt = saved.pendingIntrinsicReward
+            pendingSessionSteps = saved.pendingSteps
+            pendingSessionStuck = saved.pendingStuckEvents
+        }
         learnedSkillLibrary = LearnedSkillLibrary().apply {
             restore(memoryStore.loadLearnedSkillPrograms())
         }
@@ -254,6 +264,27 @@ object AmgaiRuntime {
         }
     }
 
+    private fun persistPendingSession(gameId: String) {
+        pendingSessionGameId = gameId
+        memoryStore.saveActiveSession(
+            ActiveGameSessionSnapshot(
+                gameId = gameId,
+                pendingExtrinsicReward = pendingSessionExt,
+                pendingIntrinsicReward = pendingSessionInt,
+                pendingSteps = pendingSessionSteps,
+                pendingStuckEvents = pendingSessionStuck
+            )
+        )
+    }
+
+    private fun clearPendingSession() {
+        pendingSessionExt = 0.0
+        pendingSessionInt = 0.0
+        pendingSessionSteps = 0
+        pendingSessionStuck = 0
+        memoryStore.saveActiveSession(null)
+    }
+
     fun isRealGameLoopRunning(): Boolean = realGameJob?.isActive == true
 
     /**
@@ -287,10 +318,7 @@ object AmgaiRuntime {
         synchronized(networkLock) {
             realGameController.resetSession(net, preserveDiscoveredStates = true)
         }
-        pendingSessionExt = 0.0
-        pendingSessionInt = 0.0
-        pendingSessionSteps = 0
-        pendingSessionStuck = 0
+        if (pendingSessionGameId.isBlank()) pendingSessionGameId = currentControlGameId
         lastControlStopReason = null
 
         val frameSource = object : RealGameFrameSource {
@@ -319,7 +347,7 @@ object AmgaiRuntime {
 
         realGameJob = runtimeScope.launch {
             var lastSaveMs = System.currentTimeMillis()
-            var pendingGameId = currentControlGameId
+            var pendingGameId = pendingSessionGameId.ifBlank { currentControlGameId }
             var episodeIdx = memoryStore.loadOrCreateProfile(pendingGameId).episodesPlayed + 1
 
             while (isActive) {
@@ -381,11 +409,9 @@ object AmgaiRuntime {
                             )
                         )
                     }
-                    pendingSessionExt = 0.0
-                    pendingSessionInt = 0.0
-                    pendingSessionSteps = 0
-                    pendingSessionStuck = 0
+                    clearPendingSession()
                     pendingGameId = activeGid
+                    pendingSessionGameId = activeGid
                     episodeIdx = memoryStore.loadOrCreateProfile(activeGid).episodesPlayed + 1
                     lastSaveMs = System.currentTimeMillis()
                 }
@@ -455,6 +481,7 @@ object AmgaiRuntime {
                     )
                 }
                 if (!step.stateChanged && step.dispatched) pendingSessionStuck++
+                persistPendingSession(activeGid)
 
                 if (step.adaptedBinding != null) {
                     memoryStore.saveControlBindings(activeGid, stepTracker.allBindings())
@@ -485,10 +512,7 @@ object AmgaiRuntime {
                     memoryStore.saveDiscoveredStates(activeGid, stepController.exportDiscoveredSignatures())
                     // Preserve the active observation sequence across periodic saves.
                     // Finalize it only at a game/session boundary.
-                    pendingSessionExt = 0.0
-                    pendingSessionInt = 0.0
-                    pendingSessionSteps = 0
-                    pendingSessionStuck = 0
+                    clearPendingSession()
                     lastSaveMs = System.currentTimeMillis()
                 } else if (System.currentTimeMillis() - lastSaveMs > 20_000L && pendingSessionSteps > 0) {
                     memoryStore.saveControlBindings(activeGid, stepTracker.allBindings())
@@ -514,10 +538,7 @@ object AmgaiRuntime {
                             learningType = LearningEventType.EXPERIENCE_STORAGE
                         )
                     )
-                    pendingSessionExt = 0.0
-                    pendingSessionInt = 0.0
-                    pendingSessionSteps = 0
-                    pendingSessionStuck = 0
+                    clearPendingSession()
                     lastSaveMs = System.currentTimeMillis()
                 }
 
@@ -602,10 +623,7 @@ object AmgaiRuntime {
                         )
                     }
 
-                    pendingSessionExt = 0.0
-                    pendingSessionInt = 0.0
-                    pendingSessionSteps = 0
-                    pendingSessionStuck = 0
+                    clearPendingSession()
                     memoryStore.saveControlBindings(finalGameId, finalTracker.allBindings())
                     memoryStore.saveDiscoveredStates(finalGameId, finalController.exportDiscoveredSignatures())
                     learnedSkillLibrary.flushPending(finalGameId)
@@ -704,6 +722,7 @@ object AmgaiRuntime {
     fun handleTrimMemory(level: Int) {
         saveActiveCheckpoint()
         if (::memoryStore.isInitialized && ::controlTracker.isInitialized) {
+            if (pendingSessionSteps > 0) persistPendingSession(pendingSessionGameId.ifBlank { currentControlGameId })
             memoryStore.saveControlBindings(currentControlGameId, controlTracker.allBindings())
             if (::realGameController.isInitialized) {
                 memoryStore.saveDiscoveredStates(currentControlGameId, realGameController.exportDiscoveredSignatures())

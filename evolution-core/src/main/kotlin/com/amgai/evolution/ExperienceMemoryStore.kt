@@ -30,6 +30,15 @@ data class EpisodeRecord(
     val learningType: LearningEventType
 )
 
+data class ActiveGameSessionSnapshot(
+    val gameId: String,
+    val pendingExtrinsicReward: Double,
+    val pendingIntrinsicReward: Double,
+    val pendingSteps: Int,
+    val pendingStuckEvents: Int,
+    val savedAtMs: Long = System.currentTimeMillis()
+)
+
 data class GameProfileMemory(
     val gameId: String,
     var episodesPlayed: Int = 0,
@@ -66,6 +75,7 @@ class ExperienceMemoryStore(val rootDir: File) {
     private val auditLog = File(sharedDir, "learning_audit.tsv")
     private val skillsFile = File(sharedDir, "skills.tsv")
     private val learnedProgramsFile = File(sharedDir, "learned_programs.tsv")
+    private val activeSessionFile = File(sharedDir, "active_session.tsv")
 
     private val profileCache = linkedMapOf<String, GameProfileMemory>()
 
@@ -388,6 +398,45 @@ class ExperienceMemoryStore(val rootDir: File) {
                 )
             }.getOrNull()
         }
+    }
+
+    /** Crash-recovery journal for the currently accumulating real-game episode. */
+    @Synchronized
+    fun saveActiveSession(snapshot: ActiveGameSessionSnapshot?) {
+        if (snapshot == null || snapshot.pendingSteps <= 0) {
+            atomicWriteText(activeSessionFile, "")
+            return
+        }
+        require(snapshot.gameId.isNotBlank())
+        require(snapshot.pendingExtrinsicReward.isFinite() && snapshot.pendingIntrinsicReward.isFinite())
+        require(snapshot.pendingSteps > 0 && snapshot.pendingStuckEvents >= 0)
+        atomicWriteText(
+            activeSessionFile,
+            listOf(
+                sanitizeField(snapshot.gameId),
+                snapshot.pendingExtrinsicReward.toString(),
+                snapshot.pendingIntrinsicReward.toString(),
+                snapshot.pendingSteps.toString(),
+                snapshot.pendingStuckEvents.toString(),
+                snapshot.savedAtMs.toString()
+            ).joinToString("\t") + "\n"
+        )
+    }
+
+    @Synchronized
+    fun loadActiveSession(): ActiveGameSessionSnapshot? {
+        if (!activeSessionFile.exists()) return null
+        val fields = activeSessionFile.readText().trim().split('\t')
+        if (fields.size != 6 || fields[0].isBlank()) return null
+        return runCatching {
+            val ext = fields[1].toDouble()
+            val intr = fields[2].toDouble()
+            val steps = fields[3].toInt()
+            val stuck = fields[4].toInt()
+            val savedAt = fields[5].toLong()
+            if (!ext.isFinite() || !intr.isFinite() || steps <= 0 || stuck < 0) return@runCatching null
+            ActiveGameSessionSnapshot(fields[0], ext, intr, steps, stuck, savedAt)
+        }.getOrNull()
     }
 
     @Synchronized
