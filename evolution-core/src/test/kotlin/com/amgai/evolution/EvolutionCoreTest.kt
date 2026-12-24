@@ -488,4 +488,42 @@ class EvolutionCoreTest {
         }
     }
 
+
+    @Test
+    fun `learned program recovery skips malformed steps and keeps valid route actions`() {
+        val tmp = Files.createTempDirectory("amgai_skill_recovery_").toFile()
+        try {
+            val store = ExperienceMemoryStore(tmp)
+            store.saveLearnedSkillPrograms(
+                listOf(
+                    LearnedSkillProgram(
+                        skillId = "recoverable_route",
+                        gameId = "game_recovery",
+                        triggerSignature = 77L,
+                        steps = listOf(
+                            LearnedSkillStep(ActionType.MOVE_NORTH),
+                            LearnedSkillStep(ActionType.JUMP)
+                        ),
+                        accumulatedOutcome = 0.8,
+                        evidenceCount = 2L
+                    )
+                )
+            )
+            val persisted = tmp.resolve("shared/learned_programs.tsv")
+            val damaged = persisted.readText().replaceFirst(
+                "MOVE_NORTH:",
+                "UNKNOWN_ACTION:"
+            )
+            persisted.writeText(damaged)
+
+            val recovered = ExperienceMemoryStore(tmp).loadLearnedSkillPrograms()
+                .single { it.skillId == "recoverable_route" }
+            assertEquals(1, recovered.steps.size)
+            assertEquals(ActionType.JUMP, recovered.steps.single().action)
+            assertEquals(0.8, recovered.accumulatedOutcome, 1e-6)
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
 }

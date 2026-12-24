@@ -552,16 +552,20 @@ class ExperienceMemoryStore(val rootDir: File) {
             val fields = line.split('\t')
             if (fields.size < 7) return@mapNotNull null
             runCatching {
+                // A single damaged/unknown action must not discard every other
+                // recoverable step in this persisted skill route.
                 val steps = fields[3].split('|').filter { it.isNotBlank() }.mapNotNull { raw ->
-                    val parts = raw.split(':', limit = 6)
-                    val action = ActionType.valueOf(parts[0])
-                    val vector = parts.getOrNull(1).orEmpty().split(',')
-                        .mapNotNull { value -> value.toFloatOrNull()?.takeIf { it.isFinite() } }
-                    val expectedState = parts.getOrNull(2)?.toLongOrNull()
-                    val nextState = parts.getOrNull(3)?.toLongOrNull()
-                    val outcomeSum = parts.getOrNull(4)?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
-                    val outcomeSamples = parts.getOrNull(5)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
-                    LearnedSkillStep(action, vector, expectedState, nextState, outcomeSum, outcomeSamples)
+                    runCatching {
+                        val parts = raw.split(':', limit = 6)
+                        val action = ActionType.valueOf(parts[0])
+                        val vector = parts.getOrNull(1).orEmpty().split(',')
+                            .mapNotNull { value -> value.toFloatOrNull()?.takeIf { it.isFinite() } }
+                        val expectedState = parts.getOrNull(2)?.toLongOrNull()
+                        val nextState = parts.getOrNull(3)?.toLongOrNull()
+                        val outcomeSum = parts.getOrNull(4)?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
+                        val outcomeSamples = parts.getOrNull(5)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+                        LearnedSkillStep(action, vector, expectedState, nextState, outcomeSum, outcomeSamples)
+                    }.getOrNull()
                 }
                 LearnedSkillProgram(
                     skillId = fields[0],
