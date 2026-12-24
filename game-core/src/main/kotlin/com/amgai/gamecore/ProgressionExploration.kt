@@ -307,14 +307,33 @@ class ProgressionExplorationCoordinator(
             QuestObjectiveKind.INVESTIGATE -> setOf("salient_object", "chest_or_reward", "energy_or_portal")
             else -> KNOWN_LANDMARK_LABELS
         }
-        val target = reliable
-            .filter { it.box.label in desiredLabels }
-            .minByOrNull {
+        val targetCandidates = reliable.filter { it.box.label in desiredLabels }
+        val target = if (activeObjective == QuestObjectiveKind.COLLECT) {
+            // Prefer semantically specific harvestable candidates over generic
+            // salient regions, even when a generic region happens to be nearer
+            // the reticle. Within each evidence tier, approach the centered target.
+            targetCandidates.minWithOrNull(
+                compareBy<EntityTrack> {
+                    when (it.box.label) {
+                        "resource_candidate", "collectible_candidate" -> 0
+                        "chest_or_reward" -> 1
+                        else -> 2
+                    }
+                }.thenBy {
+                    kotlin.math.hypot(
+                        (it.box.centerX - 0.5f).toDouble(),
+                        (it.box.centerY - 0.5f).toDouble()
+                    )
+                }
+            )
+        } else {
+            targetCandidates.minByOrNull {
                 kotlin.math.hypot(
                     (it.box.centerX - 0.5f).toDouble(),
                     (it.box.centerY - 0.5f).toDouble()
                 )
             }
+        }
         targetHorizontalOffset = target?.box?.centerX?.minus(0.5f)
         targetVerticalOffset = target?.box?.centerY?.minus(0.5f)
         targetApparentArea = target?.box?.let { (it.w * it.h).coerceAtLeast(0f) } ?: 0f
