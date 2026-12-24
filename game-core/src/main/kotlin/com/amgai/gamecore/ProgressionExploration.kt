@@ -240,7 +240,8 @@ class ProgressionExplorationCoordinator(
         val desiredLabels = when (activeObjective) {
             QuestObjectiveKind.DEFEAT -> setOf("enemy_or_hazard", "enemy_candidate")
             QuestObjectiveKind.COLLECT -> setOf("chest_or_reward")
-            QuestObjectiveKind.UNLOCK, QuestObjectiveKind.NAVIGATE -> setOf("energy_or_portal", "salient_object")
+            QuestObjectiveKind.UNLOCK -> setOf("energy_or_portal", "salient_object", "chest_or_reward")
+            QuestObjectiveKind.NAVIGATE -> setOf("energy_or_portal", "salient_object")
             QuestObjectiveKind.INVESTIGATE -> setOf("salient_object", "chest_or_reward", "energy_or_portal")
             else -> KNOWN_LANDMARK_LABELS
         }
