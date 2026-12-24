@@ -157,12 +157,18 @@ object AmgaiRuntime {
         appContext = context.applicationContext
         memoryStore = ExperienceMemoryStore(File(appContext.filesDir, "experience_memory"))
         memoryStore.loadActiveSession()?.let { saved ->
-            pendingSessionGameId = saved.gameId
-            pendingSessionId = saved.sessionId
-            pendingSessionExt = saved.pendingExtrinsicReward
-            pendingSessionInt = saved.pendingIntrinsicReward
-            pendingSessionSteps = saved.pendingSteps
-            pendingSessionStuck = saved.pendingStuckEvents
+            if (memoryStore.hasRecordedEpisode(saved.gameId, saved.sessionId)) {
+                // The episode ledger was committed before a crash, but the active-session
+                // journal was not cleared. Do not replay its counters into a new episode.
+                memoryStore.saveActiveSession(null)
+            } else {
+                pendingSessionGameId = saved.gameId
+                pendingSessionId = saved.sessionId
+                pendingSessionExt = saved.pendingExtrinsicReward
+                pendingSessionInt = saved.pendingIntrinsicReward
+                pendingSessionSteps = saved.pendingSteps
+                pendingSessionStuck = saved.pendingStuckEvents
+            }
         }
         learnedSkillLibrary = LearnedSkillLibrary().apply {
             restore(memoryStore.loadLearnedSkillPrograms())

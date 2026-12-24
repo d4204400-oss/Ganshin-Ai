@@ -315,7 +315,7 @@ class ExperienceMemoryStore(val rootDir: File) {
         }
         mem.episodesPlayed = count
         mem.avgReward = if (count > 0) rewardSum / count else 0.0
-        mem.bestReward = bestReward
+        mem.bestReward = if (count > 0) bestReward else Double.NEGATIVE_INFINITY
         mem.bestExploration = bestExplore
         mem.totalEnemiesDefeated = enemies
         mem.totalItemsCollected = items
@@ -464,6 +464,19 @@ class ExperienceMemoryStore(val rootDir: File) {
                     derivedFromComposition = fields.getOrNull(13)?.toBooleanStrictOrNull() ?: false
                 )
             }.getOrNull()
+        }
+    }
+
+    /** Returns whether an episode id is already committed to its game's durable ledger. */
+    @Synchronized
+    fun hasRecordedEpisode(gameId: String, episodeId: String): Boolean {
+        if (gameId.isBlank() || episodeId.isBlank()) return false
+        val file = File(gameDir(gameId), "episodes.tsv")
+        if (!file.exists()) return false
+        return file.useLines { lines ->
+            lines.drop(1).any { line ->
+                line.substringAfterLast('\t', missingDelimiterValue = "").trim() == episodeId
+            }
         }
     }
 
