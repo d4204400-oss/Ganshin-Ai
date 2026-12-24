@@ -154,8 +154,10 @@ object CheckpointIO {
 
     /** Loads the active checkpoint, falling back to its last validated backup if needed. */
     fun loadWithBackup(file: File): AmgaiNetwork {
-        val primaryFailure = runCatching { load(file) }.exceptionOrNull()
-        if (primaryFailure == null) return load(file)
+        val primaryAttempt = runCatching { load(file) }
+        if (primaryAttempt.isSuccess) return primaryAttempt.getOrThrow()
+        val primaryFailure = primaryAttempt.exceptionOrNull()
+            ?: IllegalStateException("Primary checkpoint could not be loaded")
         val backup = backupFile(file)
         try {
             return load(backup)
