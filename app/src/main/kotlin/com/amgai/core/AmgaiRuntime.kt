@@ -1278,11 +1278,24 @@ object AmgaiRuntime {
 
         return synchronized(networkLock) {
             // Activity pause is a persistence boundary, not a gameplay boundary:
-            // snapshot unfinished routes without flushing or splitting them.
+            // snapshot unfinished routes and policy transitions without flushing or splitting them.
+            val net = ModelEngineRegistry.getCoreNetworkIfLoaded()
             val memorySaved = runCatching {
                 val gameId = currentControlGameId
                 if (pendingSessionSteps > 0) {
                     persistPendingSession(pendingSessionGameId.ifBlank { gameId })
+                }
+                if (net != null && ::realGameController.isInitialized &&
+                    realGameController.pendingTransitionsCount() > 0
+                ) {
+                    // Persist non-empty in-memory experience before checkpointing.
+                    // Never write an empty journal here: a prior optimizer update may
+                    // already have cleared RAM while its new checkpoint is still pending.
+                    memoryStore.savePendingTransitions(
+                        gameId,
+                        net.totalTrainSteps,
+                        realGameController.exportPendingTransitions()
+                    )
                 }
                 memoryStore.saveControlBindings(gameId, controlTracker.allBindings())
                 if (::realGameController.isInitialized) {
@@ -1295,7 +1308,6 @@ object AmgaiRuntime {
                 true
             }.getOrDefault(false)
 
-            val net = ModelEngineRegistry.getCoreNetworkIfLoaded()
             val modelSaved = if (net != null) {
                 runCatching {
                     CheckpointIO.save(net, activeModelFile)
@@ -1371,6 +1383,18 @@ object AmgaiRuntime {
                 }
                 persistLearnedSkillPrograms()
                 val net = ModelEngineRegistry.getCoreNetworkIfLoaded()
+                if (net != null && ::realGameController.isInitialized &&
+                    realGameController.pendingTransitionsCount() > 0
+                ) {
+                    // A manual memory save must include any untrained policy batch.
+                    // Preserve an existing journal when RAM is empty; it may represent
+                    // an optimizer update whose checkpoint has not yet been committed.
+                    memoryStore.savePendingTransitions(
+                        gameId,
+                        net.totalTrainSteps,
+                        realGameController.exportPendingTransitions()
+                    )
+                }
                 if (net != null) CheckpointIO.save(net, activeModelFile)
                 check(memoryStore.verifyStorageWritable()) { "تعذر التحقق من الكتابة إلى تخزين الهاتف." }
             }
