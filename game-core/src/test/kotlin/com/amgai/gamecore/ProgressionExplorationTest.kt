@@ -1002,8 +1002,26 @@ class ProgressionExplorationTest {
             stateChanged = true,
             routeOutcome = 0.8f
         )
+        // Repeat the same measured two-step route to establish corroboration.
+        coordinator.observe(emptyList(), 0L, null, 620L)
+        coordinator.observe(
+            emptyList(), 0L, null, 621L,
+            lastAction = ActionType.MOVE_EAST,
+            actionDispatched = true,
+            outcomeMeasured = true,
+            stateChanged = true,
+            routeOutcome = 0.8f
+        )
+        coordinator.observe(
+            emptyList(), 0L, null, 622L,
+            lastAction = ActionType.MOVE_NORTH,
+            actionDispatched = true,
+            outcomeMeasured = true,
+            stateChanged = true,
+            routeOutcome = 0.8f
+        )
         val markers = coordinator.drainNewWorldMarkers()
-        assertTrue(markers.any { it.startsWith("amgai:world:path_sequence:620:") })
+        assertTrue(markers.any { it.startsWith("amgai:world:path_sequence:620:") && it.endsWith(":2:v1") })
 
         val restored = ProgressionExplorationCoordinator()
         restored.restore(emptyList(), markers)
