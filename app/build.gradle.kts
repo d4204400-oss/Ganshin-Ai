@@ -39,7 +39,8 @@ android {
             )
         }
         debug {
-            applicationIdSuffix = ".debug"
+            // Use the Firebase-registered application ID for debug builds too.
+            // A separate .debug package would require registering another Firebase Android app.
             isDebuggable = true
         }
     }
