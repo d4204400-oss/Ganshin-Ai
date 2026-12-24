@@ -442,7 +442,15 @@ class RealGameController(
         var climbAssistTriggered = false
         if (learnedStep == null && enableClimbAssist) {
             val isForwardMove = effectiveAction == ActionType.MOVE_NORTH || effectiveAction == ActionType.EXPLORE_BURST
-            if (isForwardMove && (preliminary.frontObstacleDensity > 0.34f || consecutiveStuckCount >= 2)) {
+            val blockedFront = preliminary.frontObstacleDensity > 0.34f
+            if (blockedFront && consecutiveStuckCount >= 2) {
+                // A repeated stall directly in front of a dense obstacle is stronger
+                // evidence than the sampled action: resume forward pressure so the game
+                // can enter its native climbing state, rather than cycling combat/jump.
+                effectiveAction = ActionType.MOVE_NORTH
+                climbAssistTriggered = true
+                totalClimbAssists++
+            } else if (isForwardMove && (blockedFront || consecutiveStuckCount >= 2)) {
                 // Climbing is forward joystick movement into the wall; the game enters its
                 // native climbing state automatically. No separate climb-button action.
                 climbAssistTriggered = true
