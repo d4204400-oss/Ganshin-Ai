@@ -210,6 +210,7 @@ class ProgressionExplorationCoordinator(
             activeObjectiveKey = null
             objectiveConfidence = 0f
             objectiveStableFrames = 0
+            candidateFrames.clear()
         }
         while (candidateFrames.size > 32) {
             val oldest = candidateFrames.keys.firstOrNull() ?: break
