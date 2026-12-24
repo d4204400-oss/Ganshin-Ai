@@ -420,7 +420,7 @@ class RealGameController(
         val intrinsic = if (outcomeFrameFresh) {
             network.computeIntrinsicReward(
                 latent = policy.latent,
-                actionIndex = policy.actionIndex,
+                actionIndex = effectiveAction.index,
                 nextObs = obsAfter,
                 curiosityScale = curiosityScale
             )
@@ -439,10 +439,7 @@ class RealGameController(
             } else {
                 learnedSkillLibrary.recordReplayOutcome(
                     gameId = gameId,
-                    // Intrinsic reward is computed from the policy latent/action pair,
-                    // not from the replayed skill step. Score the replay using measured
-                    // visual outcome only to avoid crediting it for an unrelated action.
-                    measuredOutcome = extReward.toDouble()
+                    measuredOutcome = (extReward + intrinsic).toDouble()
                 )
             }
             // Do not pair an overridden action with the sampled policy's log probability.

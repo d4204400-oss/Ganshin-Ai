@@ -166,8 +166,9 @@ class LearnedSkillLibraryTest {
 
         assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_adaptive", 44L)?.action)
         library.recordReplayOutcome("game_adaptive", -3.0)
-        assertNull(library.nextStep("game_adaptive", 44L))
 
+        // The only step was measured, so the replay is finalized without waiting
+        // for another gameplay tick to arrive.
         val updated = library.snapshot().single()
         assertEquals(1L, updated.uses)
         assertEquals(-1.0, updated.accumulatedOutcome, 1e-6)

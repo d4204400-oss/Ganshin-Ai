@@ -115,10 +115,23 @@ class LearnedSkillLibrary {
         if (!measuredOutcome.isFinite()) return
         val skillId = activeSkillByGame[gameId] ?: return
         val active = programs[skillId] ?: return
-        programs[skillId] = active.copy(
+        val updated = active.copy(
             accumulatedOutcome = active.accumulatedOutcome + measuredOutcome,
             updatedAtMs = System.currentTimeMillis()
         )
+        val nextIndex = activeStepByGame[gameId] ?: 0
+        if (nextIndex >= active.steps.size) {
+            // The final dispatched step has a measured result: close the replay now,
+            // so a session ending immediately afterward cannot leave its use uncounted.
+            programs[skillId] = updated.copy(uses = updated.uses + 1)
+            val trigger = activeTriggerByGame[gameId] ?: active.triggerSignature
+            completedByTrigger.getOrPut(TriggerKey(gameId, trigger)) { mutableSetOf() }.add(skillId)
+            activeSkillByGame.remove(gameId)
+            activeStepByGame.remove(gameId)
+            activeTriggerByGame.remove(gameId)
+        } else {
+            programs[skillId] = updated
+        }
     }
 
     @Synchronized
