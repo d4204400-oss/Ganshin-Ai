@@ -427,8 +427,14 @@ class ProgressionExplorationCoordinator(
         // A lone target disappearance after an aligned interaction is useful evidence.
         // Multiple simultaneous disappearances are more consistent with a camera pan,
         // scene transition, or broad occlusion, so they must not be credited as collection.
+        val cameraMotionLikely = scene?.motionEnergy?.let {
+            it.isFinite() && it >= 0.045f
+        } == true
         val disappearedResource = disappearanceEvents
-            .takeIf { it.size == 1 }
+            // A single disappearance is not sufficient when broad frame motion
+            // suggests a camera pan or transition; retain the pending interaction
+            // until its normal confirmation window expires.
+            .takeIf { it.size == 1 && !cameraMotionLikely }
             ?.firstOrNull { event ->
                 event.trackId == pendingResourceInteractionTrackId &&
                     event.confidence >= RESOURCE_EVIDENCE_CONFIDENCE
