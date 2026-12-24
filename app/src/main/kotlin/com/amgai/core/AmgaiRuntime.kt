@@ -233,6 +233,38 @@ object AmgaiRuntime {
                 val previousGameId = currentControlGameId
                 val previousController = realGameController
                 val previousTracker = controlTracker
+
+                // Do not discard the old game's partial online-training batch when
+                // switching profiles. Finish it against the same network before the
+                // controller instance is replaced, then persist an explicit audit row.
+                val activeNetwork = ModelEngineRegistry.getCoreNetworkIfLoaded()
+                if (activeNetwork != null) {
+                    val flushed = previousController.flushTrainingBatch(activeNetwork, realGameTrainEnabled)
+                    if (flushed.first) {
+                        val checkpointSaved = saveActiveCheckpoint()
+                        memoryStore.recordAudit(
+                            LearningAuditRecord(
+                                timestampMs = System.currentTimeMillis(),
+                                type = LearningEventType.WEIGHT_TRAINING,
+                                gameId = previousGameId,
+                                step = activeNetwork.totalTrainSteps,
+                                weightL2Delta = flushed.third,
+                                loss = flushed.second,
+                                reward = 0.0,
+                                note = "foreground_game_switch_batch_flush;checkpoint_saved=$checkpointSaved"
+                            )
+                        )
+                        if (!checkpointSaved) {
+                            updateStatus {
+                                it.copy(
+                                    hasProblem = true,
+                                    problemMessage = "تم تدريب دفعة اللعبة السابقة، لكن تعذر حفظ نقطة الاستعادة بعد تبديل اللعبة."
+                                )
+                            }
+                        }
+                    }
+                }
+
                 memoryStore.saveControlBindings(previousGameId, previousTracker.allBindings())
                 memoryStore.saveDiscoveredStates(previousGameId, previousController.exportDiscoveredSignatures())
                 learnedSkillLibrary.flushPending(previousGameId)
