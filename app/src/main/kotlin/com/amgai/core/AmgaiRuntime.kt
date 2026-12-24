@@ -273,6 +273,12 @@ object AmgaiRuntime {
         }
     }
 
+    private fun recordEpisodeOrThrow(record: EpisodeRecord) {
+        check(memoryStore.recordEpisode(record)) {
+            "تعذر تثبيت سجل حلقة اللعب؛ ستبقى جلسة الاستعادة محفوظة لإعادة المحاولة."
+        }
+    }
+
     private fun persistPendingSession(gameId: String) {
         pendingSessionGameId = gameId
         memoryStore.saveActiveSession(
@@ -401,7 +407,7 @@ object AmgaiRuntime {
                 // that produced it, even if the foreground game changed while waiting.
                 if (activeGid != pendingGameId) {
                     if (pendingSessionSteps > 0) {
-                        memoryStore.recordEpisode(
+                        recordEpisodeOrThrow(
                             EpisodeRecord(
                                 timestampMs = System.currentTimeMillis(),
                                 gameId = pendingGameId,
@@ -508,7 +514,7 @@ object AmgaiRuntime {
                     // Persist a non-destructive view of the unfinished observation tail.
                     // Do not close the route at a training checkpoint.
                     memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
-                    memoryStore.recordEpisode(
+                    recordEpisodeOrThrow(
                         EpisodeRecord(
                             timestampMs = System.currentTimeMillis(),
                             gameId = activeGid,
@@ -536,7 +542,7 @@ object AmgaiRuntime {
                     // Persist a non-destructive view of the unfinished observation tail.
                     // Do not close the route at a periodic checkpoint.
                     memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
-                    memoryStore.recordEpisode(
+                    recordEpisodeOrThrow(
                         EpisodeRecord(
                             timestampMs = System.currentTimeMillis(),
                             gameId = activeGid,
@@ -639,7 +645,7 @@ object AmgaiRuntime {
                     // Commit the episode only after all artifacts it depends on are durable.
                     // The stable session id makes a retry safe if clearing the journal fails.
                     if (pendingSessionSteps > 0) {
-                        memoryStore.recordEpisode(
+                        recordEpisodeOrThrow(
                             EpisodeRecord(
                                 timestampMs = System.currentTimeMillis(),
                                 gameId = finalGameId,
