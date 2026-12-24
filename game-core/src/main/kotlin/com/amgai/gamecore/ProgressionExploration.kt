@@ -41,6 +41,7 @@ class ProgressionExplorationCoordinator(
     private var objectiveConfidence = 0f
     private var targetHorizontalOffset: Float? = null
     private var targetVerticalOffset: Float? = null
+    private var targetInteractionAligned = false
     private var objectiveStableFrames = 0
 
     @Synchronized
@@ -106,6 +107,7 @@ class ProgressionExplorationCoordinator(
     @Synchronized
     fun guidance(): GameplayGuidance {
         val bias = FloatArray(ActionType.COUNT)
+        targetInteractionAligned = false
         when (activeObjective) {
             QuestObjectiveKind.NAVIGATE -> {
                 bias[ActionType.MOVE_NORTH.index] += 0.18f
@@ -122,8 +124,10 @@ class ProgressionExplorationCoordinator(
                 bias[ActionType.MOVE_NORTH.index] += 0.06f
             }
             QuestObjectiveKind.COLLECT -> {
-                bias[ActionType.INTERACT.index] += 0.22f
-                bias[ActionType.EXPLORE_BURST.index] += 0.10f
+                // Search/move toward a visually tracked collectible first. Interaction
+                // is added only below when a reliable target is actually centered.
+                bias[ActionType.EXPLORE_BURST.index] += 0.12f
+                bias[ActionType.MOVE_NORTH.index] += 0.06f
             }
             QuestObjectiveKind.INVESTIGATE -> {
                 bias[ActionType.EXPLORE_BURST.index] += 0.18f
@@ -159,6 +163,7 @@ class ProgressionExplorationCoordinator(
                 offset < -0.12f -> bias[ActionType.CAM_UP.index] += 0.08f
             }
         }
+        if (targetInteractionAligned) bias[ActionType.INTERACT.index] += 0.22f
         return GameplayGuidance(
             actionBias = bias,
             activeObjective = activeObjective,
@@ -274,6 +279,17 @@ class ProgressionExplorationCoordinator(
             }
         targetHorizontalOffset = target?.box?.centerX?.minus(0.5f)
         targetVerticalOffset = target?.box?.centerY?.minus(0.5f)
+        if (target != null && (
+                activeObjective == QuestObjectiveKind.COLLECT ||
+                    activeObjective == QuestObjectiveKind.INTERACT ||
+                    activeObjective == QuestObjectiveKind.UNLOCK ||
+                    activeObjective == QuestObjectiveKind.INVESTIGATE
+            ) && kotlin.math.abs(targetHorizontalOffset ?: 1f) <= 0.12f &&
+            kotlin.math.abs(targetVerticalOffset ?: 1f) <= 0.16f
+        ) {
+            // Do not spam interact while the objective is only textual or off-target.
+            targetInteractionAligned = true
+        }
 
         reliable.asSequence()
             .filter { it.box.label in KNOWN_LANDMARK_LABELS }
