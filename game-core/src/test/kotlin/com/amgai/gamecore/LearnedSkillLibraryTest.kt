@@ -1027,6 +1027,48 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `active multi-step replay resumes after snapshot restoration without duplicating outcomes`() {
+        val original = LearnedSkillLibrary()
+        original.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "resume_route",
+                gameId = "game_resume",
+                triggerSignature = 10L,
+                steps = listOf(
+                    LearnedSkillStep(
+                        ActionType.MOVE_EAST,
+                        expectedStateSignature = 10L,
+                        nextStateSignature = 11L
+                    ),
+                    LearnedSkillStep(
+                        ActionType.JUMP,
+                        expectedStateSignature = 11L,
+                        nextStateSignature = 12L
+                    )
+                ),
+                accumulatedOutcome = 0.5
+            )
+        ))
+
+        assertEquals(ActionType.MOVE_EAST, original.nextStep("game_resume", 10L)?.action)
+        original.recordReplayOutcome("game_resume", 0.2, nextStateSignature = 11L)
+
+        // This is the exact durable view serialized by ExperienceMemoryStore.
+        val durableSnapshot = original.snapshot()
+        assertTrue(durableSnapshot.any { it.skillId.startsWith("__active_replay__") })
+        val restored = LearnedSkillLibrary().apply { restore(durableSnapshot) }
+
+        assertEquals(ActionType.JUMP, restored.nextStep("game_resume", 11L)?.action)
+        restored.recordReplayOutcome("game_resume", 0.3, nextStateSignature = 12L)
+
+        val completed = restored.snapshot().single { it.skillId == "resume_route" }
+        assertEquals(1L, completed.uses)
+        assertEquals(1L, completed.evidenceCount)
+        assertEquals(1.0, completed.accumulatedOutcome, 1e-6)
+        assertTrue(restored.snapshot().none { it.skillId.startsWith("__active_replay__") })
+    }
+
+    @Test
     fun `least tried route remains explorable after a negative measured outcome`() {
         val library = LearnedSkillLibrary()
         library.restore(listOf(
