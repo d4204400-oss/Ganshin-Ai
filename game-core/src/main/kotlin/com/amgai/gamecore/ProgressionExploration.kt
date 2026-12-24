@@ -34,6 +34,8 @@ class ProgressionExplorationCoordinator(
     private val questMarkers = linkedSetOf<String>()
     private val discoveredResourceMarkers = linkedSetOf<String>()
     private val likelyCollectedResourceMarkers = linkedSetOf<String>()
+    private data class RouteEvidence(var samples: Int = 0, var rewardSum: Double = 0.0)
+    private val routeEvidence = linkedMapOf<Pair<Long, ActionType>, RouteEvidence>()
     private val candidateFrames = linkedMapOf<String, Int>()
     private var lastTextFrameTimestamp = Long.MIN_VALUE
     private var lastWorldSignature: Long? = null
@@ -90,6 +92,9 @@ class ProgressionExplorationCoordinator(
         }
         worldHistory.filter { it.startsWith(WORLD_PREFIX) }.forEach { marker ->
             landmarkMarkers.add(marker)
+            if (marker.startsWith(WORLD_PREFIX + "path_edge:")) {
+                restoreRouteEvidence(marker)
+            }
             when {
                 marker.startsWith(WORLD_PREFIX + "resource:seen:") ->
                     discoveredResourceMarkers.add(marker)
@@ -119,19 +124,25 @@ class ProgressionExplorationCoordinator(
         stateSignature: Long?,
         lastAction: ActionType? = null,
         actionDispatched: Boolean = false,
-        outcomeMeasured: Boolean = false
+        outcomeMeasured: Boolean = false,
+        stateChanged: Boolean = false,
+        routeOutcome: Float = 0f
     ): GameplayGuidance {
         if (textFrameTimestampMs > 0L && textFrameTimestampMs != lastTextFrameTimestamp) {
             lastTextFrameTimestamp = textFrameTimestampMs
             observeTextFrame(recognizedText)
         }
-        observeWorld(scene, stateSignature, lastAction, actionDispatched, outcomeMeasured)
+        observeWorld(
+            scene, stateSignature, lastAction, actionDispatched, outcomeMeasured,
+            stateChanged, routeOutcome
+        )
         return guidance()
     }
 
     @Synchronized
     fun guidance(): GameplayGuidance {
         val bias = FloatArray(ActionType.COUNT)
+        applyRememberedRouteBias(bias)
         when (activeObjective) {
             QuestObjectiveKind.NAVIGATE -> {
                 bias[ActionType.MOVE_NORTH.index] += 0.18f
@@ -314,7 +325,9 @@ class ProgressionExplorationCoordinator(
         stateSignature: Long?,
         lastAction: ActionType?,
         actionDispatched: Boolean,
-        outcomeMeasured: Boolean
+        outcomeMeasured: Boolean,
+        stateChanged: Boolean,
+        routeOutcome: Float
     ) {
         pendingResourceInteractionAge++
         targetInteractionAligned = false
@@ -331,6 +344,12 @@ class ProgressionExplorationCoordinator(
             if (previous != null && previous != stateSignature) {
                 val edge = WORLD_PREFIX + "edge:" + previous + ">" + stateSignature
                 if (landmarkMarkers.add(edge)) pendingWorldMarkers.add(edge)
+                if (actionDispatched && outcomeMeasured && lastAction != null) {
+                    recordRouteEvidence(
+                        previous, lastAction, stateSignature,
+                        routeOutcome, stateChanged
+                    )
+                }
                 repeatedWorldFrames = 0
             } else if (previous == stateSignature) {
                 repeatedWorldFrames = (repeatedWorldFrames + 1).coerceAtMost(MAX_REPEATED_WORLD_FRAMES)
@@ -468,6 +487,68 @@ class ProgressionExplorationCoordinator(
         trimMarkerSets()
     }
 
+    private fun recordRouteEvidence(
+        from: Long,
+        action: ActionType,
+        to: Long,
+        measuredOutcome: Float,
+        stateChanged: Boolean
+    ) {
+        val key = from to action
+        val evidence = routeEvidence.getOrPut(key) { RouteEvidence() }
+        val normalizedReward = (measuredOutcome.takeIf { it.isFinite() } ?: 0f)
+            .coerceIn(-1f, 1f)
+        val adjustedReward = (normalizedReward + if (stateChanged) ROUTE_STATE_CHANGE_BONUS else 0f)
+            .coerceIn(-1f, 1f)
+        evidence.samples += 1
+        evidence.rewardSum += adjustedReward.toDouble()
+        val cumulativeBucket = (evidence.rewardSum * ROUTE_REWARD_SCALE).toInt()
+        val marker = WORLD_PREFIX + "path_edge:" + from + ":" + action.index + ":" +
+            to + ":" + cumulativeBucket + ":" + evidence.samples
+        if (landmarkMarkers.add(marker)) pendingWorldMarkers.add(marker)
+        trimRouteEvidence()
+    }
+
+    private fun restoreRouteEvidence(marker: String) {
+        val parts = marker.removePrefix(WORLD_PREFIX + "path_edge:").split(':')
+        if (parts.size != 6) return
+        val from = parts[0].toLongOrNull() ?: return
+        val actionIndex = parts[1].toIntOrNull() ?: return
+        val action = ActionType.values().getOrNull(actionIndex) ?: return
+        val cumulativeBucket = parts[4].toIntOrNull() ?: return
+        val samples = parts[5].toIntOrNull()?.coerceAtLeast(1) ?: return
+        val evidence = routeEvidence.getOrPut(from to action) { RouteEvidence() }
+        if (samples > evidence.samples) {
+            evidence.samples = samples
+            evidence.rewardSum = cumulativeBucket.toDouble() / ROUTE_REWARD_SCALE
+        }
+    }
+
+    private fun applyRememberedRouteBias(bias: FloatArray) {
+        val signature = lastWorldSignature ?: return
+        val candidates = routeEvidence.filterKeys { it.first == signature }
+        if (candidates.isEmpty()) return
+        val best = candidates.maxByOrNull { (_, evidence) ->
+            val mean = evidence.rewardSum / evidence.samples.coerceAtLeast(1)
+            val uncertainty = ROUTE_EXPLORATION_BONUS /
+                kotlin.math.sqrt(evidence.samples.toDouble().coerceAtLeast(1.0))
+            mean + uncertainty
+        } ?: return
+        val evidence = best.value
+        val mean = (evidence.rewardSum / evidence.samples.coerceAtLeast(1)).toFloat()
+        val confidence = evidence.samples.toFloat() / (evidence.samples + ROUTE_CONFIDENCE_PRIOR)
+        val softPreference = (ROUTE_MAX_ACTION_BIAS * (0.35f + 0.65f * confidence) *
+            (0.5f + mean.coerceIn(-1f, 1f) * 0.5f)).coerceIn(0f, ROUTE_MAX_ACTION_BIAS)
+        bias[best.key.second.index] += softPreference
+    }
+
+    private fun trimRouteEvidence() {
+        while (routeEvidence.size > maxRememberedSignatures) {
+            val oldest = routeEvidence.keys.firstOrNull() ?: break
+            routeEvidence.remove(oldest)
+        }
+    }
+
     private fun resourceMarkerFor(entity: EntityTrack, stateSignature: Long?): String {
         val x = (entity.box.centerX * 10f).toInt().coerceIn(0, 10)
         val y = (entity.box.centerY * 10f).toInt().coerceIn(0, 10)
@@ -565,6 +646,7 @@ class ProgressionExplorationCoordinator(
         while (likelyCollectedResourceMarkers.size > maxRememberedSignatures * 2) {
             likelyCollectedResourceMarkers.remove(likelyCollectedResourceMarkers.firstOrNull() ?: break)
         }
+        trimRouteEvidence()
     }
 
     private fun trimSignatures() {
@@ -585,6 +667,11 @@ class ProgressionExplorationCoordinator(
         private const val MAX_REPEATED_WORLD_FRAMES = 32
         private const val RESOURCE_EVIDENCE_CONFIDENCE = 0.60f
         private const val RESOURCE_CONFIRMATION_WINDOW = 4
+        private const val ROUTE_REWARD_SCALE = 100
+        private const val ROUTE_STATE_CHANGE_BONUS = 0.10f
+        private const val ROUTE_EXPLORATION_BONUS = 0.12
+        private const val ROUTE_CONFIDENCE_PRIOR = 3f
+        private const val ROUTE_MAX_ACTION_BIAS = 0.14f
         private const val MIN_TARGET_AREA = 0.0001f
         private const val APPROACH_PROGRESS_EPSILON = 0.08f
         private const val MIN_TEXT_CONFIDENCE = 0.68f
