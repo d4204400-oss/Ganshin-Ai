@@ -67,11 +67,25 @@ internal fun contextualGameplayBias(
     gameplayGuidance: GameplayGuidance = GameplayGuidance()
 ): FloatArray {
     val bias = FloatArray(ActionType.COUNT)
-    val trackedHostile = analysis.trackedEntities.any {
+    val trackedHostiles = analysis.trackedEntities.filter {
         it.ageFrames >= 2 &&
             it.missedFrames == 0 &&
             it.box.confidence >= 0.54f &&
             (it.box.label == "enemy_or_hazard" || it.box.label == "enemy_candidate")
+    }
+    val trackedHostile = trackedHostiles.isNotEmpty()
+
+    // Genshin keeps the controlled character near the screen centre. A tracked
+    // hostile farther from that anchor is evidence to begin an attack sooner,
+    // rather than walking into contact range before the policy considers combat.
+    // This is a soft preference: movement and every other action remain available.
+    val nearestHostileDistance = trackedHostiles.minOfOrNull {
+        hypot((it.box.centerX - 0.5f).toDouble(), (it.box.centerY - 0.5f).toDouble()).toFloat()
+    }
+    if (nearestHostileDistance != null) {
+        val rangedOpportunity = ((nearestHostileDistance - 0.12f) / 0.34f).coerceIn(0f, 1f)
+        bias[ActionType.ATTACK_NORMAL.index] += 0.35f + 0.55f * rangedOpportunity
+        bias[ActionType.ATTACK_SKILL.index] += 0.20f + 0.35f * rangedOpportunity
     }
 
     // A quest objective is contextual evidence, not proof that an enemy is
