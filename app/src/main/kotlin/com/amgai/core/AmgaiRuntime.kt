@@ -516,6 +516,20 @@ object AmgaiRuntime {
 
         val net = ensureCoreNetworkLoaded()
         synchronized(networkLock) {
+            // Restore the exact untrained policy batch before any reset or new action.
+            if (realGameController.pendingTransitionsCount() == 0) {
+                val restored = runCatching {
+                    memoryStore.loadPendingTransitions(currentControlGameId).also {
+                        if (it.isNotEmpty()) realGameController.restorePendingTransitions(it, net)
+                    }
+                }
+                if (restored.isFailure) {
+                    val hint = "تعذر التحقق من دفعة التعلم المحفوظة؛ أُوقف التشغيل لحماية بيانات النموذج."
+                    lastControlStopReason = hint
+                    updateStatus { it.copy(hasProblem = true, problemMessage = hint, realLoopHint = hint) }
+                    return false to hint
+                }
+            }
             // A previous stop may have failed while flushing. Retry that batch before
             // resetSession clears per-session controller state or a new game is attached.
             val pendingFlush = runCatching {
@@ -554,6 +568,9 @@ object AmgaiRuntime {
                 lastControlStopReason = hint
                 updateStatus { it.copy(hasProblem = true, problemMessage = hint, realLoopHint = hint) }
                 return false to hint
+            }
+            if (realGameController.pendingTransitionsCount() == 0) {
+                memoryStore.savePendingTransitions(currentControlGameId, emptyList())
             }
             realGameController.resetSession(net, preserveDiscoveredStates = true)
         }
@@ -860,6 +877,14 @@ object AmgaiRuntime {
                 // Commit the reward/step journal first so a crash during the larger
                 // learned-skill snapshot cannot leave the measured action unaccounted for.
                 persistPendingSession(activeGid)
+                // Persist every measured policy transition before the next gameplay tick.
+                // The journal is cleared only after a successful model checkpoint.
+                if (!step.trainedNow) {
+                    memoryStore.savePendingTransitions(
+                        activeGid,
+                        stepController.exportPendingTransitions()
+                    )
+                }
                 persistLearnedSkillPrograms()
 
                 if (step.adaptedBinding != null) {
@@ -869,6 +894,8 @@ object AmgaiRuntime {
                 if (step.trainedNow) {
 
                     if (!saveActiveCheckpoint()) {
+                        // The old durable batch journal is deliberately retained: the
+                        // checkpoint still contains pre-update weights and can replay it.
                         // Keep the active-session journal intact; never mark this trained
                         // episode complete until its model weights are durably checkpointed.
                         lastControlStopReason = "تعذر حفظ أوزان النموذج؛ بقي سجل الجلسة محفوظاً للاستعادة."
@@ -882,6 +909,9 @@ object AmgaiRuntime {
                         }
                         break
                     }
+                    // The optimizer update and model checkpoint are now durable; retire
+                    // the corresponding transition journal only after that checkpoint succeeds.
+                    memoryStore.savePendingTransitions(activeGid, emptyList())
                     // Record each genuine online optimizer update separately from experience storage.
                     // Audit failure must not invalidate already-checkpointed model weights.
                     runCatching {
@@ -1058,6 +1088,11 @@ object AmgaiRuntime {
                         if (!checkpointSaved) {
                             throw IllegalStateException("تعذر حفظ نقطة استعادة النموذج.")
                         }
+                    }
+                    if (finalController.pendingTransitionsCount() == 0) {
+                        memoryStore.savePendingTransitions(finalGameId, emptyList())
+                    } else {
+                        memoryStore.savePendingTransitions(finalGameId, finalController.exportPendingTransitions())
                     }
                     if (trained && net != null) {
                         // Include the final partial batch in the durable audit trail too.
