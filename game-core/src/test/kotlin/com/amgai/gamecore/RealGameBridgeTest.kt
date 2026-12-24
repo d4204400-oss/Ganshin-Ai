@@ -383,4 +383,40 @@ class RealGameBridgeTest {
         assertEquals(null, recoveryProgressReward(Float.NaN, 0.10f))
     }
 
+    @Test
+    fun `combat approaches small targets and increases attacks as tracked target grows`() {
+        fun target(size: Float) = EntityTrack(
+            id = 77L,
+            box = NormalizedBox(
+                x = 0.5f - size / 2f,
+                y = 0.5f - size / 2f,
+                w = size,
+                h = size,
+                label = "enemy_candidate",
+                confidence = 0.82f
+            ),
+            ageFrames = 4,
+            missedFrames = 0
+        )
+
+        val distant = combatEngagementBias(listOf(target(0.06f)))
+        val approached = combatEngagementBias(listOf(target(0.22f)))
+        assertTrue(distant[ActionType.MOVE_NORTH.index] > approached[ActionType.MOVE_NORTH.index])
+        assertTrue(distant[ActionType.ATTACK_NORMAL.index] < approached[ActionType.ATTACK_NORMAL.index])
+        assertTrue(distant[ActionType.ATTACK_SKILL.index] < approached[ActionType.ATTACK_SKILL.index])
+    }
+
+    @Test
+    fun `combat alignment combines camera and lateral movement for off-center target`() {
+        val target = EntityTrack(
+            id = 78L,
+            box = NormalizedBox(0.72f, 0.42f, 0.10f, 0.12f, "enemy_or_hazard", 0.80f),
+            ageFrames = 3,
+            missedFrames = 0
+        )
+        val bias = combatEngagementBias(listOf(target))
+        assertTrue(bias[ActionType.CAM_RIGHT.index] > 0f)
+        assertTrue(bias[ActionType.MOVE_EAST.index] > 0f)
+    }
+
 }
