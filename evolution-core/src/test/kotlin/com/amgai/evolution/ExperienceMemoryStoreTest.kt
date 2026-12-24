@@ -80,4 +80,57 @@ class ExperienceMemoryStoreTest {
         }
     }
 
+
+    @Test
+    fun `action outcome evidence beyond former limits survives reload and counters saturate`() {
+        val root = Files.createTempDirectory("amgai-action-outcome-memory").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val gameId = "genshin_impact"
+            repeat(70) { index ->
+                store.recordActionOutcome(
+                    gameId = gameId,
+                    actionName = "ACTION_$index",
+                    measuredReward = 0.25,
+                    stateChanged = true
+                )
+            }
+            val transitions = (0 until 300).map { index ->
+                "zone_$index" to "state_$index"
+            }
+            store.recordActionOutcome(
+                gameId = gameId,
+                actionName = "ACTION_TRANSITIONS",
+                measuredReward = 0.5,
+                stateChanged = false,
+                sceneTransitions = transitions
+            )
+
+            val profile = store.loadOrCreateProfile(gameId)
+            profile.actionOutcomeSamples["ACTION_SATURATE"] = Long.MAX_VALUE
+            profile.actionOutcomeStateChanges["ACTION_SATURATE"] = Long.MAX_VALUE
+            profile.actionSceneTransitions["ACTION_SATURATE.zone.state"] = Long.MAX_VALUE
+            store.recordActionOutcome(
+                gameId = gameId,
+                actionName = "ACTION_SATURATE",
+                measuredReward = 0.1,
+                stateChanged = true,
+                sceneTransitions = listOf("zone" to "state")
+            )
+
+            val restored = ExperienceMemoryStore(root).loadOrCreateProfile(gameId)
+            assertEquals(71, restored.actionOutcomeSamples.size)
+            assertEquals(70, restored.actionOutcomeStateChanges.size)
+            assertEquals(301, restored.actionSceneTransitions.size)
+            assertEquals(1L, restored.actionOutcomeSamples["ACTION_0"])
+            assertEquals(1L, restored.actionOutcomeSamples["ACTION_69"])
+            assertEquals(1L, restored.actionSceneTransitions["ACTION_TRANSITIONS.zone_299.state_299"])
+            assertEquals(Long.MAX_VALUE, restored.actionOutcomeSamples["ACTION_SATURATE"])
+            assertEquals(Long.MAX_VALUE, restored.actionOutcomeStateChanges["ACTION_SATURATE"])
+            assertEquals(Long.MAX_VALUE, restored.actionSceneTransitions["ACTION_SATURATE.zone.state"])
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
 }
