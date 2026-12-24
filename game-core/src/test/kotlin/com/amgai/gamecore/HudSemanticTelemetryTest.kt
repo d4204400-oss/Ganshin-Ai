@@ -1,0 +1,48 @@
+package com.amgai.gamecore
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HudSemanticTelemetryTest {
+    private fun line(text: String): RecognizedText = RecognizedText(
+        text = text,
+        box = NormalizedBox(
+            x = 0.1f,
+            y = 0.1f,
+            w = 0.2f,
+            h = 0.03f,
+            label = "recognized_text",
+            confidence = 1f
+        )
+    )
+
+    @Test
+    fun `interaction prompt contributes a low semantic signal`() {
+        assertEquals(0.25f, hudSemanticSignal(listOf(line("Interact"))), 1e-6f)
+    }
+
+    @Test
+    fun `combat and numeric HUD categories contribute distinct signals`() {
+        assertEquals(0.50f, hudSemanticSignal(listOf(line("Boss"))), 1e-6f)
+        assertEquals(0.75f, hudSemanticSignal(listOf(line("Level 12"))), 1e-6f)
+        assertEquals(1.0f, hudSemanticSignal(listOf(line("75%"))), 1e-6f)
+    }
+
+    @Test
+    fun `unknown OCR and repeated category lines do not inflate semantic signal`() {
+        assertEquals(0f, hudSemanticSignal(listOf(line("unrecognized words"))), 1e-6f)
+        assertEquals(
+            0.50f,
+            hudSemanticSignal(listOf(line("Boss"), line("HP"), line("unrecognized words"))),
+            1e-6f
+        )
+    }
+
+    @Test
+    fun `multiple distinct HUD categories are combined deterministically`() {
+        val signal = hudSemanticSignal(listOf(line("Interact"), line("Boss"), line("75%")))
+        assertEquals((0.25f + 0.50f + 1.0f) / 3f, signal, 1e-6f)
+        assertTrue(signal in 0f..1f)
+    }
+}
