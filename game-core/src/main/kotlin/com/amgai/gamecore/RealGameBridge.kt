@@ -459,7 +459,7 @@ class RealGameController(
                     }
                 }
                 climbAssistTriggered = effectiveAction == ActionType.MOVE_NORTH
-                totalClimbAssists++
+                if (climbAssistTriggered) totalClimbAssists++
             }
         }
 
