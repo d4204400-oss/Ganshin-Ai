@@ -39,6 +39,7 @@ class ProgressionExplorationCoordinator(
     private var activeObjectiveKey: String? = null
     private var objectiveEpoch = 0
     private var objectiveConfidence = 0f
+    private var targetHorizontalOffset: Float? = null
     private var objectiveStableFrames = 0
 
     @Synchronized
@@ -132,6 +133,18 @@ class ProgressionExplorationCoordinator(
                 bias[ActionType.MOVE_NORTH.index] += 0.05f
             }
         }
+        targetHorizontalOffset?.let { offset ->
+            when {
+                offset > 0.12f -> bias[ActionType.CAM_RIGHT.index] += 0.10f
+                offset < -0.12f -> bias[ActionType.CAM_LEFT.index] += 0.10f
+                activeObjective in setOf(
+                    QuestObjectiveKind.INTERACT,
+                    QuestObjectiveKind.UNLOCK,
+                    QuestObjectiveKind.COLLECT,
+                    QuestObjectiveKind.INVESTIGATE
+                ) -> bias[ActionType.INTERACT.index] += 0.12f
+            }
+        }
         return GameplayGuidance(
             actionBias = bias,
             activeObjective = activeObjective,
@@ -215,19 +228,36 @@ class ProgressionExplorationCoordinator(
             lastWorldSignature = stateSignature
         }
         val trackedEntities = scene?.trackedEntities.orEmpty()
-        trackedEntities.asSequence()
-            .filter { it.missedFrames == 0 && it.ageFrames >= 2 && it.box.confidence >= 0.54f }
-            .map { it.box.label }
-            .filter { it in KNOWN_LANDMARK_LABELS }
-            .distinct()
-            .forEach { label ->
-                val entity = trackedEntities.firstOrNull {
-                    it.missedFrames == 0 && it.ageFrames >= 2 &&
-                        it.box.confidence >= 0.54f && it.box.label == label
-                } ?: return@forEach
+        val reliable = trackedEntities.filter {
+            it.missedFrames == 0 && it.ageFrames >= 2 && it.box.confidence >= 0.54f
+        }
+        val desiredLabels = when (activeObjective) {
+            QuestObjectiveKind.DEFEAT -> setOf("enemy_or_hazard", "enemy_candidate")
+            QuestObjectiveKind.COLLECT -> setOf("chest_or_reward")
+            QuestObjectiveKind.UNLOCK, QuestObjectiveKind.NAVIGATE -> setOf("energy_or_portal", "salient_object")
+            QuestObjectiveKind.INVESTIGATE -> setOf("salient_object", "chest_or_reward", "energy_or_portal")
+            else -> KNOWN_LANDMARK_LABELS
+        }
+        val target = reliable
+            .filter { it.box.label in desiredLabels }
+            .minByOrNull {
+                kotlin.math.hypot(
+                    (it.box.centerX - 0.5f).toDouble(),
+                    (it.box.centerY - 0.5f).toDouble()
+                )
+            }
+        targetHorizontalOffset = target?.box?.centerX?.minus(0.5f)
+
+        reliable.asSequence()
+            .filter { it.box.label in KNOWN_LANDMARK_LABELS }
+            .distinctBy { it.box.label to
+                ((it.box.centerX * 10f).toInt().coerceIn(0, 10)) to
+                ((it.box.centerY * 10f).toInt().coerceIn(0, 10))
+            }
+            .forEach { entity ->
                 val x = (entity.box.centerX * 10f).toInt().coerceIn(0, 10)
                 val y = (entity.box.centerY * 10f).toInt().coerceIn(0, 10)
-                val marker = WORLD_PREFIX + "landmark:" + label + ":$x:$y"
+                val marker = WORLD_PREFIX + "landmark:" + entity.box.label + ":$x:$y"
                 if (landmarkMarkers.add(marker)) pendingWorldMarkers.add(marker)
             }
         trimMarkerSets()
