@@ -155,8 +155,16 @@ class GameAccessibilityService : AccessibilityService() {
         if (isBusyWithWatchdog()) return false
 
         val (w, h) = screenSizePx()
-        var swipeDx = binding.swipeDx
-        var swipeDy = binding.swipeDy
+        // Persisted calibration and model outputs are external numeric inputs. Sanitize
+        // them before constructing Android Paths: NaN/Infinity coordinates can reject
+        // a whole gesture and terminate the live control cycle.
+        val normalizedX = binding.normX.takeIf { it.isFinite() }?.coerceIn(0.05f, 0.95f) ?: 0.16f
+        val normalizedY = binding.normY.takeIf { it.isFinite() }?.coerceIn(0.05f, 0.95f) ?: 0.72f
+        var swipeDx = binding.swipeDx.takeIf { it.isFinite() }?.coerceIn(-0.24f, 0.24f) ?: 0f
+        var swipeDy = binding.swipeDy.takeIf { it.isFinite() }?.coerceIn(-0.24f, 0.24f) ?: 0f
+        val safeContinuous = FloatArray(continuousAction.size) { index ->
+            continuousAction[index].takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
+        }
 
         // Guarantee usable swipe vector for directional movement/climb actions even if fallback had 0 swipe
         if (hypot(swipeDx.toDouble(), swipeDy.toDouble()) < 0.01) {
@@ -166,7 +174,7 @@ class GameAccessibilityService : AccessibilityService() {
                 ActionType.MOVE_WEST -> swipeDx = -0.10f
                 ActionType.MOVE_EAST -> swipeDx = 0.10f
                 ActionType.EXPLORE_BURST -> {
-                    swipeDx = (continuousAction.getOrElse(0) { 0f } * 0.08f).coerceIn(-0.10f, 0.10f)
+                    swipeDx = (safeContinuous.getOrElse(0) { 0f } * 0.08f).coerceIn(-0.10f, 0.10f)
                     swipeDy = -0.10f
                 }
                 ActionType.CAM_LEFT -> swipeDx = -0.12f
@@ -177,10 +185,10 @@ class GameAccessibilityService : AccessibilityService() {
             }
         }
 
-        val x0 = (binding.normX * w).coerceIn(10f, (w - 10).toFloat())
-        val y0 = (binding.normY * h).coerceIn(10f, (h - 10).toFloat())
-        val x1 = ((binding.normX + swipeDx) * w).coerceIn(10f, (w - 10).toFloat())
-        val y1 = ((binding.normY + swipeDy) * h).coerceIn(10f, (h - 10).toFloat())
+        val x0 = (normalizedX * w).coerceIn(10f, (w - 10).toFloat())
+        val y0 = (normalizedY * h).coerceIn(10f, (h - 10).toFloat())
+        val x1 = ((normalizedX + swipeDx) * w).coerceIn(10f, (w - 10).toFloat())
+        val y1 = ((normalizedY + swipeDy) * h).coerceIn(10f, (h - 10).toFloat())
 
         val path = Path().apply {
             moveTo(x0, y0)
@@ -196,8 +204,8 @@ class GameAccessibilityService : AccessibilityService() {
             ActionType.MOVE_NORTH, ActionType.MOVE_SOUTH, ActionType.MOVE_WEST,
             ActionType.MOVE_EAST, ActionType.CLIMB_VAULT, ActionType.EXPLORE_BURST
         )
-        val cameraX = continuousAction.getOrElse(2) { 0f }.coerceIn(-1f, 1f)
-        val cameraY = continuousAction.getOrElse(3) { 0f }.coerceIn(-1f, 1f)
+        val cameraX = safeContinuous.getOrElse(2) { 0f }
+        val cameraY = safeContinuous.getOrElse(3) { 0f }
         if (movementAction && kotlin.math.abs(cameraX) + kotlin.math.abs(cameraY) > 0.20f) {
             val cameraAction = if (kotlin.math.abs(cameraX) >= kotlin.math.abs(cameraY)) {
                 if (cameraX < 0f) ActionType.CAM_LEFT else ActionType.CAM_RIGHT
@@ -208,10 +216,14 @@ class GameAccessibilityService : AccessibilityService() {
                 AmgaiRuntime.controlTracker.getBinding(cameraAction)
             }.getOrNull()
             if (cameraBinding != null) {
-                val cx = (cameraBinding.normX * w).coerceIn(10f, (w - 10).toFloat())
-                val cy = (cameraBinding.normY * h).coerceIn(10f, (h - 10).toFloat())
-                val dx = (cameraBinding.swipeDx + cameraX * 0.10f).coerceIn(-0.24f, 0.24f)
-                val dy = (cameraBinding.swipeDy + cameraY * 0.10f).coerceIn(-0.24f, 0.24f)
+                val cameraNormX = cameraBinding.normX.takeIf { it.isFinite() }?.coerceIn(0.05f, 0.95f) ?: 0.62f
+                val cameraNormY = cameraBinding.normY.takeIf { it.isFinite() }?.coerceIn(0.05f, 0.95f) ?: 0.42f
+                val cx = (cameraNormX * w).coerceIn(10f, (w - 10).toFloat())
+                val cy = (cameraNormY * h).coerceIn(10f, (h - 10).toFloat())
+                val cameraSwipeDx = cameraBinding.swipeDx.takeIf { it.isFinite() } ?: 0f
+                val cameraSwipeDy = cameraBinding.swipeDy.takeIf { it.isFinite() } ?: 0f
+                val dx = (cameraSwipeDx + cameraX * 0.10f).coerceIn(-0.24f, 0.24f)
+                val dy = (cameraSwipeDy + cameraY * 0.10f).coerceIn(-0.24f, 0.24f)
                 val cameraPath = Path().apply {
                     moveTo(cx, cy)
                     lineTo(
