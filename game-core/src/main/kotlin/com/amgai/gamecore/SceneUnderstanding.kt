@@ -17,8 +17,10 @@ class FrameBuffer(
     val pixelsArgb: IntArray
 ) {
     init {
-        require(pixelsArgb.size == width * height) {
-            "Frame pixel count ${pixelsArgb.size} != ${width * height}"
+        require(width > 0 && height > 0) { "Frame dimensions must be positive." }
+        val expectedPixels = width.toLong() * height.toLong()
+        require(expectedPixels <= Int.MAX_VALUE.toLong() && pixelsArgb.size.toLong() == expectedPixels) {
+            "Frame pixel count ${pixelsArgb.size} does not match dimensions ${width}x${height}."
         }
     }
 }
