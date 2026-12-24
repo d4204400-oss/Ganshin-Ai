@@ -94,7 +94,7 @@ class ExperienceMemoryStore(val rootDir: File) {
         const val POLICY_BIAS_RETENTION = 0.92f
         const val MAX_RECENT_STRATEGIES = 64
         const val MAX_RECENT_MISTAKES = 64
-        const val MAX_RECENT_ROUTES = 80
+        const val MAX_RECENT_ROUTES = 1024
     }
 
     /** Confirms the app-private on-device directory can create, sync, read, and remove files. */
