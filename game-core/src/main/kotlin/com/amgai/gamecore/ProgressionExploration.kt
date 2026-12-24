@@ -83,6 +83,7 @@ class ProgressionExplorationCoordinator(
             }
         }
         trimSignatures()
+        trimMarkerSets()
     }
 
     @Synchronized
@@ -196,6 +197,7 @@ class ProgressionExplorationCoordinator(
             val oldest = candidateFrames.keys.firstOrNull() ?: break
             candidateFrames.remove(oldest)
         }
+        trimMarkerSets()
     }
 
     private fun observeWorld(scene: SceneAnalysis?, stateSignature: Long?) {
@@ -228,6 +230,7 @@ class ProgressionExplorationCoordinator(
                 val marker = WORLD_PREFIX + "landmark:" + label + ":$x:$y"
                 if (landmarkMarkers.add(marker)) pendingWorldMarkers.add(marker)
             }
+        trimMarkerSets()
     }
 
     private fun objectiveFrom(text: String): QuestObjectiveKind? {
@@ -249,6 +252,15 @@ class ProgressionExplorationCoordinator(
 
     private fun containsAny(text: String, vararg needles: String): Boolean =
         needles.any(text::contains)
+
+    private fun trimMarkerSets() {
+        while (questMarkers.size > 128) {
+            questMarkers.remove(questMarkers.firstOrNull() ?: break)
+        }
+        while (landmarkMarkers.size > maxRememberedSignatures * 2) {
+            landmarkMarkers.remove(landmarkMarkers.firstOrNull() ?: break)
+        }
+    }
 
     private fun trimSignatures() {
         while (seenSignatures.size > maxRememberedSignatures) {
