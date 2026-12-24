@@ -1565,4 +1565,30 @@ class LearnedSkillLibraryTest {
         assertEquals(1L, recovered.steps[1].measuredOutcomeSamples)
     }
 
+
+    @Test
+    fun `repeated observations accumulate per-step evidence for the same route`() {
+        val library = LearnedSkillLibrary()
+        repeat(2) {
+            library.observe(
+                "game_repeat_route", 100L, ActionType.MOVE_EAST,
+                floatArrayOf(0.1f), 0.3, true, nextStateSignature = 101L
+            )
+            library.observe(
+                "game_repeat_route", 101L, ActionType.JUMP,
+                floatArrayOf(0.2f), 0.7, false, nextStateSignature = 102L
+            )
+        }
+
+        val route = library.snapshot().single {
+            !it.skillId.startsWith("__pending_route__") &&
+                !it.skillId.startsWith("__active_replay__")
+        }
+        assertEquals(2L, route.evidenceCount)
+        assertEquals(0.6, route.steps[0].measuredOutcomeSum, 1e-6)
+        assertEquals(2L, route.steps[0].measuredOutcomeSamples)
+        assertEquals(1.4, route.steps[1].measuredOutcomeSum, 1e-6)
+        assertEquals(2L, route.steps[1].measuredOutcomeSamples)
+    }
+
 }

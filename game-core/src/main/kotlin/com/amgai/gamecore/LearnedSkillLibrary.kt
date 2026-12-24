@@ -535,7 +535,26 @@ class LearnedSkillLibrary {
         val learned = buildProgram(gameId, history)
         val old = programs[learned.skillId]
         programs[learned.skillId] = if (old == null) learned else old.copy(
-            steps = learned.steps,
+            // Repeated observations of the same deterministic route must accumulate
+            // per-step evidence instead of replacing it with the latest single sample.
+            steps = learned.steps.mapIndexed { index, current ->
+                val previous = old.steps.getOrNull(index)
+                if (previous == null || previous.action != current.action ||
+                    previous.expectedStateSignature != current.expectedStateSignature ||
+                    previous.nextStateSignature != current.nextStateSignature
+                ) {
+                    current
+                } else {
+                    val combinedSum = previous.measuredOutcomeSum + current.measuredOutcomeSum
+                    current.copy(
+                        measuredOutcomeSum = combinedSum.takeIf { it.isFinite() }
+                            ?: previous.measuredOutcomeSum,
+                        measuredOutcomeSamples = (
+                            previous.measuredOutcomeSamples + current.measuredOutcomeSamples
+                        ).coerceAtLeast(previous.measuredOutcomeSamples)
+                    )
+                }
+            },
             accumulatedOutcome = old.accumulatedOutcome + learned.accumulatedOutcome,
             evidenceCount = old.evidenceCount + 1L,
             updatedAtMs = System.currentTimeMillis()
