@@ -505,7 +505,8 @@ class RealGameBridgeTest {
                 confidence = 0.82f
             ),
             ageFrames = 4,
-            missedFrames = 0
+            missedFrames = 0,
+            motionEvidence = 2
         )
 
         val distant = combatEngagementBias(listOf(target(0.06f)))
@@ -513,6 +514,27 @@ class RealGameBridgeTest {
         assertTrue(distant[ActionType.MOVE_NORTH.index] > approached[ActionType.MOVE_NORTH.index])
         assertTrue(distant[ActionType.ATTACK_NORMAL.index] < approached[ActionType.ATTACK_NORMAL.index])
         assertTrue(distant[ActionType.ATTACK_SKILL.index] < approached[ActionType.ATTACK_SKILL.index])
+    }
+
+    @Test
+    fun `stationary color proposals do not create combat preference`() {
+        val stationary = EntityTrack(
+            id = 783L,
+            box = NormalizedBox(0.40f, 0.40f, 0.22f, 0.22f, "enemy_or_hazard", 0.62f),
+            ageFrames = 8,
+            missedFrames = 0,
+            motionEvidence = 0
+        )
+        val moving = stationary.copy(motionEvidence = 2)
+
+        val stationaryBias = combatEngagementBias(listOf(stationary))
+        val movingBias = combatEngagementBias(listOf(moving))
+
+        assertTrue(stationaryBias[ActionType.MOVE_NORTH.index] > 0f)
+        assertEquals(0f, stationaryBias[ActionType.ATTACK_NORMAL.index], 1e-6f)
+        assertEquals(0f, stationaryBias[ActionType.ATTACK_SKILL.index], 1e-6f)
+        assertTrue(movingBias[ActionType.ATTACK_NORMAL.index] > 0f)
+        assertTrue(movingBias[ActionType.ATTACK_SKILL.index] > 0f)
     }
 
     @Test
