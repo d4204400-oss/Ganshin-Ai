@@ -157,6 +157,9 @@ class LearnedSkillLibrary {
             val next = active.steps.getOrNull(index)
             if (next != null && (next.expectedStateSignature == null ||
                     next.expectedStateSignature == stateSignature)) {
+                val steps = active.steps.toMutableList()
+                steps[index] = next.copy(expectedStateSignature = stateSignature)
+                programs[active.skillId] = active.copy(steps = steps)
                 activeStepByGame[gameId] = index + 1
                 return next
             }
@@ -187,15 +190,27 @@ class LearnedSkillLibrary {
     }
 
     @Synchronized
-    fun recordReplayOutcome(gameId: String, measuredOutcome: Double) {
+    fun recordReplayOutcome(
+        gameId: String,
+        measuredOutcome: Double,
+        nextStateSignature: Long? = null
+    ) {
         if (!measuredOutcome.isFinite()) return
         val skillId = activeSkillByGame[gameId] ?: return
         val active = programs[skillId] ?: return
+        val nextIndex = activeStepByGame[gameId] ?: 0
+        val updatedSteps = active.steps.toMutableList()
+        val dispatchedIndex = (nextIndex - 1).coerceAtLeast(0)
+        if (dispatchedIndex in updatedSteps.indices && nextStateSignature != null) {
+            updatedSteps[dispatchedIndex] = updatedSteps[dispatchedIndex].copy(
+                nextStateSignature = nextStateSignature
+            )
+        }
         val updated = active.copy(
+            steps = updatedSteps,
             accumulatedOutcome = active.accumulatedOutcome + measuredOutcome,
             updatedAtMs = System.currentTimeMillis()
         )
-        val nextIndex = activeStepByGame[gameId] ?: 0
         if (nextIndex >= active.steps.size) {
             // The final dispatched step has a measured result: close the replay now,
             // so a session ending immediately afterward cannot leave its use uncounted.

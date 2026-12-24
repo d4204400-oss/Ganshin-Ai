@@ -443,7 +443,8 @@ class RealGameController(
             } else {
                 learnedSkillLibrary.recordReplayOutcome(
                     gameId = gameId,
-                    measuredOutcome = extReward.toDouble()
+                    measuredOutcome = extReward.toDouble(),
+                    nextStateSignature = computeVisualSignature(obsAfter.visualGrid)
                 )
             }
             // Do not pair an overridden action with the sampled policy's log probability.

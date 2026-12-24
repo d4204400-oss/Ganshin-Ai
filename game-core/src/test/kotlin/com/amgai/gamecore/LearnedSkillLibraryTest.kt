@@ -213,6 +213,50 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `transferred replay records target visual transitions and composes with target routes`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(LearnedSkillProgram(
+            skillId = "source_route",
+            gameId = "source_world",
+            triggerSignature = 1L,
+            steps = listOf(
+                LearnedSkillStep(ActionType.MOVE_EAST),
+                LearnedSkillStep(ActionType.JUMP)
+            ),
+            accumulatedOutcome = 5.0,
+            uses = 2L
+        )))
+        val transferred = library.transferSkillToGame(
+            "source_route", "target_world", 90L,
+            setOf(ActionType.MOVE_EAST, ActionType.JUMP)
+        )!!
+
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("target_world", 90L)?.action)
+        library.recordReplayOutcome("target_world", 0.2, nextStateSignature = 91L)
+        assertEquals(ActionType.JUMP, library.nextStep("target_world", 91L)?.action)
+        library.recordReplayOutcome("target_world", 0.3, nextStateSignature = 92L)
+
+        library.observe(
+            "target_world", 92L, ActionType.INTERACT, floatArrayOf(0.1f),
+            0.4, false, nextStateSignature = 93L
+        )
+        library.flushPending("target_world")
+
+        val updatedTransfer = library.snapshot().first { it.skillId == transferred.skillId }
+        assertEquals(90L, updatedTransfer.triggerSignature)
+        assertEquals(91L, updatedTransfer.steps[0].nextStateSignature)
+        assertEquals(92L, updatedTransfer.steps[1].nextStateSignature)
+        val composite = library.snapshot().firstOrNull {
+            it.gameId == "target_world" &&
+                it.triggerSignature == 90L &&
+                it.steps.size == 3
+        }
+        assertNotNull(composite)
+        assertEquals(ActionType.MOVE_EAST, composite!!.steps[0].action)
+        assertEquals(ActionType.INTERACT, composite.steps[2].action)
+    }
+
+    @Test
     fun `learned programs can be restored after restart`() {
         val source = LearnedSkillLibrary()
         source.observe("game_b", 7L, ActionType.MOVE_EAST, floatArrayOf(0.2f), 0.1, true)
