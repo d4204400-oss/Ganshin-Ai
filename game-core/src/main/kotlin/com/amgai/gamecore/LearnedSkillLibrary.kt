@@ -221,7 +221,14 @@ class LearnedSkillLibrary {
                 (it.sourceSkillId == null || it.targetCalibrationSamples > 0L) &&
                 skillScore(it).isFinite() &&
                 skillScore(it) > 0.0
-        }.maxByOrNull(::skillScore) ?: return null
+        }.sortedWith(
+            // Give under-explored alternatives a turn before repeatedly exploiting
+            // the current leader. Once candidates have equal replay counts, prefer
+            // the strongest measured/inherited score.
+            compareBy<LearnedSkillProgram> { it.uses }
+                .thenByDescending(::skillScore)
+                .thenBy { it.skillId }
+        ).firstOrNull() ?: return null
 
         activeSkillByGame[gameId] = candidate.skillId
         activeStepByGame[gameId] = 1

@@ -916,4 +916,67 @@ class LearnedSkillLibraryTest {
         assertEquals(ActionType.JUMP, library.nextStep("game_alternatives", 7L)?.action)
     }
 
+    @Test
+    fun `least used positive skill is explored before repeatedly exploiting the leader`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "well_tested",
+                gameId = "game_exploration",
+                triggerSignature = 5L,
+                steps = listOf(LearnedSkillStep(ActionType.MOVE_NORTH)),
+                accumulatedOutcome = 9.0,
+                uses = 4L
+            ),
+            LearnedSkillProgram(
+                skillId = "less_tested",
+                gameId = "game_exploration",
+                triggerSignature = 5L,
+                steps = listOf(LearnedSkillStep(ActionType.JUMP)),
+                accumulatedOutcome = 1.0,
+                uses = 1L
+            ),
+            LearnedSkillProgram(
+                skillId = "untried",
+                gameId = "game_exploration",
+                triggerSignature = 5L,
+                steps = listOf(LearnedSkillStep(ActionType.CAM_RIGHT)),
+                accumulatedOutcome = 0.5,
+                uses = 0L
+            )
+        ))
+
+        assertEquals(ActionType.CAM_RIGHT, library.nextStep("game_exploration", 5L)?.action)
+        library.recordReplayOutcome("game_exploration", 0.1)
+        assertEquals(ActionType.JUMP, library.nextStep("game_exploration", 5L)?.action)
+        library.recordReplayOutcome("game_exploration", 0.1)
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_exploration", 5L)?.action)
+    }
+
+    @Test
+    fun `exploration ordering never mixes skills from different games`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "other_game_untried",
+                gameId = "game_other",
+                triggerSignature = 5L,
+                steps = listOf(LearnedSkillStep(ActionType.CAM_LEFT)),
+                accumulatedOutcome = 100.0,
+                uses = 0L
+            ),
+            LearnedSkillProgram(
+                skillId = "current_game",
+                gameId = "game_current",
+                triggerSignature = 5L,
+                steps = listOf(LearnedSkillStep(ActionType.MOVE_EAST)),
+                accumulatedOutcome = 1.0,
+                uses = 2L
+            )
+        ))
+
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("game_current", 5L)?.action)
+        assertNull(library.nextStep("game_missing", 5L))
+    }
+
 }
