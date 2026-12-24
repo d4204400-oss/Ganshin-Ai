@@ -331,7 +331,10 @@ class SceneAnalyzer(
                             w = 1f / gw,
                             h = 1f / gh,
                             label = label,
-                            confidence = sat
+                            // Saturation is only a weak proposal cue, never a semantic
+                            // object probability. Keep single-cell detections conservative;
+                            // multi-cell support is incorporated by mergeAdjacent().
+                            confidence = (sat * 0.58f).coerceIn(0f, 0.58f)
                         )
                     )
                 }

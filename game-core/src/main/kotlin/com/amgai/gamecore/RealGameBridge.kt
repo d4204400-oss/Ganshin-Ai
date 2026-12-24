@@ -142,14 +142,14 @@ class RealGameController(
         var portalCount = 0
         var playerCount = 0
 
+        // Do not fall back to raw one-frame color proposals: an entity must persist
+        // across at least two observations before entering semantic telemetry.
         val entitiesForTelemetry = analysis.trackedEntities
-            .takeIf { it.isNotEmpty() }
-            ?.map { it.box }
-            ?: analysis.detectedEntities
+            .filter { it.ageFrames >= 2 && it.box.confidence >= 0.54f }
+            .map { it.box }
         for (e in entitiesForTelemetry) {
-            // The current detector uses coarse color/salience cues, not an object model.
-            // Only spatially supported regions contribute to semantic telemetry.
-            if (e.confidence < 0.48f) continue
+            // Labels remain coarse visual hypotheses, not verified game-object classes.
+            if (e.confidence < 0.54f) continue
             when (e.label) {
                 "enemy_or_hazard" -> {
                     enemyCount++
