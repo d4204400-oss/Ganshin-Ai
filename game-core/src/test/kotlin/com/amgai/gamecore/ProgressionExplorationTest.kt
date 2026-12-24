@@ -138,6 +138,33 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun offCenterTargetSuggestsLateralMovementAlongsideCameraAlignment() {
+        fun guidanceFor(centerX: Float): GameplayGuidance {
+            val coordinator = ProgressionExplorationCoordinator()
+            val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+            val scene = SceneAnalyzer().analyze(frame).copy(
+                trackedEntities = listOf(
+                    EntityTrack(
+                        id = 88L,
+                        box = NormalizedBox(centerX - 0.06f, 0.44f, 0.12f, 0.12f, "chest_or_reward", 0.72f),
+                        ageFrames = 3,
+                        missedFrames = 0
+                    )
+                )
+            )
+            coordinator.observe(emptyList(), 0L, scene, null)
+            return coordinator.guidance()
+        }
+
+        val rightTarget = guidanceFor(0.78f)
+        val leftTarget = guidanceFor(0.22f)
+        assertTrue(rightTarget.actionBias[ActionType.CAM_RIGHT.index] > 0f)
+        assertTrue(rightTarget.actionBias[ActionType.MOVE_EAST.index] > 0f)
+        assertTrue(leftTarget.actionBias[ActionType.CAM_LEFT.index] > 0f)
+        assertTrue(leftTarget.actionBias[ActionType.MOVE_WEST.index] > 0f)
+    }
+
+    @Test
     fun visibleLandmarkProducesVerticalCameraGuidance() {
         fun guidanceFor(centerY: Float): GameplayGuidance {
             val coordinator = ProgressionExplorationCoordinator()
