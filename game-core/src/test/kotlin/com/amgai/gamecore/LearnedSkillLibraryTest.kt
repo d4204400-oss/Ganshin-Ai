@@ -1941,4 +1941,22 @@ class LearnedSkillLibraryTest {
         assertEquals(0L, route.steps[2].delayedOutcomeSamples)
     }
 
+
+    @Test
+    fun `reusable fragments contain at least two connected actions`() {
+        val library = LearnedSkillLibrary()
+        library.observe("game_min_fragment", 10L, ActionType.MOVE_NORTH,
+            floatArrayOf(0.1f), 0.5, true, nextStateSignature = 20L)
+        library.observe("game_min_fragment", 20L, ActionType.JUMP,
+            floatArrayOf(0.2f), 0.5, false, nextStateSignature = 30L)
+        library.flushPending("game_min_fragment")
+
+        val fragments = library.snapshot().filter {
+            it.gameId == "game_min_fragment" && it.skillId.startsWith("fragment_")
+        }
+        assertTrue(fragments.isNotEmpty())
+        assertTrue(fragments.all { it.steps.size >= 2 })
+        assertTrue(fragments.any { it.steps.size == 2 })
+    }
+
 }
