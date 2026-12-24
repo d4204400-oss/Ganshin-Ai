@@ -630,8 +630,9 @@ object AmgaiRuntime {
                     }
 
                     clearPendingSession()
-                    memoryStore.saveControlBindings(finalGameId, finalTracker.allBindings())
-                    memoryStore.saveDiscoveredStates(finalGameId, finalController.exportDiscoveredSignatures())
+                    // The live tracker/controller still belong to the foreground game.
+                    memoryStore.saveControlBindings(activeGameId, finalTracker.allBindings())
+                    memoryStore.saveDiscoveredStates(activeGameId, finalController.exportDiscoveredSignatures())
                     learnedSkillLibrary.flushPending(finalGameId)
                     memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
                     if (net != null) runCatching { CheckpointIO.save(net, activeModelFile) }
