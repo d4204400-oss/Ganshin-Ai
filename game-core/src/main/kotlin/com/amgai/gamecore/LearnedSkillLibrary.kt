@@ -6,7 +6,8 @@ import kotlin.math.roundToInt
 data class LearnedSkillStep(
     val action: ActionType,
     val continuousAction: List<Float> = emptyList(),
-    val expectedStateSignature: Long? = null
+    val expectedStateSignature: Long? = null,
+    val nextStateSignature: Long? = null
 )
 
 data class LearnedSkillProgram(
@@ -147,7 +148,8 @@ class LearnedSkillLibrary {
         action: ActionType,
         continuousAction: FloatArray,
         measuredOutcome: Double,
-        stateChanged: Boolean
+        stateChanged: Boolean,
+        nextStateSignature: Long? = null
     ) {
         if (!measuredOutcome.isFinite()) return
         val history = recent.getOrPut(gameId) { mutableListOf() }
@@ -156,7 +158,8 @@ class LearnedSkillLibrary {
             LearnedSkillStep(
                 action,
                 continuousAction.take(4).map { if (it.isFinite()) it else 0f },
-                stateSignature
+                stateSignature,
+                nextStateSignature
             ),
             measuredOutcome
         )
@@ -193,6 +196,42 @@ class LearnedSkillLibrary {
             accumulatedOutcome = old.accumulatedOutcome + learned.accumulatedOutcome,
             updatedAtMs = System.currentTimeMillis()
         )
+
+        // Compose independently learned routes only when the observed terminal visual
+        // signature of one route exactly matches the trigger of the other. The original
+        // component skills remain available; composites are additional reusable programs.
+        val existingPrograms = programs.values.filter { it.gameId == gameId && it.skillId != learned.skillId }
+        for (candidate in existingPrograms) {
+            val candidateEnd = candidate.steps.lastOrNull()?.nextStateSignature
+            val learnedEnd = learned.steps.lastOrNull()?.nextStateSignature
+            val joined = when {
+                candidateEnd != null && candidateEnd == learned.triggerSignature ->
+                    candidate.steps + learned.steps
+                learnedEnd != null && learnedEnd == candidate.triggerSignature ->
+                    learned.steps + candidate.steps
+                else -> null
+            } ?: continue
+            val first = joined.first()
+            val trigger = first.expectedStateSignature ?: continue
+            val compositeHistory = joined.map { step ->
+                ObservedStep(
+                    stateSignature = step.expectedStateSignature ?: trigger,
+                    step = step,
+                    outcome = 0.0
+                )
+            }
+            val composite = buildProgram(gameId, compositeHistory).copy(
+                triggerSignature = trigger,
+                accumulatedOutcome = candidate.accumulatedOutcome + learned.accumulatedOutcome,
+                updatedAtMs = System.currentTimeMillis()
+            )
+            val previous = programs[composite.skillId]
+            programs[composite.skillId] = if (previous == null) composite else previous.copy(
+                steps = composite.steps,
+                accumulatedOutcome = maxOf(previous.accumulatedOutcome, composite.accumulatedOutcome),
+                updatedAtMs = composite.updatedAtMs
+            )
+        }
     }
 
     private fun buildProgram(gameId: String, history: List<ObservedStep>): LearnedSkillProgram {
@@ -207,7 +246,7 @@ class LearnedSkillLibrary {
                 val controls = step.continuousAction.joinToString(",") { value ->
                     (value * 20f).roundToInt().toString(16)
                 }
-                "${step.action.index.toString(16)}[$controls]@${step.expectedStateSignature ?: 0L}"
+                "${step.action.index.toString(16)}[$controls]@${step.expectedStateSignature ?: 0L}>${step.nextStateSignature ?: 0L}"
             })
         }
         return LearnedSkillProgram(

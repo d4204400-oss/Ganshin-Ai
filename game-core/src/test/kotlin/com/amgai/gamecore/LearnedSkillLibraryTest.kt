@@ -75,6 +75,30 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `adjacent learned routes compose when visual signatures connect`() {
+        val library = LearnedSkillLibrary()
+        library.observe(
+            "game_compose", 10L, ActionType.MOVE_NORTH,
+            floatArrayOf(0.2f), 0.4, false, nextStateSignature = 20L
+        )
+        library.observe(
+            "game_compose", 20L, ActionType.JUMP,
+            floatArrayOf(0.3f), 0.5, false, nextStateSignature = 30L
+        )
+        library.flushPending()
+
+        val composite = library.snapshot().firstOrNull {
+            it.triggerSignature == 10L && it.steps.size == 2
+        }
+        assertNotNull(composite)
+        assertEquals(20L, composite!!.steps[0].nextStateSignature)
+        assertEquals(20L, composite.steps[1].expectedStateSignature)
+
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_compose", 10L)?.action)
+        assertEquals(ActionType.JUMP, library.nextStep("game_compose", 20L)?.action)
+    }
+
+    @Test
     fun `learned programs can be restored after restart`() {
         val source = LearnedSkillLibrary()
         source.observe("game_b", 7L, ActionType.MOVE_EAST, floatArrayOf(0.2f), 0.1, true)
