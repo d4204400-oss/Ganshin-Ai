@@ -108,7 +108,11 @@ internal fun combatEngagementBias(hostiles: List<EntityTrack>): FloatArray {
         ?: return bias
 
     val area = (target.box.w * target.box.h).coerceAtLeast(0f)
-    val approach = ((area - 0.006f) / 0.030f).coerceIn(0f, 1f)
+    // Begin shifting from approach to engagement while the target is still
+    // comfortably visible; the previous 0.036 area ceiling delayed attack
+    // preference until the target occupied an unusually large screen region.
+    // This remains a soft preference scaled by independent hostile evidence.
+    val approach = ((area - 0.0025f) / 0.0155f).coerceIn(0f, 1f)
     val evidenceStrength = combatEvidenceStrength(target)
     val horizontalOffset = target.box.centerX - 0.5f
     val verticalOffset = target.box.centerY - 0.5f
