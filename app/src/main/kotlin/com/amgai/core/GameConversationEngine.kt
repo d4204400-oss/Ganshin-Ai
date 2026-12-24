@@ -107,6 +107,7 @@ class GameConversationEngine {
         .replace('إ', 'ا')
         .replace('آ', 'ا')
         .replace('ى', 'ي')
+        .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
         .replace(Regex("\\s+"), " ")
         .trim()
 
