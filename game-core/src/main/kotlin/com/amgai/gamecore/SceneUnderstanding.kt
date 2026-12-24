@@ -596,7 +596,9 @@ class SceneAnalyzer(
 
         val paddedTelemetry = FloatArray(config.telemetryDim)
         for (i in 0 until minOf(telemetry.size, config.telemetryDim)) {
-            paddedTelemetry[i] = telemetry[i]
+            // One malformed environment telemetry value must not poison the full
+            // observation tensor or abort the real-time controller's forward pass.
+            paddedTelemetry[i] = telemetry[i].takeIf { it.isFinite() } ?: 0f
         }
 
         val entityUpdate = entityTracker.updateWithEvents(detectedEntities)
