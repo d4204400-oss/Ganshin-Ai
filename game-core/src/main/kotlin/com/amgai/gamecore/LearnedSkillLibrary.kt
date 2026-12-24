@@ -3,15 +3,10 @@ package com.amgai.gamecore
 import com.amgai.aicore.ActionType
 import kotlin.math.roundToInt
 
-/**
- * A reusable behavior discovered from observed gameplay.
- *
- * A skill is data, not generated executable code: it composes actions already understood by
- * the active game's dispatcher and preserves the continuous control values observed with them.
- */
 data class LearnedSkillStep(
     val action: ActionType,
-    val continuousAction: List<Float> = emptyList()
+    val continuousAction: List<Float> = emptyList(),
+    val expectedStateSignature: Long? = null
 )
 
 data class LearnedSkillProgram(
@@ -24,89 +19,84 @@ data class LearnedSkillProgram(
     val updatedAtMs: Long = System.currentTimeMillis()
 )
 
-/**
- * Open-ended skill composition library.
- *
- * Successful action sequences become reusable programs. New programs are added as experience
- * arrives; existing programs accumulate outcome information and use counts. No task catalogue,
- * fixed objective list, or predefined skill names are required.
- */
+/** Per-game open-ended skill memory with visual-state validation at every replayed step. */
 class LearnedSkillLibrary {
-    private data class ObservedStep(
-        val stateSignature: Long,
-        val step: LearnedSkillStep,
-        val outcome: Double
-    )
+    private data class ObservedStep(val stateSignature: Long, val step: LearnedSkillStep, val outcome: Double)
+    private data class TriggerKey(val gameId: String, val signature: Long)
 
     private val programs = linkedMapOf<String, LearnedSkillProgram>()
     private val recent = linkedMapOf<String, MutableList<ObservedStep>>()
-    private var activeSkillId: String? = null
-    private var activeStepIndex: Int = 0
-    private val currentTriggerByGame = mutableMapOf<String, Long>()
-    private val completedSkillsByGame = mutableMapOf<String, MutableSet<String>>()
+    private val activeSkillByGame = mutableMapOf<String, String>()
+    private val activeStepByGame = mutableMapOf<String, Int>()
+    private val activeTriggerByGame = mutableMapOf<String, Long>()
+    private val completedByTrigger = mutableMapOf<TriggerKey, MutableSet<String>>()
+    private val lastSignatureByGame = mutableMapOf<String, Long>()
 
     @Synchronized
     fun restore(items: Collection<LearnedSkillProgram>) {
+        programs.clear()
+        recent.clear()
+        activeSkillByGame.clear()
+        activeStepByGame.clear()
+        activeTriggerByGame.clear()
+        completedByTrigger.clear()
+        lastSignatureByGame.clear()
         items.forEach { programs[it.skillId] = it }
-        activeSkillId = null
-        activeStepIndex = 0
-        currentTriggerByGame.clear()
-        completedSkillsByGame.clear()
     }
 
-    @Synchronized
-    fun snapshot(): List<LearnedSkillProgram> = programs.values.toList()
+    @Synchronized fun snapshot(): List<LearnedSkillProgram> = programs.values.toList()
+    @Synchronized fun size(): Int = programs.size
 
-    @Synchronized
-    fun size(): Int = programs.size
-
-    /** Returns the next step of a matching skill, or null when the policy acts freely. */
     @Synchronized
     fun nextStep(gameId: String, stateSignature: Long): LearnedSkillStep? {
-        val active = activeSkillId?.let(programs::get)
-        if (active != null && active.gameId == gameId) {
-            val step = active.steps.getOrNull(activeStepIndex)
-            if (step != null) {
-                activeStepIndex++
-                return step
-            }
-            programs[active.skillId] = active.copy(uses = active.uses + 1, updatedAtMs = System.currentTimeMillis())
-            if (currentTriggerByGame[gameId] != active.triggerSignature) {
-                currentTriggerByGame[gameId] = active.triggerSignature
-                completedSkillsByGame[gameId] = mutableSetOf()
-            }
-            completedSkillsByGame.getOrPut(gameId) { mutableSetOf() }.add(active.skillId)
+        val previous = lastSignatureByGame.put(gameId, stateSignature)
+        if (previous != null && previous != stateSignature) {
+            completedByTrigger.remove(TriggerKey(gameId, previous))
         }
-        activeSkillId = null
-        activeStepIndex = 0
-        if (currentTriggerByGame[gameId] != stateSignature) {
-            currentTriggerByGame[gameId] = stateSignature
-            completedSkillsByGame[gameId] = mutableSetOf()
-        }
-        val completedForTrigger = completedSkillsByGame[gameId].orEmpty()
-        val candidate = programs.values
-            .asSequence()
-            .filter {
-                it.gameId == gameId && it.triggerSignature == stateSignature &&
-                    it.steps.isNotEmpty() && it.skillId !in completedForTrigger
+
+        val active = activeSkillByGame[gameId]?.let(programs::get)
+        if (active != null) {
+            val index = activeStepByGame[gameId] ?: 0
+            val next = active.steps.getOrNull(index)
+            if (next != null && (next.expectedStateSignature == null ||
+                    next.expectedStateSignature == stateSignature)) {
+                activeStepByGame[gameId] = index + 1
+                return next
             }
-            .maxByOrNull { it.accumulatedOutcome / (it.uses + 1.0) }
-            ?: return null
-        activeSkillId = candidate.skillId
-        activeStepIndex = 1
+            val trigger = activeTriggerByGame[gameId] ?: active.triggerSignature
+            if (next == null) {
+                programs[active.skillId] = active.copy(
+                    uses = active.uses + 1,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            }
+            completedByTrigger.getOrPut(TriggerKey(gameId, trigger)) { mutableSetOf() }.add(active.skillId)
+            activeSkillByGame.remove(gameId)
+            activeStepByGame.remove(gameId)
+            activeTriggerByGame.remove(gameId)
+        }
+
+        val key = TriggerKey(gameId, stateSignature)
+        val completed = completedByTrigger[key].orEmpty()
+        val candidate = programs.values.asSequence().filter {
+            it.gameId == gameId && it.triggerSignature == stateSignature &&
+                it.steps.isNotEmpty() && it.skillId !in completed &&
+                it.accumulatedOutcome.isFinite() &&
+                it.accumulatedOutcome / (it.uses + 1.0) > 0.0
+        }.maxByOrNull { it.accumulatedOutcome / (it.uses + 1.0) } ?: return null
+
+        activeSkillByGame[gameId] = candidate.skillId
+        activeStepByGame[gameId] = 1
+        activeTriggerByGame[gameId] = candidate.triggerSignature
         return candidate.steps.first()
     }
 
-    /** Return an unexecuted skill step to the active sequence when dispatch did not occur. */
     @Synchronized
-    fun cancelPendingStep() {
-        if (activeSkillId != null && activeStepIndex > 0) activeStepIndex--
+    fun cancelPendingStep(gameId: String) {
+        val index = activeStepByGame[gameId] ?: return
+        if (index > 0) activeStepByGame[gameId] = index - 1
     }
 
-    /**
-     * Learn a new composition from consecutive observed actions. A sequence is retained when
-     * its measured outcomes contain useful progress; failed sequences remain experience, not skills.
-     */
     @Synchronized
     fun observe(
         gameId: String,
@@ -120,7 +110,11 @@ class LearnedSkillLibrary {
         val history = recent.getOrPut(gameId) { mutableListOf() }
         history += ObservedStep(
             stateSignature,
-            LearnedSkillStep(action, continuousAction.take(4).map { if (it.isFinite()) it else 0f }),
+            LearnedSkillStep(
+                action,
+                continuousAction.take(4).map { if (it.isFinite()) it else 0f },
+                stateSignature
+            ),
             measuredOutcome
         )
         if (stateChanged && history.isNotEmpty()) {
@@ -129,53 +123,44 @@ class LearnedSkillLibrary {
         }
     }
 
-    /**
-     * Finalizes the currently observed partial sequence before a save, game switch, or shutdown.
-     * This preserves learning gathered between visible state transitions without imposing a
-     * fixed sequence length or discarding the unfinished experience.
-     */
     @Synchronized
     fun flushPending(gameId: String? = null): Int {
         val targets = if (gameId == null) recent.keys.toList() else listOf(gameId)
-        var finalized = 0
+        var count = 0
         for (id in targets) {
             val history = recent[id] ?: continue
             if (history.isNotEmpty()) {
                 recordSequence(id, history)
                 history.clear()
-                finalized++
+                count++
             }
         }
-        return finalized
+        return count
     }
 
     private fun recordSequence(gameId: String, history: List<ObservedStep>) {
         if (history.isEmpty()) return
-        val signature = history.first().stateSignature
+        val trigger = history.first().stateSignature
         val steps = history.map { it.step }
         val id = buildString {
             append(gameId)
             append('_')
-            append(signature.toULong().toString(16))
+            append(trigger.toULong().toString(16))
             append('_')
             append(steps.joinToString("_") { step ->
-                val continuousSignature = step.continuousAction.joinToString(",") { value ->
-                    // Quantize to 0.05 increments: ignore tiny frame noise but retain distinct steering.
+                val controls = step.continuousAction.joinToString(",") { value ->
                     (value * 20f).roundToInt().toString(16)
                 }
-                "${step.action.index.toString(16)}[$continuousSignature]"
+                "${step.action.index.toString(16)}[$controls]@${step.expectedStateSignature ?: 0L}"
             })
         }
         val outcome = history.sumOf { it.outcome }
         val old = programs[id]
         programs[id] = if (old == null) {
-            LearnedSkillProgram(id, gameId, signature, steps, outcome)
+            LearnedSkillProgram(id, gameId, trigger, steps, outcome)
         } else {
-            old.copy(
-                steps = steps,
-                accumulatedOutcome = old.accumulatedOutcome + outcome,
-                updatedAtMs = System.currentTimeMillis()
-            )
+            old.copy(steps = steps, accumulatedOutcome = old.accumulatedOutcome + outcome,
+                updatedAtMs = System.currentTimeMillis())
         }
     }
 }

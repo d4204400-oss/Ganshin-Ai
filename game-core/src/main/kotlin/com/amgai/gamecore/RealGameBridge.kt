@@ -85,7 +85,6 @@ class RealGameController(
 
     private val trajectoryBuffer = mutableListOf<Transition>()
     private val visitedSignatures = LinkedHashSet<Long>()
-    private val maxVisitedSignatures = 1024
     private val fallbackControls = GenshinImpactPlugin().defaultControls
 
     var totalTicks: Long = 0L
@@ -122,7 +121,7 @@ class RealGameController(
 
     fun restoreDiscoveredSignatures(signatures: Collection<Long>) {
         visitedSignatures.clear()
-        signatures.toList().takeLast(maxVisitedSignatures).forEach { visitedSignatures.add(it) }
+        signatures.forEach { visitedSignatures.add(it) }
     }
 
     /**
@@ -322,7 +321,7 @@ class RealGameController(
             dispatcher.dispatch(effectiveAction, modulatedBinding, effectiveContinuousAction)
         }
         if (dispatched) totalDispatchedGestures++
-        if (learnedStep != null && !dispatched) learnedSkillLibrary.cancelPendingStep()
+        if (learnedStep != null && !dispatched) learnedSkillLibrary.cancelPendingStep(gameId)
 
         waitAfterAction()
 
@@ -427,35 +426,40 @@ class RealGameController(
         val intrinsic = if (outcomeFrameFresh) {
             network.computeIntrinsicReward(
                 latent = policy.latent,
-                actionIndex = effectiveAction.index,
+                actionIndex = policy.actionIndex,
                 nextObs = obsAfter,
                 curiosityScale = curiosityScale
             )
         } else 0f
 
         if (outcomeFrameFresh && dispatched) {
-            learnedSkillLibrary.observe(
-                gameId = gameId,
-                stateSignature = beforeSignature,
-                action = effectiveAction,
-                continuousAction = effectiveContinuousAction,
-                measuredOutcome = (extReward + intrinsic).toDouble(),
-                stateChanged = stateChanged
-            )
-            trajectoryBuffer.add(
-                Transition(
-                    obs = obsBefore,
-                    actionIndex = effectiveAction.index,
-                    logProb = policy.logProb,
-                    continuousAction = policy.continuousAction,
-                    value = policy.value,
-                    extrinsicReward = extReward,
-                    intrinsicReward = intrinsic,
-                    done = false,
-                    nextObs = obsAfter,
-                    hiddenIn = curHidden
+            if (learnedStep == null) {
+                learnedSkillLibrary.observe(
+                    gameId = gameId,
+                    stateSignature = beforeSignature,
+                    action = effectiveAction,
+                    continuousAction = effectiveContinuousAction,
+                    measuredOutcome = (extReward + intrinsic).toDouble(),
+                    stateChanged = stateChanged
                 )
-            )
+            }
+            // Do not pair an overridden action with the sampled policy's log probability.
+            if (learnedStep == null && !climbAssistTriggered && effectiveAction == policy.action) {
+                trajectoryBuffer.add(
+                    Transition(
+                        obs = obsBefore,
+                        actionIndex = policy.actionIndex,
+                        logProb = policy.logProb,
+                        continuousAction = policy.continuousAction,
+                        value = policy.value,
+                        extrinsicReward = extReward,
+                        intrinsicReward = intrinsic,
+                        done = false,
+                        nextObs = obsAfter,
+                        hiddenIn = curHidden
+                    )
+                )
+            }
         }
         hiddenState = policy.hiddenOut
         totalTicks++

@@ -17,8 +17,8 @@ class LearnedSkillLibraryTest {
 
         assertEquals(1, library.size())
         val first = library.nextStep("game_a", 100L)
-        val second = library.nextStep("game_a", 100L)
-        val third = library.nextStep("game_a", 100L)
+        val second = library.nextStep("game_a", 101L)
+        val third = library.nextStep("game_a", 102L)
 
         assertEquals(ActionType.MOVE_NORTH, first?.action)
         assertEquals(ActionType.JUMP, second?.action)
@@ -71,7 +71,7 @@ class LearnedSkillLibraryTest {
         assertEquals(1, library.size())
         val restored = LearnedSkillLibrary().apply { restore(library.snapshot()) }
         assertEquals(ActionType.MOVE_NORTH, restored.nextStep("game_c", 77L)?.action)
-        assertEquals(ActionType.JUMP, restored.nextStep("game_c", -1L)?.action)
+        assertEquals(ActionType.JUMP, restored.nextStep("game_c", 78L)?.action)
     }
 
     @Test
@@ -85,7 +85,9 @@ class LearnedSkillLibraryTest {
         restored.restore(source.snapshot())
 
         assertEquals(source.size(), restored.size())
-        assertNotNull(restored.nextStep("game_b", 7L))
+        assertEquals(ActionType.MOVE_EAST, restored.nextStep("game_b", 7L)?.action)
+        assertEquals(ActionType.CAM_RIGHT, restored.nextStep("game_b", 8L)?.action)
+        assertEquals(ActionType.INTERACT, restored.nextStep("game_b", 9L)?.action)
         assertTrue(restored.snapshot().single().steps.size == 3)
     }
     @Test
