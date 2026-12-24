@@ -85,6 +85,21 @@ class RealGameBridgeTest {
     }
 
     @Test
+    fun `repeated unproductive action receives a growing soft penalty without masking it`() {
+        val base = FloatArray(ActionType.COUNT) { 0f }
+        val once = discourageRepeatedUnproductiveAction(base, ActionType.JUMP, 1)
+        val repeated = discourageRepeatedUnproductiveAction(base, ActionType.JUMP, 3)
+        val capped = discourageRepeatedUnproductiveAction(base, ActionType.JUMP, 20)
+
+        assertEquals(-0.35f, once[ActionType.JUMP.index], 1e-6f)
+        assertEquals(-1.05f, repeated[ActionType.JUMP.index], 1e-6f)
+        assertEquals(-1.40f, capped[ActionType.JUMP.index], 1e-6f)
+        assertEquals(0f, repeated[ActionType.MOVE_NORTH.index], 1e-6f)
+        assertEquals(ActionType.COUNT, repeated.size)
+        assertTrue(repeated.all { it.isFinite() })
+    }
+
+    @Test
     fun `tracked distant hostile increases attack preference before contact range`() {
         val frame = FrameBuffer(24, 16, IntArray(24 * 16))
         val distant = SceneAnalyzer().analyze(frame).copy(
