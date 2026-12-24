@@ -235,7 +235,7 @@ object AmgaiRuntime {
                 memoryStore.saveControlBindings(previousGameId, previousTracker.allBindings())
                 memoryStore.saveDiscoveredStates(previousGameId, previousController.exportDiscoveredSignatures())
                 learnedSkillLibrary.flushPending(previousGameId)
-                memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
+                persistLearnedSkillPrograms()
 
                 val loaded = loadOrDefaultBindings(plugin.gameId)
                 val nextTracker = ControlEffectTracker(loaded)
@@ -276,6 +276,19 @@ object AmgaiRuntime {
     private fun recordEpisodeOrThrow(record: EpisodeRecord) {
         check(memoryStore.recordEpisode(record)) {
             "تعذر تثبيت سجل حلقة اللعب؛ ستبقى جلسة الاستعادة محفوظة لإعادة المحاولة."
+        }
+    }
+
+    /**
+     * Serialize snapshot creation and durable replacement as one operation.
+     * This prevents concurrent lifecycle/trim/checkpoint saves from writing an
+     * older snapshot after a newer one has already reached disk.
+     */
+    private val learnedSkillPersistenceLock = Any()
+
+    private fun persistLearnedSkillPrograms() {
+        synchronized(learnedSkillPersistenceLock) {
+            persistLearnedSkillPrograms()
         }
     }
 
@@ -479,7 +492,7 @@ object AmgaiRuntime {
                         targetTriggerSignature = step.stateSignature
                     )
                     if (transferred.isNotEmpty()) {
-                        memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
+                        persistLearnedSkillPrograms()
                     }
                 }
 
@@ -513,7 +526,7 @@ object AmgaiRuntime {
                     memoryStore.saveDiscoveredStates(activeGid, stepController.exportDiscoveredSignatures())
                     // Persist a non-destructive view of the unfinished observation tail.
                     // Do not close the route at a training checkpoint.
-                    memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
+                    persistLearnedSkillPrograms()
                     recordEpisodeOrThrow(
                         EpisodeRecord(
                             timestampMs = System.currentTimeMillis(),
@@ -541,7 +554,7 @@ object AmgaiRuntime {
                     memoryStore.saveDiscoveredStates(activeGid, stepController.exportDiscoveredSignatures())
                     // Persist a non-destructive view of the unfinished observation tail.
                     // Do not close the route at a periodic checkpoint.
-                    memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
+                    persistLearnedSkillPrograms()
                     recordEpisodeOrThrow(
                         EpisodeRecord(
                             timestampMs = System.currentTimeMillis(),
@@ -635,7 +648,7 @@ object AmgaiRuntime {
                     memoryStore.saveControlBindings(activeGameId, finalTracker.allBindings())
                     memoryStore.saveDiscoveredStates(activeGameId, finalController.exportDiscoveredSignatures())
                     learnedSkillLibrary.flushPending(finalGameId)
-                    memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
+                    persistLearnedSkillPrograms()
                     if (net != null) {
                         val checkpointSaved = runCatching { CheckpointIO.save(net, activeModelFile) }.isSuccess
                         if (!checkpointSaved) {
@@ -767,7 +780,7 @@ object AmgaiRuntime {
             if (::realGameController.isInitialized) {
                 memoryStore.saveDiscoveredStates(currentControlGameId, realGameController.exportDiscoveredSignatures())
                 // Memory pressure is not a gameplay boundary; snapshot without closing the route.
-                memoryStore.saveLearnedSkillPrograms(learnedSkillLibrary.snapshot())
+                persistLearnedSkillPrograms()
             }
         }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
