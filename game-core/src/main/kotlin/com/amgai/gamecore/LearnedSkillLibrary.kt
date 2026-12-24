@@ -106,28 +106,52 @@ class LearnedSkillLibrary {
             measuredOutcome
         )
         if (stateChanged && history.isNotEmpty()) {
-            val sequence = history.toList()
-            val signature = sequence.first().stateSignature
-            val steps = sequence.map { it.step }
-            val id = buildString {
-                append(gameId)
-                append('_')
-                append(signature.toULong().toString(16))
-                append('_')
-                append(steps.joinToString("") { it.action.index.toString(16) })
-            }
-            val outcome = sequence.sumOf { it.outcome }
-            val old = programs[id]
-            programs[id] = if (old == null) {
-                LearnedSkillProgram(id, gameId, signature, steps, outcome)
-            } else {
-                old.copy(
-                    steps = steps,
-                    accumulatedOutcome = old.accumulatedOutcome + outcome,
-                    updatedAtMs = System.currentTimeMillis()
-                )
-            }
+            recordSequence(gameId, history)
             history.clear()
+        }
+    }
+
+    /**
+     * Finalizes the currently observed partial sequence before a save, game switch, or shutdown.
+     * This preserves learning gathered between visible state transitions without imposing a
+     * fixed sequence length or discarding the unfinished experience.
+     */
+    @Synchronized
+    fun flushPending(gameId: String? = null): Int {
+        val targets = if (gameId == null) recent.keys.toList() else listOf(gameId)
+        var finalized = 0
+        for (id in targets) {
+            val history = recent[id] ?: continue
+            if (history.isNotEmpty()) {
+                recordSequence(id, history)
+                history.clear()
+                finalized++
+            }
+        }
+        return finalized
+    }
+
+    private fun recordSequence(gameId: String, history: List<ObservedStep>) {
+        if (history.isEmpty()) return
+        val signature = history.first().stateSignature
+        val steps = history.map { it.step }
+        val id = buildString {
+            append(gameId)
+            append('_')
+            append(signature.toULong().toString(16))
+            append('_')
+            append(steps.joinToString("") { it.action.index.toString(16) })
+        }
+        val outcome = history.sumOf { it.outcome }
+        val old = programs[id]
+        programs[id] = if (old == null) {
+            LearnedSkillProgram(id, gameId, signature, steps, outcome)
+        } else {
+            old.copy(
+                steps = steps,
+                accumulatedOutcome = old.accumulatedOutcome + outcome,
+                updatedAtMs = System.currentTimeMillis()
+            )
         }
     }
 }
