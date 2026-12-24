@@ -614,10 +614,15 @@ class RealGameController(
      */
     fun flushTrainingBatch(network: AmgaiNetwork, trainEnabled: Boolean): Triple<Boolean, Double, Double> {
         if (trajectoryBuffer.isEmpty()) return Triple(false, 0.0, 0.0)
+        if (!trainEnabled) {
+            trajectoryBuffer.clear()
+            return Triple(false, 0.0, 0.0)
+        }
+        // Keep the transitions available if validation/training throws; only commit
+        // their removal after the optimizer step has completed successfully.
         val batch = trajectoryBuffer.toList()
-        trajectoryBuffer.clear()
-        if (!trainEnabled) return Triple(false, 0.0, 0.0)
         val res = network.trainOnTrajectory(batch)
+        trajectoryBuffer.clear()
         totalOnlineTrainBatches++
         return Triple(true, res.totalLoss, res.weightL2Delta)
     }
