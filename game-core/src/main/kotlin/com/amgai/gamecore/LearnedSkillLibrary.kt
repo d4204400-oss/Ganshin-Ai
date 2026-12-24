@@ -324,13 +324,12 @@ class LearnedSkillLibrary {
         val key = gameId to signature
         val byAction = recoveryEvidence.getOrPut(key) { linkedMapOf() }
         val item = byAction.getOrPut(action) { RecoveryEvidence() }
-        val nextSamples = (item.samples + 1L).coerceAtMost(1_000_000L)
-        item.rewardSum = (item.rewardSum + reward.coerceIn(-2.0, 2.0))
-            .coerceIn(-2.0 * nextSamples, 2.0 * nextSamples)
+        val nextSamples = incrementSampleCount(item.samples)
+        val nextRewardSum = item.rewardSum + reward.coerceIn(-2.0, 2.0)
+        item.rewardSum = nextRewardSum.takeIf { it.isFinite() }
+            ?.coerceIn(-2.0 * nextSamples, 2.0 * nextSamples)
+            ?: item.rewardSum
         item.samples = nextSamples
-        while (recoveryEvidence.size > MAX_RECOVERY_SIGNATURES) {
-            recoveryEvidence.remove(recoveryEvidence.keys.first())
-        }
     }
 
     /** Tries unobserved escape directions first, then ranks measured outcomes with mild exploration. */
