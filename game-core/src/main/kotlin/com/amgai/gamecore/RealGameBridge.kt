@@ -472,7 +472,11 @@ class RealGameController(
 
         // Obstacle/wall climb-assist & stuck recovery during continuous open-world movement
         val beforeSignature = computeVisualSignature(obsBefore.visualGrid)
-        var learnedStep = learnedSkillLibrary.nextStep(gameId, beforeSignature)
+        var learnedStep = learnedSkillLibrary.nextStep(
+            gameId,
+            beforeSignature,
+            legacyStateSignature = computeLegacyVisualSignature(obsBefore.visualGrid)
+        )
         // A replayed route is a suggestion from prior experience, not a reason to
         // remain trapped in a transition that has stopped producing visual progress.
         // Release its cursor when the live controller has detected a sustained stall,
@@ -809,6 +813,20 @@ class RealGameController(
         val newDx = (out.swipeDx + cx * scale).coerceIn(-0.24f, 0.24f)
         val newDy = (out.swipeDy + cy * scale).coerceIn(-0.24f, 0.24f)
         return out.copy(swipeDx = newDx, swipeDy = newDy)
+    }
+
+    /** Compatibility signature used to retrieve skills persisted before perceptual hashing. */
+    private fun computeLegacyVisualSignature(visualGrid: FloatArray): Long {
+        val rgbSize = (visualGrid.size / 2).coerceAtLeast(1)
+        var hash = 1125899906842597L
+        val step = (rgbSize / 48).coerceAtLeast(1)
+        var i = 0
+        while (i < rgbSize) {
+            val q = (visualGrid[i] * 5f).toInt().coerceIn(0, 5)
+            hash = 31L * hash + q
+            i += step
+        }
+        return hash
     }
 
     private fun computeVisualSignature(visualGrid: FloatArray): Long {
