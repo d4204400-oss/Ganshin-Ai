@@ -11,8 +11,7 @@ import kotlin.math.roundToInt
  */
 data class LearnedSkillStep(
     val action: ActionType,
-    val continuousAction: List<Float> = emptyList(),
-    val expectedStateSignature: Long? = null
+    val continuousAction: List<Float> = emptyList()
 )
 
 data class LearnedSkillProgram(
@@ -41,18 +40,16 @@ class LearnedSkillLibrary {
 
     private val programs = linkedMapOf<String, LearnedSkillProgram>()
     private val recent = linkedMapOf<String, MutableList<ObservedStep>>()
-    private val activeSkillByGame = mutableMapOf<String, String>()
-    private val activeStepByGame = mutableMapOf<String, Int>()
+    private var activeSkillId: String? = null
+    private var activeStepIndex: Int = 0
     private val currentTriggerByGame = mutableMapOf<String, Long>()
     private val completedSkillsByGame = mutableMapOf<String, MutableSet<String>>()
 
     @Synchronized
     fun restore(items: Collection<LearnedSkillProgram>) {
-        programs.clear()
-        recent.clear()
         items.forEach { programs[it.skillId] = it }
-        activeSkillByGame.clear()
-        activeStepByGame.clear()
+        activeSkillId = null
+        activeStepIndex = 0
         currentTriggerByGame.clear()
         completedSkillsByGame.clear()
     }
@@ -66,44 +63,44 @@ class LearnedSkillLibrary {
     /** Returns the next step of a matching skill, or null when the policy acts freely. */
     @Synchronized
     fun nextStep(gameId: String, stateSignature: Long): LearnedSkillStep? {
-        val activeId = activeSkillByGame[gameId]
-        val active = activeId?.let(programs::get)
-        if (active != null) {
-            val index = activeStepByGame[gameId] ?: 0
-            val step = active.steps.getOrNull(index)
+        val active = activeSkillId?.let(programs::get)
+        if (active != null && active.gameId == gameId) {
+            val step = active.steps.getOrNull(activeStepIndex)
             if (step != null) {
-                if (step.expectedStateSignature == null || step.expectedStateSignature == stateSignature) {
-                    activeStepByGame[gameId] = index + 1
-                    return step
-                }
-                // The observed scene no longer matches the next learned step: abandon this
-                // sequence and let the live policy choose an action for the new scene.
-                completedSkillsByGame.getOrPut(gameId) { mutableSetOf() }.add(active.skillId)
-            } else {
-                programs[active.skillId] = active.copy(uses = active.uses + 1, updatedAtMs = System.currentTimeMillis())
-                completedSkillsByGame.getOrPut(gameId) { mutableSetOf() }.add(active.skillId)
+                activeStepIndex++
+                return step
             }
+            programs[active.skillId] = active.copy(uses = active.uses + 1, updatedAtMs = System.currentTimeMillis())
+            if (currentTriggerByGame[gameId] != active.triggerSignature) {
+                currentTriggerByGame[gameId] = active.triggerSignature
+                completedSkillsByGame[gameId] = mutableSetOf()
+            }
+            completedSkillsByGame.getOrPut(gameId) { mutableSetOf() }.add(active.skillId)
         }
-        activeSkillByGame.remove(gameId)
-        activeStepByGame.remove(gameId)
+        activeSkillId = null
+        activeStepIndex = 0
         if (currentTriggerByGame[gameId] != stateSignature) {
             currentTriggerByGame[gameId] = stateSignature
             completedSkillsByGame[gameId] = mutableSetOf()
         }
         val completedForTrigger = completedSkillsByGame[gameId].orEmpty()
-        val candidate = programs.values.asSequence().filter {
-            it.gameId == gameId && it.triggerSignature == stateSignature &&
-                it.steps.isNotEmpty() && it.skillId !in completedForTrigger
-        }.maxByOrNull { it.accumulatedOutcome / (it.uses + 1.0) } ?: return null
-        activeSkillByGame[gameId] = candidate.skillId
-        activeStepByGame[gameId] = 1
+        val candidate = programs.values
+            .asSequence()
+            .filter {
+                it.gameId == gameId && it.triggerSignature == stateSignature &&
+                    it.steps.isNotEmpty() && it.skillId !in completedForTrigger
+            }
+            .maxByOrNull { it.accumulatedOutcome / (it.uses + 1.0) }
+            ?: return null
+        activeSkillId = candidate.skillId
+        activeStepIndex = 1
         return candidate.steps.first()
     }
+
     /** Return an unexecuted skill step to the active sequence when dispatch did not occur. */
     @Synchronized
-    fun cancelPendingStep(gameId: String) {
-        val index = activeStepByGame[gameId] ?: return
-        if (index > 0) activeStepByGame[gameId] = index - 1
+    fun cancelPendingStep() {
+        if (activeSkillId != null && activeStepIndex > 0) activeStepIndex--
     }
 
     /**
@@ -123,7 +120,7 @@ class LearnedSkillLibrary {
         val history = recent.getOrPut(gameId) { mutableListOf() }
         history += ObservedStep(
             stateSignature,
-            LearnedSkillStep(action, continuousAction.take(4).map { if (it.isFinite()) it else 0f }, stateSignature),
+            LearnedSkillStep(action, continuousAction.take(4).map { if (it.isFinite()) it else 0f }),
             measuredOutcome
         )
         if (stateChanged && history.isNotEmpty()) {
@@ -166,7 +163,7 @@ class LearnedSkillLibrary {
                     // Quantize to 0.05 increments: ignore tiny frame noise but retain distinct steering.
                     (value * 20f).roundToInt().toString(16)
                 }
-                "${step.action.index.toString(16)}[$continuousSignature]@${step.expectedStateSignature ?: 0L}"
+                "${step.action.index.toString(16)}[$continuousSignature]"
             })
         }
         val outcome = history.sumOf { it.outcome }
