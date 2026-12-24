@@ -812,17 +812,22 @@ class RealGameController(
     }
 
     private fun computeVisualSignature(visualGrid: FloatArray): Long {
-        // Stable perceptual hash over the first 3 RGB planes only (ignores transient motion channel)
-        val rgbSize = (visualGrid.size / 2).coerceAtLeast(1)
-        var hash = 1125899906842597L
-        val step = (rgbSize / 48).coerceAtLeast(1)
-        var i = 0
-        while (i < rgbSize) {
-            val q = (visualGrid[i] * 5f).toInt().coerceIn(0, 5)
-            hash = 31L * hash + q
-            i += step
+        // 64-bit difference hash over the stable visual plane. Adjacent comparisons
+        // are less sensitive to uniform brightness shifts than a raw-value hash.
+        // The motion channel is excluded to avoid treating animation as a new scene.
+        val stableSize = (visualGrid.size / 2).coerceAtLeast(1)
+        val samples = FloatArray(65) { index ->
+            val position = if (stableSize <= 1) 0 else
+                ((index.toLong() * (stableSize - 1)) / 64L).toInt()
+            visualGrid.getOrElse(position) { 0f }.takeIf { it.isFinite() } ?: 0f
         }
-        return hash
+        var signature = 0L
+        for (index in 0 until 64) {
+            if (samples[index] >= samples[index + 1]) {
+                signature = signature or (1L shl index)
+            }
+        }
+        return signature
     }
 
     private fun defaultBindingForAction(action: ActionType): ControlBinding {
