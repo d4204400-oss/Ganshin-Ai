@@ -55,7 +55,7 @@ data class RecognizedText(
 object HudTextInterpreter {
     private val percentPattern = Regex("""\b\d{1,3}\s*%""")
     private val numericPattern = Regex("""\b\d{1,4}(?:[.,]\d{1,2})?\b""")
-    private val interactionWords = listOf("interact", "open", "talk", "investigate", "claim", "teleport", "continue", "accept", "confirm", "select")
+    private val interactionWords = listOf("interact", "open", "talk", "investigate", "claim", "teleport", "continue", "accept", "confirm", "select", "waypoint", "statue")
     private val questWords = listOf("quest", "objective", "commission", "navigate", "complete", "go to", "find", "unlock")
     private val combatWords = listOf("defeated", "immune", "level", "challenge", "boss", "hp")
 
