@@ -629,7 +629,7 @@ class RealGameController(
         val obsBefore = preliminary.observation.copy(telemetry = telemetry)
 
         val curHidden = hiddenState ?: network.newHiddenState().also { hiddenState = it }
-        val beforeSignature = computeVisualSignature(obsBefore.visualGrid)
+        val beforeSignature = sceneAnalyzer.visualStateSignature(obsBefore.visualGrid)
         var learnedStep = learnedSkillLibrary.nextStep(
             gameId,
             beforeSignature,
@@ -815,7 +815,7 @@ class RealGameController(
         val obsAfter = afterPreliminary.observation.copy(telemetry = afterTelemetry)
 
         // Track stable RGB structural state novelty (only reward genuinely new screens after real motion)
-        val sig = computeVisualSignature(obsAfter.visualGrid)
+        val sig = sceneAnalyzer.visualStateSignature(obsAfter.visualGrid)
         val isNovel = outcomeFrameFresh && visualDelta > 0.020f && visitedSignatures.add(sig)
         val noveltyScore = if (isNovel) 1.0f else 0.0f
 
@@ -864,7 +864,7 @@ class RealGameController(
                     continuousAction = effectiveContinuousAction,
                     measuredOutcome = (extReward + intrinsic).toDouble(),
                     stateChanged = stateChanged,
-                    nextStateSignature = computeVisualSignature(obsAfter.visualGrid)
+                    nextStateSignature = sceneAnalyzer.visualStateSignature(obsAfter.visualGrid)
                 )
             } else {
                 learnedSkillLibrary.recordReplayOutcome(
@@ -872,7 +872,7 @@ class RealGameController(
                     // Replay outcomes use the measured environmental reward only;
                     // policy curiosity is not evidence for a different learned action.
                     measuredOutcome = extReward.toDouble(),
-                    nextStateSignature = computeVisualSignature(obsAfter.visualGrid)
+                    nextStateSignature = sceneAnalyzer.visualStateSignature(obsAfter.visualGrid)
                 )
             }
             // Suggestions only alter logits; the dispatched action is still the sampled
@@ -945,7 +945,7 @@ class RealGameController(
             outcomeMeasured = actionOutcomeMeasured,
             climbAssistTriggered = climbAssistTriggered,
             frameAgeMs = frameAgeMs,
-            stateSignature = computeVisualSignature(obsAfter.visualGrid)
+            stateSignature = sceneAnalyzer.visualStateSignature(obsAfter.visualGrid)
         )
     }
 
@@ -1015,7 +1015,7 @@ class RealGameController(
         return hash
     }
 
-    private fun computeVisualSignature(visualGrid: FloatArray): Long {
+    private fun sceneAnalyzer.visualStateSignature(visualGrid: FloatArray): Long {
         // 64-bit difference hash over the stable visual plane. Adjacent comparisons
         // are less sensitive to uniform brightness shifts than a raw-value hash.
         // The motion channel is excluded to avoid treating animation as a new scene.
