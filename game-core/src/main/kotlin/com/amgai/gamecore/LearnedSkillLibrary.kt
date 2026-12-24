@@ -363,6 +363,9 @@ class LearnedSkillLibrary {
             steps = updatedSteps,
             updatedAtMs = System.currentTimeMillis()
         )
+        // Re-evaluate weak positions immediately as replay evidence arrives; the
+        // alternative is still derived only from a directly measured matching edge.
+        programs[skillId]?.let { deriveMeasuredStepAlternatives(gameId, it) }
         pendingReplayOutcomeByGame[gameId] =
             (pendingReplayOutcomeByGame[gameId] ?: 0.0) + measuredOutcome
         pendingReplayStepsByGame[gameId] =
