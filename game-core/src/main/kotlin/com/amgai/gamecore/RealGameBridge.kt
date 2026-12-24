@@ -56,7 +56,8 @@ data class RealGameStepResult(
     val climbAssistTriggered: Boolean = false,
     val frameAgeMs: Long = 0L,
     val policyAction: ActionType? = null,
-    val policyActionExecuted: Boolean = false
+    val policyActionExecuted: Boolean = false,
+    val stateSignature: Long? = null
 )
 
 /**
@@ -504,7 +505,8 @@ class RealGameController(
             learningType = eventType,
             outcomeMeasured = outcomeFrameFresh,
             climbAssistTriggered = climbAssistTriggered,
-            frameAgeMs = frameAgeMs
+            frameAgeMs = frameAgeMs,
+            stateSignature = computeVisualSignature(obsAfter.visualGrid)
         )
     }
 

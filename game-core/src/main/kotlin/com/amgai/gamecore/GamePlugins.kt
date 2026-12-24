@@ -144,6 +144,23 @@ class GamePluginRegistry {
     fun listAll(): List<GameProfilePlugin> = plugins.values.toList()
 
     /**
+     * Learns cross-game candidates against a fresh target-game visual signature.
+     * The target profile's control map is the compatibility contract.
+     */
+    fun transferSuccessfulSkills(
+        library: LearnedSkillLibrary,
+        targetGameId: String,
+        targetTriggerSignature: Long
+    ): List<LearnedSkillProgram> {
+        val target = getById(targetGameId) ?: return emptyList()
+        return library.transferSuccessfulSkillsToGame(
+            targetGameId = targetGameId,
+            targetTriggerSignature = targetTriggerSignature,
+            targetSupportedActions = target.defaultControls.keys
+        )
+    }
+
+    /**
      * Adapts a learned source-game skill using the target profile's actual control map.
      * The target trigger must come from a freshly analyzed target-game frame.
      */

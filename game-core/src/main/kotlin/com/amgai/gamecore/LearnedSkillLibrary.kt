@@ -66,6 +66,31 @@ class LearnedSkillLibrary {
         return persisted.values.toList()
     }
 
+    /**
+     * Attempts to adapt every successful skill learned in another game to the current
+     * target state. Returns only newly created target variants for persistence/telemetry.
+     */
+    @Synchronized
+    fun transferSuccessfulSkillsToGame(
+        targetGameId: String,
+        targetTriggerSignature: Long,
+        targetSupportedActions: Set<ActionType>
+    ): List<LearnedSkillProgram> {
+        val sources = programs.values
+            .filter { it.gameId != targetGameId && it.steps.isNotEmpty() }
+            .map { it.skillId }
+        return sources.mapNotNull { sourceId ->
+            val before = programs.keys.toSet()
+            val adapted = transferSkillToGame(
+                sourceSkillId = sourceId,
+                targetGameId = targetGameId,
+                targetTriggerSignature = targetTriggerSignature,
+                targetSupportedActions = targetSupportedActions
+            )
+            adapted?.takeIf { it.skillId !in before }
+        }
+    }
+
     @Synchronized fun size(): Int = programs.size
 
     /**

@@ -134,6 +134,35 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `bulk transfer creates only new compatible variants for the observed target state`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "source_move",
+                gameId = "source_game",
+                triggerSignature = 1L,
+                steps = listOf(LearnedSkillStep(ActionType.MOVE_EAST)),
+                accumulatedOutcome = 3.0
+            ),
+            LearnedSkillProgram(
+                skillId = "source_attack",
+                gameId = "source_game",
+                triggerSignature = 2L,
+                steps = listOf(LearnedSkillStep(ActionType.ATTACK_SKILL)),
+                accumulatedOutcome = 2.0
+            )
+        ))
+        val first = library.transferSuccessfulSkillsToGame(
+            "target_game", 99L, setOf(ActionType.MOVE_EAST)
+        )
+        assertEquals(1, first.size)
+        assertEquals(99L, first.single().triggerSignature)
+        assertTrue(library.transferSuccessfulSkillsToGame(
+            "target_game", 99L, setOf(ActionType.MOVE_EAST)
+        ).isEmpty())
+    }
+
+    @Test
     fun `learned programs can be restored after restart`() {
         val source = LearnedSkillLibrary()
         source.observe("game_b", 7L, ActionType.MOVE_EAST, floatArrayOf(0.2f), 0.1, true)

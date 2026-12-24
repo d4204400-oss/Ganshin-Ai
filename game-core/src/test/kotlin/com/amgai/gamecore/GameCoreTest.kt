@@ -62,6 +62,32 @@ class GameCoreTest {
     }
 
     @Test
+    fun `registry bulk adapts only skills supported by target controls`() {
+        val registry = GamePluginRegistry()
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram(
+                skillId = "source_jump_move",
+                gameId = "sandbox_open_world",
+                triggerSignature = 10L,
+                steps = listOf(
+                    LearnedSkillStep(ActionType.MOVE_EAST),
+                    LearnedSkillStep(ActionType.JUMP)
+                ),
+                accumulatedOutcome = 2.5
+            )
+        ))
+        val transferred = registry.transferSuccessfulSkills(
+            library, "sandbox_platform_puzzle", 777L
+        )
+        assertTrue(transferred.isNotEmpty())
+        assertEquals(777L, transferred.first().triggerSignature)
+        assertTrue(transferred.first().steps.all {
+            it.action in registry.getById("sandbox_platform_puzzle")!!.defaultControls.keys
+        })
+    }
+
+    @Test
     fun `all three simulated games run distinct mechanics and produce valid observations`() {
         val envs = listOf(OpenWorldArenaSim(), PlatformPuzzleSim(), TacticalArenaSim())
         val analyzer = SceneAnalyzer()
