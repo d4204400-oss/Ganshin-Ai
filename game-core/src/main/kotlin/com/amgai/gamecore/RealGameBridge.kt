@@ -428,7 +428,15 @@ class RealGameController(
 
         // Obstacle/wall climb-assist & stuck recovery during continuous open-world movement
         val beforeSignature = computeVisualSignature(obsBefore.visualGrid)
-        val learnedStep = learnedSkillLibrary.nextStep(gameId, beforeSignature)
+        var learnedStep = learnedSkillLibrary.nextStep(gameId, beforeSignature)
+        // A replayed route is a suggestion from prior experience, not a reason to
+        // remain trapped in a transition that has stopped producing visual progress.
+        // Release its cursor when the live controller has detected a sustained stall,
+        // then let the ordinary policy and movement recovery choose a fresh response.
+        if (learnedStep != null && consecutiveStuckCount >= 4) {
+            learnedSkillLibrary.abandonReplay(gameId)
+            learnedStep = null
+        }
         var effectiveAction = learnedStep?.action ?: policy.action
         val effectiveContinuousAction = learnedStep?.continuousAction?.toFloatArray() ?: policy.continuousAction
         var climbAssistTriggered = false
