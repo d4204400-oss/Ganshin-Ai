@@ -914,7 +914,7 @@ class LearnedSkillLibrary {
                             (previous.inheritedPriorOutcome + fragmentProgram.inheritedPriorOutcome)
                                 .takeIf { it.isFinite() } ?: previous.inheritedPriorOutcome
                         } else previous.inheritedPriorOutcome,
-                        contributingSkillIds = contributors.take(64).toSet(),
+                        contributingSkillIds = contributors.toList().takeLast(256).toSet(),
                         updatedAtMs = fragmentProgram.updatedAtMs
                     )
                 }
