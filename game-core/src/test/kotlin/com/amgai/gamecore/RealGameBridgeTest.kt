@@ -17,7 +17,7 @@ class RealGameBridgeTest {
         val frame = FrameBuffer(24, 16, IntArray(24 * 16))
         val scene = SceneAnalyzer().analyze(frame)
         val prompt = RecognizedText(
-            "Talk",
+            "Interact",
             NormalizedBox(0.55f, 0.50f, 0.20f, 0.05f, "recognized_text", 0.95f),
             0.95f
         )
