@@ -47,6 +47,7 @@ class LearnedSkillLibrary {
     private val lastSignatureByGame = mutableMapOf<String, Long>()
     private val pendingReplayOutcomeByGame = mutableMapOf<String, Double>()
     private val pendingReplayStepsByGame = mutableMapOf<String, Long>()
+    private val pendingReplayDispatchByGame = mutableMapOf<String, Boolean>()
 
     @Synchronized
     fun restore(items: Collection<LearnedSkillProgram>) {
@@ -59,6 +60,7 @@ class LearnedSkillLibrary {
         lastSignatureByGame.clear()
         pendingReplayOutcomeByGame.clear()
         pendingReplayStepsByGame.clear()
+        pendingReplayDispatchByGame.clear()
         val activeReplaySnapshots = mutableListOf<LearnedSkillProgram>()
         items.forEach { item ->
             if (item.skillId.startsWith(ACTIVE_REPLAY_SNAPSHOT_PREFIX)) {
@@ -96,6 +98,9 @@ class LearnedSkillLibrary {
             pendingReplayOutcomeByGame[marker.gameId] =
                 marker.accumulatedOutcome.takeIf { it.isFinite() } ?: 0.0
             pendingReplayStepsByGame[marker.gameId] = marker.localOutcomeSamples.coerceAtLeast(0L)
+            // A snapshot taken between choosing and measuring an action stores the
+            // pre-dispatch cursor, so the same action is retried rather than skipped.
+            pendingReplayDispatchByGame[marker.gameId] = false
         }
     }
 
@@ -115,7 +120,8 @@ class LearnedSkillLibrary {
                 triggerSignature = activeTriggerByGame[gameId] ?: active.triggerSignature,
                 steps = emptyList(),
                 accumulatedOutcome = pendingReplayOutcomeByGame[gameId] ?: 0.0,
-                uses = (activeStepByGame[gameId] ?: 0).toLong(),
+                uses = ((activeStepByGame[gameId] ?: 0) -
+                    if (pendingReplayDispatchByGame[gameId] == true) 1 else 0).coerceAtLeast(0).toLong(),
                 sourceSkillId = skillId,
                 localOutcomeSamples = pendingReplayStepsByGame[gameId] ?: 0L,
                 evidenceCount = 0L,
@@ -275,6 +281,7 @@ class LearnedSkillLibrary {
                 steps[index] = next.copy(expectedStateSignature = stateSignature)
                 programs[active.skillId] = active.copy(steps = steps)
                 activeStepByGame[gameId] = index + 1
+                pendingReplayDispatchByGame[gameId] = true
                 return next
             }
             val trigger = activeTriggerByGame[gameId] ?: active.triggerSignature
@@ -305,6 +312,7 @@ class LearnedSkillLibrary {
         activeSkillByGame[gameId] = candidate.skillId
         activeStepByGame[gameId] = 1
         activeTriggerByGame[gameId] = candidate.triggerSignature
+        pendingReplayDispatchByGame[gameId] = true
         return candidate.steps.first()
     }
 
@@ -316,6 +324,7 @@ class LearnedSkillLibrary {
     ) {
         if (!measuredOutcome.isFinite()) return
         val skillId = activeSkillByGame[gameId] ?: return
+        pendingReplayDispatchByGame[gameId] = false
         val active = programs[skillId] ?: return
         val nextIndex = activeStepByGame[gameId] ?: 0
         val updatedSteps = active.steps.toMutableList()
@@ -360,6 +369,7 @@ class LearnedSkillLibrary {
     fun cancelPendingStep(gameId: String) {
         val index = activeStepByGame[gameId] ?: return
         if (index > 0) activeStepByGame[gameId] = index - 1
+        pendingReplayDispatchByGame[gameId] = false
     }
 
     /**
@@ -396,6 +406,7 @@ class LearnedSkillLibrary {
         activeTriggerByGame.remove(gameId)
         pendingReplayOutcomeByGame.remove(gameId)
         pendingReplayStepsByGame.remove(gameId)
+        pendingReplayDispatchByGame.remove(gameId)
     }
 
     @Synchronized
