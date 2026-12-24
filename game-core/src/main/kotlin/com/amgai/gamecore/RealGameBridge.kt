@@ -41,6 +41,7 @@ internal fun sceneTemporalSignal(events: List<SceneTemporalEvent>): Float {
 internal fun hudSemanticSignal(recognizedText: List<RecognizedText>): Float {
     val categoryWeights = mapOf(
         "interaction_prompt" to 0.25f,
+        "quest_objective" to 0.40f,
         "combat_status" to 0.50f,
         "numeric_hud" to 0.75f,
         "numeric_percent" to 1.0f
