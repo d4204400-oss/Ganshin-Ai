@@ -100,6 +100,31 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `composite records both source routes as derivation lineage`() {
+        val library = LearnedSkillLibrary()
+        library.observe(
+            "game_lineage", 101L, ActionType.MOVE_NORTH,
+            floatArrayOf(0.2f), 1.0, false, nextStateSignature = 202L
+        )
+        library.flushPending("game_lineage")
+        library.observe(
+            "game_lineage", 202L, ActionType.JUMP,
+            floatArrayOf(0.3f), 1.0, false, nextStateSignature = 303L
+        )
+        library.flushPending("game_lineage")
+
+        val programs = library.snapshot()
+        val composite = programs.firstOrNull {
+            it.derivedFromComposition && it.triggerSignature == 101L && it.steps.size == 2
+        }
+        assertNotNull(composite)
+        assertNotNull(composite!!.derivedFromSkillId)
+        assertNotNull(composite.secondaryDerivedFromSkillId)
+        assertTrue(programs.any { it.skillId == composite.derivedFromSkillId })
+        assertTrue(programs.any { it.skillId == composite.secondaryDerivedFromSkillId })
+    }
+
+    @Test
     fun `routes recombine at measured intermediate states without creating cycles`() {
         val library = LearnedSkillLibrary()
         library.observe(

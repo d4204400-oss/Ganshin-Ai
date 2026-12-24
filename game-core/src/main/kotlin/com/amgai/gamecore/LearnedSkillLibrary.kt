@@ -29,7 +29,10 @@ data class LearnedSkillProgram(
     val evidenceCount: Long = 1L,
     val targetCalibrationSamples: Long = 0L,
     /** True when the program is a recombination hypothesis rather than a directly observed route. */
-    val derivedFromComposition: Boolean = false
+    val derivedFromComposition: Boolean = false,
+    /** Immediate source route(s) used to derive this hypothesis; not transfer metadata. */
+    val derivedFromSkillId: String? = null,
+    val secondaryDerivedFromSkillId: String? = null
 )
 
 /** Per-game open-ended skill memory with visual-state validation at every replayed step. */
@@ -658,6 +661,7 @@ class LearnedSkillLibrary {
                         inheritedPriorOutcome = alternativeMean,
                         localOutcomeSamples = 0L,
                         derivedFromComposition = true,
+                        derivedFromSkillId = route.skillId,
                         updatedAtMs = System.currentTimeMillis()
                     )
                 }
@@ -713,6 +717,7 @@ class LearnedSkillLibrary {
                         fragment.size.toDouble() / route.steps.size.toDouble(),
                     localOutcomeSamples = 0L,
                     derivedFromComposition = true,
+                    derivedFromSkillId = route.skillId,
                     updatedAtMs = System.currentTimeMillis()
                 )
                 val previous = programs[fragmentProgram.skillId]
@@ -788,6 +793,8 @@ class LearnedSkillLibrary {
                 inheritedPriorOutcome = minOf(prefixScore, continuationScore),
                 localOutcomeSamples = 0L,
                 derivedFromComposition = true,
+                derivedFromSkillId = prefixRoute.skillId,
+                secondaryDerivedFromSkillId = continuation.skillId,
                 updatedAtMs = System.currentTimeMillis()
             )
             val previous = programs[composite.skillId]
