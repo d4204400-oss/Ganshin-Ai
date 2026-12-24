@@ -75,6 +75,12 @@ class LearnedSkillLibrary {
     private val pendingReplayStepsByGame = mutableMapOf<String, Long>()
     private val pendingReplayDispatchByGame = mutableMapOf<String, Boolean>()
 
+    private fun incrementSampleCount(value: Long, additional: Long): Long {
+        val base = value.coerceAtLeast(0L)
+        val increment = additional.coerceAtLeast(0L)
+        return if (Long.MAX_VALUE - base < increment) Long.MAX_VALUE else base + increment
+    }
+
     private fun incrementSampleCount(value: Long): Long =
         if (value >= Long.MAX_VALUE) Long.MAX_VALUE else value.coerceAtLeast(0L) + 1L
 
@@ -718,10 +724,10 @@ class LearnedSkillLibrary {
                     current.copy(
                         measuredOutcomeSum = combinedSum.takeIf { it.isFinite() }
                             ?: previous.measuredOutcomeSum,
-                        measuredOutcomeSamples = (
-                            previous.measuredOutcomeSamples.coerceAtLeast(0L) +
-                                current.measuredOutcomeSamples.coerceAtLeast(0L)
-                        ).let { if (it < 0L) Long.MAX_VALUE else it },
+                        measuredOutcomeSamples = incrementSampleCount(
+                            previous.measuredOutcomeSamples.coerceAtLeast(0L),
+                            current.measuredOutcomeSamples.coerceAtLeast(0L)
+                        ),
                         delayedOutcomeSum = (previous.delayedOutcomeSum + current.delayedOutcomeSum)
                             .takeIf { it.isFinite() } ?: previous.delayedOutcomeSum,
                         delayedOutcomeSamples = if (
@@ -734,8 +740,9 @@ class LearnedSkillLibrary {
                     )
                 }
             },
-            accumulatedOutcome = old.accumulatedOutcome + learned.accumulatedOutcome,
-            evidenceCount = old.evidenceCount + 1L,
+            accumulatedOutcome = (old.accumulatedOutcome + learned.accumulatedOutcome)
+                .takeIf { it.isFinite() } ?: old.accumulatedOutcome,
+            evidenceCount = incrementSampleCount(old.evidenceCount),
             updatedAtMs = System.currentTimeMillis()
         )
 
