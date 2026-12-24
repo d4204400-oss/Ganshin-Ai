@@ -192,6 +192,14 @@ class RealGameController(
     private var recentVisualDeltaAvg: Float = 0f
     private var adaptiveCandidateCursor: Int = 0
 
+    private data class RecoveryEvidence(var rewardSum: Double = 0.0, var samples: Int = 0) {
+        fun mean(): Double = if (samples == 0) 0.0 else rewardSum / samples
+    }
+
+    // Keep action outcomes per visual obstacle signature so recovery probes can
+    // prefer directions that previously produced measurable progress in that scene.
+    private val recoveryEvidence = linkedMapOf<Long, MutableMap<ActionType, RecoveryEvidence>>()
+
     private val trajectoryBuffer = mutableListOf<Transition>()
     private val visitedSignatures = LinkedHashSet<Long>()
     private val fallbackControls = GenshinImpactPlugin().defaultControls
@@ -231,6 +239,31 @@ class RealGameController(
     fun restoreDiscoveredSignatures(signatures: Collection<Long>) {
         visitedSignatures.clear()
         signatures.forEach { visitedSignatures.add(it) }
+    }
+
+    private fun chooseRecoveryDirection(signature: Long, attempt: Int): ActionType {
+        val candidates = listOf(ActionType.MOVE_WEST, ActionType.MOVE_EAST, ActionType.MOVE_NORTH)
+        val evidence = recoveryEvidence[signature].orEmpty()
+        // Try unexplored directions first; after each has evidence, prefer the
+        // direction with the strongest measured visual outcome for this scene.
+        val unexplored = candidates.filter { (evidence[it]?.samples ?: 0) == 0 }
+        if (unexplored.isNotEmpty()) return unexplored[attempt.mod(unexplored.size)]
+        return candidates.maxByOrNull { action ->
+            val item = evidence[action] ?: RecoveryEvidence()
+            // A small uncertainty bonus keeps alternatives discoverable.
+            item.mean() + 0.08 / (1.0 + item.samples)
+        } ?: candidates[attempt.mod(candidates.size)]
+    }
+
+    private fun recordRecoveryOutcome(signature: Long, action: ActionType, reward: Float) {
+        if (action !in setOf(ActionType.MOVE_WEST, ActionType.MOVE_EAST, ActionType.MOVE_NORTH)) return
+        val byAction = recoveryEvidence.getOrPut(signature) { linkedMapOf() }
+        val item = byAction.getOrPut(action) { RecoveryEvidence() }
+        item.rewardSum += reward.toDouble().coerceIn(-2.0, 2.0)
+        item.samples++
+        while (recoveryEvidence.size > 256) {
+            recoveryEvidence.remove(recoveryEvidence.keys.first())
+        }
     }
 
     /**
@@ -465,11 +498,10 @@ class RealGameController(
                     // Prioritize an actual movement probe on most recovery ticks.
                     // Camera-only turns can change pixels without escaping the obstacle,
                     // which previously delayed useful movement during repeated stalls.
-                    when (consecutiveStuckCount % 4) {
-                        0 -> ActionType.MOVE_WEST
-                        1 -> ActionType.MOVE_EAST
-                        2 -> ActionType.MOVE_NORTH
-                        else -> ActionType.CAM_RIGHT
+                    if (consecutiveStuckCount % 4 == 3) {
+                        ActionType.CAM_RIGHT
+                    } else {
+                        chooseRecoveryDirection(beforeSignature, consecutiveStuckCount)
                     }
                 }
                 climbAssistTriggered = effectiveAction == ActionType.MOVE_NORTH
@@ -548,6 +580,12 @@ class RealGameController(
         }
 
         if (outcomeFrameFresh) {
+            if (dispatched && effectiveAction in setOf(
+                    ActionType.MOVE_WEST, ActionType.MOVE_EAST, ActionType.MOVE_NORTH
+                )
+            ) {
+                recordRecoveryOutcome(beforeSignature, effectiveAction, visualDelta - if (stateChanged) 0f else 0.04f)
+            }
             if (stateChanged) {
                 consecutiveStuckCount = 0
             } else if (dispatched && effectiveAction != ActionType.IDLE) {
