@@ -49,6 +49,23 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun confirmedQuestObjectiveCanResumeFromPersistentMarkers() {
+        val first = ProgressionExplorationCoordinator()
+        val line = RecognizedText(
+            "Collect the materials",
+            NormalizedBox(0.04f, 0.12f, 0.42f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        first.observe(listOf(line), 1_000L, null, null)
+        first.observe(listOf(line), 2_200L, null, null)
+        val saved = first.drainNewQuestMarkers()
+
+        val restored = ProgressionExplorationCoordinator()
+        restored.restore(saved, emptyList())
+        assertEquals(QuestObjectiveKind.COLLECT, restored.guidance().activeObjective)
+    }
+
+    @Test
     fun explorationMemoryRestoresVisualSignaturesAndLandmarkLabels() {
         val first = ProgressionExplorationCoordinator()
         val frame = FrameBuffer(24, 16, IntArray(24 * 16))
