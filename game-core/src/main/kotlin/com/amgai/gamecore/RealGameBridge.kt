@@ -580,7 +580,7 @@ class RealGameController(
         }
 
         if (outcomeFrameFresh) {
-            if (dispatched && effectiveAction in setOf(
+            if (consecutiveStuckCount >= 4 && dispatched && effectiveAction in setOf(
                     ActionType.MOVE_WEST, ActionType.MOVE_EAST, ActionType.MOVE_NORTH
                 )
             ) {
