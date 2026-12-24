@@ -9,6 +9,24 @@ import org.junit.Test
 class ProgressionExplorationTest {
 
     @Test
+    fun approachMovementPreferenceEasesForwardPressureAsProgressImproves() {
+        val noProgress = approachMovementPreference(0f, 0.001f, 0.02f)
+        val progressing = approachMovementPreference(0.25f, 0.001f, 0.02f)
+        val nearTarget = approachMovementPreference(0.25f, 0.018f, 0.02f)
+        assertTrue(noProgress > progressing)
+        assertTrue(progressing > nearTarget)
+        assertTrue(nearTarget >= 0.06f)
+    }
+
+    @Test
+    fun approachMovementPreferenceHandlesInvalidMeasurementsWithoutNonFiniteBias() {
+        val value = approachMovementPreference(Float.NaN, Float.NaN, Float.NaN)
+        assertTrue(value.isFinite())
+        assertTrue(value >= 0.06f)
+        assertTrue(value <= 0.28f)
+    }
+
+    @Test
     fun stableTargetSelectionRetainsPreviousTrackWithinHysteresis() {
         val previous = EntityTrack(
             id = 7L,
