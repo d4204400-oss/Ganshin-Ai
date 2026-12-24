@@ -121,4 +121,43 @@ class LearnedSkillLibraryTest {
         assertEquals(1, library.size())
         assertNull(library.nextStep("game_negative", 12L))
     }
+    @Test
+    fun `active learned sequences are independent between games`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram("a", "game_a", 1L, listOf(LearnedSkillStep(ActionType.MOVE_NORTH), LearnedSkillStep(ActionType.JUMP)), 2.0),
+            LearnedSkillProgram("b", "game_b", 2L, listOf(LearnedSkillStep(ActionType.MOVE_EAST), LearnedSkillStep(ActionType.CAM_RIGHT)), 2.0)
+        ))
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_a", 1L)?.action)
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("game_b", 2L)?.action)
+        assertEquals(ActionType.JUMP, library.nextStep("game_a", 1L)?.action)
+        assertEquals(ActionType.CAM_RIGHT, library.nextStep("game_b", 2L)?.action)
+    }
+
+    @Test
+    fun `visual divergence abandons the remaining learned sequence`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(LearnedSkillProgram(
+            skillId = "stateful", gameId = "game_stateful", triggerSignature = 10L,
+            steps = listOf(
+                LearnedSkillStep(ActionType.MOVE_NORTH, expectedStateSignature = 10L),
+                LearnedSkillStep(ActionType.JUMP, expectedStateSignature = 11L)
+            ), accumulatedOutcome = 2.0
+        )))
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_stateful", 10L)?.action)
+        assertNull(library.nextStep("game_stateful", 99L))
+    }
+
+    @Test
+    fun `canceling a dispatch rewinds only that games skill`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(
+            LearnedSkillProgram("a", "game_a", 1L, listOf(LearnedSkillStep(ActionType.MOVE_NORTH), LearnedSkillStep(ActionType.JUMP)), 2.0),
+            LearnedSkillProgram("b", "game_b", 2L, listOf(LearnedSkillStep(ActionType.MOVE_EAST)), 2.0)
+        ))
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_a", 1L)?.action)
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("game_b", 2L)?.action)
+        library.cancelPendingStep("game_a")
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_a", 1L)?.action)
+    }
 }

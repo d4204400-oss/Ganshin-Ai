@@ -297,8 +297,9 @@ class RealGameController(
         var climbAssistTriggered = false
         if (learnedStep == null && enableClimbAssist) {
             val isForwardMove = effectiveAction == ActionType.MOVE_NORTH || effectiveAction == ActionType.EXPLORE_BURST
-            if (isForwardMove && (consecutiveStuckCount >= 2 || (preliminary.frontObstacleDensity > 0.34f && consecutiveStuckCount >= 1))) {
-                effectiveAction = ActionType.CLIMB_VAULT
+            if (isForwardMove && (preliminary.frontObstacleDensity > 0.34f || consecutiveStuckCount >= 2)) {
+                // Climbing is forward joystick movement into the wall; the game enters its
+                // native climbing state automatically. No separate climb-button action.
                 climbAssistTriggered = true
                 totalClimbAssists++
             } else if (consecutiveStuckCount >= 4 && effectiveAction != ActionType.IDLE) {
@@ -534,11 +535,11 @@ class RealGameController(
             ActionType.CAM_LEFT, ActionType.CAM_RIGHT, ActionType.CAM_UP, ActionType.CAM_DOWN
         )
         var out = base
-        if (boostClimbHold && base.action == ActionType.CLIMB_VAULT) {
+        if (boostClimbHold && isMove) {
             out = out.copy(
-                swipeDx = 0f,
+                swipeDx = base.swipeDx,
                 swipeDy = if (base.swipeDy < -0.10f) base.swipeDy else -0.13f,
-                holdMs = maxOf(base.holdMs, 380L)
+                holdMs = maxOf(base.holdMs, 420L)
             )
         }
         if (!isMove && !isCam) return out
