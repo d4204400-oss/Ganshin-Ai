@@ -27,7 +27,9 @@ data class EpisodeRecord(
     val steps: Int,
     val loss: Double,
     val weightDelta: Double,
-    val learningType: LearningEventType
+    val learningType: LearningEventType,
+    /** Stable identifier used to make crash-retried episode commits idempotent. */
+    val episodeId: String = java.util.UUID.randomUUID().toString()
 )
 
 data class ActiveGameSessionSnapshot(
@@ -36,7 +38,8 @@ data class ActiveGameSessionSnapshot(
     val pendingIntrinsicReward: Double,
     val pendingSteps: Int,
     val pendingStuckEvents: Int,
-    val savedAtMs: Long = System.currentTimeMillis()
+    val savedAtMs: Long = System.currentTimeMillis(),
+    val sessionId: String = java.util.UUID.randomUUID().toString()
 )
 
 data class GameProfileMemory(
@@ -197,6 +200,19 @@ class ExperienceMemoryStore(val rootDir: File) {
             return false
         }
 
+        if (record.episodeId.isBlank()) return false
+        val epFile = File(gameDir(record.gameId), "episodes.tsv")
+        val existingLines = if (epFile.exists()) epFile.readLines() else emptyList()
+        val alreadyRecorded = existingLines.drop(1).any { line ->
+            line.substringAfterLast('\t', missingDelimiterValue = "").trim() == record.episodeId
+        }
+        if (alreadyRecorded) {
+            // The episode log is the commit point. Reconcile aggregate profile metrics
+            // from it so a crash after log commit but before profile save is recoverable.
+            reconcileEpisodeMetrics(record.gameId, epFile)
+            return true
+        }
+
         val mem = loadOrCreateProfile(record.gameId)
         val n = mem.episodesPlayed
         mem.avgReward = (mem.avgReward * n + record.totalReward) / (n + 1)
@@ -223,23 +239,22 @@ class ExperienceMemoryStore(val rootDir: File) {
             val sample = sampled.joinToString(";") { "${it.first},${it.second}" }
             mem.discoveredRoutes.add("ep${record.episodeIndex}:$sample")
         }
-        saveProfile(mem)
-
-        val epFile = File(gameDir(record.gameId), "episodes.tsv")
         if (!epFile.exists()) {
-            epFile.writeText("ts\tep\ttotalReward\textrinsic\tintrinsic\texplore\tenemies\titems\tpuzzles\tstuck\tsteps\tloss\twDelta\ttype\n")
+            atomicWriteText(epFile, "ts\tep\ttotalReward\textrinsic\tintrinsic\texplore\tenemies\titems\tpuzzles\tstuck\tsteps\tloss\twDelta\ttype\tepisodeId\n")
         }
-        epFile.appendText(
-            String.format(
-                Locale.US,
-                "%d\t%d\t%.4f\t%.4f\t%.4f\t%.4f\t%d\t%d\t%d\t%d\t%d\t%.5f\t%.6f\t%s\n",
-                record.timestampMs, record.episodeIndex, record.totalReward,
-                record.extrinsicReward, record.intrinsicReward, safeExplore,
-                record.enemiesDefeated, record.itemsCollected, record.puzzlesSolved,
-                record.stuckEvents, record.steps, record.loss, record.weightDelta,
-                record.learningType.name
-            )
+        val row = String.format(
+            Locale.US,
+            "%d\t%d\t%.4f\t%.4f\t%.4f\t%.4f\t%d\t%d\t%d\t%d\t%d\t%.5f\t%.6f\t%s\t%s\n",
+            record.timestampMs, record.episodeIndex, record.totalReward,
+            record.extrinsicReward, record.intrinsicReward, safeExplore,
+            record.enemiesDefeated, record.itemsCollected, record.puzzlesSolved,
+            record.stuckEvents, record.steps, record.loss, record.weightDelta,
+            record.learningType.name, sanitizeField(record.episodeId)
         )
+        atomicWriteText(epFile, epFile.readText() + row)
+        // Reconcile profile totals from the committed episode ledger. This also repairs
+        // the narrow crash window between committing the ledger and saving the profile.
+        reconcileEpisodeMetrics(record.gameId, epFile)
 
         recordAudit(
             LearningAuditRecord(
@@ -254,6 +269,41 @@ class ExperienceMemoryStore(val rootDir: File) {
             )
         )
         return true
+    }
+
+    /** Rebuilds episode-derived counters from the append-only episode ledger. */
+    @Synchronized
+    private fun reconcileEpisodeMetrics(gameId: String, epFile: File) {
+        val mem = loadOrCreateProfile(gameId)
+        val rows = if (epFile.exists()) epFile.readLines().drop(1) else emptyList()
+        var count = 0
+        var rewardSum = 0.0
+        var bestReward = Double.NEGATIVE_INFINITY
+        var bestExplore = 0f
+        var enemies = 0
+        var puzzles = 0
+        var items = 0
+        rows.forEach { line ->
+            val f = line.split('\t')
+            if (f.size < 14) return@forEach
+            val reward = f[2].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return@forEach
+            val explore = f[5].toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f
+            count++
+            rewardSum += reward
+            bestReward = maxOf(bestReward, reward)
+            bestExplore = maxOf(bestExplore, explore.coerceIn(0f, 1f))
+            enemies += f[6].toIntOrNull()?.coerceAtLeast(0) ?: 0
+            items += f[7].toIntOrNull()?.coerceAtLeast(0) ?: 0
+            puzzles += f[8].toIntOrNull()?.coerceAtLeast(0) ?: 0
+        }
+        mem.episodesPlayed = count
+        mem.avgReward = if (count > 0) rewardSum / count else 0.0
+        mem.bestReward = bestReward
+        mem.bestExploration = bestExplore
+        mem.totalEnemiesDefeated = enemies
+        mem.totalItemsCollected = items
+        mem.totalPuzzlesSolved = puzzles
+        saveProfile(mem)
     }
 
     /**
@@ -418,7 +468,8 @@ class ExperienceMemoryStore(val rootDir: File) {
                 snapshot.pendingIntrinsicReward.toString(),
                 snapshot.pendingSteps.toString(),
                 snapshot.pendingStuckEvents.toString(),
-                snapshot.savedAtMs.toString()
+                snapshot.savedAtMs.toString(),
+                sanitizeField(snapshot.sessionId)
             ).joinToString("\t") + "\n"
         )
     }
@@ -427,7 +478,7 @@ class ExperienceMemoryStore(val rootDir: File) {
     fun loadActiveSession(): ActiveGameSessionSnapshot? {
         if (!activeSessionFile.exists()) return null
         val fields = activeSessionFile.readText().trim().split('\t')
-        if (fields.size != 6 || fields[0].isBlank()) return null
+        if (fields.size !in 6..7 || fields[0].isBlank()) return null
         return runCatching {
             val ext = fields[1].toDouble()
             val intr = fields[2].toDouble()
@@ -435,7 +486,7 @@ class ExperienceMemoryStore(val rootDir: File) {
             val stuck = fields[4].toInt()
             val savedAt = fields[5].toLong()
             if (!ext.isFinite() || !intr.isFinite() || steps <= 0 || stuck < 0) return@runCatching null
-            ActiveGameSessionSnapshot(fields[0], ext, intr, steps, stuck, savedAt)
+            ActiveGameSessionSnapshot(fields[0], ext, intr, steps, stuck, savedAt, fields.getOrNull(6)?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString())
         }.getOrNull()
     }
 

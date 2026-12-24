@@ -144,6 +144,8 @@ object AmgaiRuntime {
     private var pendingSessionStuck: Int = 0
     @Volatile
     private var pendingSessionGameId: String = ""
+    @Volatile
+    private var pendingSessionId: String = java.util.UUID.randomUUID().toString()
 
     val checkpointsDir: File by lazy { File(appContext.filesDir, "checkpoints").apply { mkdirs() } }
     val activeModelFile: File by lazy { File(checkpointsDir, "amgai_active.bin") }
@@ -156,6 +158,7 @@ object AmgaiRuntime {
         memoryStore = ExperienceMemoryStore(File(appContext.filesDir, "experience_memory"))
         memoryStore.loadActiveSession()?.let { saved ->
             pendingSessionGameId = saved.gameId
+            pendingSessionId = saved.sessionId
             pendingSessionExt = saved.pendingExtrinsicReward
             pendingSessionInt = saved.pendingIntrinsicReward
             pendingSessionSteps = saved.pendingSteps
@@ -272,7 +275,8 @@ object AmgaiRuntime {
                 pendingExtrinsicReward = pendingSessionExt,
                 pendingIntrinsicReward = pendingSessionInt,
                 pendingSteps = pendingSessionSteps,
-                pendingStuckEvents = pendingSessionStuck
+                pendingStuckEvents = pendingSessionStuck,
+                sessionId = pendingSessionId
             )
         )
     }
@@ -283,6 +287,7 @@ object AmgaiRuntime {
         pendingSessionSteps = 0
         pendingSessionStuck = 0
         pendingSessionGameId = ""
+        pendingSessionId = java.util.UUID.randomUUID().toString()
         memoryStore.saveActiveSession(null)
     }
 
@@ -406,7 +411,8 @@ object AmgaiRuntime {
                                 steps = pendingSessionSteps,
                                 loss = 0.0,
                                 weightDelta = 0.0,
-                                learningType = LearningEventType.EXPERIENCE_STORAGE
+                                learningType = LearningEventType.EXPERIENCE_STORAGE,
+                                episodeId = pendingSessionId
                             )
                         )
                     }
@@ -505,7 +511,8 @@ object AmgaiRuntime {
                             steps = pendingSessionSteps,
                             loss = step.trainLoss,
                             weightDelta = step.weightL2Delta,
-                            learningType = LearningEventType.WEIGHT_TRAINING
+                            learningType = LearningEventType.WEIGHT_TRAINING,
+                            episodeId = pendingSessionId
                         )
                     )
                     saveActiveCheckpoint()
@@ -538,7 +545,8 @@ object AmgaiRuntime {
                             steps = pendingSessionSteps,
                             loss = 0.0,
                             weightDelta = 0.0,
-                            learningType = LearningEventType.EXPERIENCE_STORAGE
+                            learningType = LearningEventType.EXPERIENCE_STORAGE,
+                            episodeId = pendingSessionId
                         )
                     )
                     clearPendingSession()
@@ -625,7 +633,8 @@ object AmgaiRuntime {
                                 loss = if (trained) loss else 0.0,
                                 weightDelta = if (trained) delta else 0.0,
                                 learningType = if (trained) LearningEventType.WEIGHT_TRAINING
-                                    else LearningEventType.EXPERIENCE_STORAGE
+                                    else LearningEventType.EXPERIENCE_STORAGE,
+                                episodeId = pendingSessionId
                             )
                         )
                     }
