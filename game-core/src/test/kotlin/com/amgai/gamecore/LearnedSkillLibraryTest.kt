@@ -29,6 +29,38 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `distinct skills can share a trigger without replaying until the state changes`() {
+        val library = LearnedSkillLibrary()
+        library.restore(
+            listOf(
+                LearnedSkillProgram(
+                    skillId = "skill_a",
+                    gameId = "game_shared",
+                    triggerSignature = 10L,
+                    steps = listOf(LearnedSkillStep(ActionType.MOVE_NORTH)),
+                    accumulatedOutcome = 2.0
+                ),
+                LearnedSkillProgram(
+                    skillId = "skill_b",
+                    gameId = "game_shared",
+                    triggerSignature = 10L,
+                    steps = listOf(LearnedSkillStep(ActionType.JUMP)),
+                    accumulatedOutcome = 1.0
+                )
+            )
+        )
+
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_shared", 10L)?.action)
+        assertEquals(ActionType.JUMP, library.nextStep("game_shared", 10L)?.action)
+        assertNull(library.nextStep("game_shared", 10L))
+        assertNull(library.nextStep("game_shared", 10L))
+
+        // Leaving the trigger and later returning to it starts a fresh trigger visit.
+        assertNull(library.nextStep("game_shared", 11L))
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_shared", 10L)?.action)
+    }
+
+    @Test
     fun `flush preserves a partial sequence before a state transition`() {
         val library = LearnedSkillLibrary()
         library.observe("game_c", 77L, ActionType.MOVE_NORTH, floatArrayOf(0.2f), 0.15, false)
