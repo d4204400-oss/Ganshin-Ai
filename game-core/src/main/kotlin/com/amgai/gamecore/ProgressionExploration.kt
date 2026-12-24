@@ -176,13 +176,21 @@ class ProgressionExplorationCoordinator(
     private val pendingWorldMarkers = linkedSetOf<String>()
 
     private fun observeTextFrame(lines: List<RecognizedText>) {
+        // One OCR result may contain duplicate blocks for the same HUD line.
+        // Count each objective at most once per distinct recognition frame, and do
+        // not let stale evidence from a disappeared prompt accumulate indefinitely.
         val candidates = lines.asSequence()
             .filter { it.confidence >= MIN_TEXT_CONFIDENCE }
             .mapNotNull { line ->
                 val normalized = normalizeQuestText(line.text)
                 if (normalized.isBlank()) null else objectiveFrom(normalized)?.let { it to normalized }
             }
+            .distinctBy { (kind, normalized) -> "${kind}:${normalized}" }
             .toList()
+        val observedKeys = candidates.mapTo(linkedSetOf()) { (kind, normalized) ->
+            "${kind}:${normalized.take(72)}"
+        }
+        candidateFrames.keys.retainAll(observedKeys)
 
         for ((kind, normalized) in candidates) {
             val key = "${kind.name}:${normalized.take(72)}"
