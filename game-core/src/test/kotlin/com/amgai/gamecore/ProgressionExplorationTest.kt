@@ -182,6 +182,13 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun hudInterpreterPrioritizesEnglishObjectiveMeaningOverIncidentalInteractionWords() {
+        assertEquals("quest_objective", HudTextInterpreter.classify("Investigate and interact with the device"))
+        assertEquals("quest_objective", HudTextInterpreter.classify("Follow the path and defeat the enemies"))
+        assertEquals("resource_objective", HudTextInterpreter.classify("Collect the crystal chunks"))
+    }
+
+    @Test
     fun movingBlueCandidateCanBecomeHostileHypothesisAfterRepeatedMotion() {
         val tracker = SceneEntityTracker()
         fun candidate(x: Float) = NormalizedBox(
