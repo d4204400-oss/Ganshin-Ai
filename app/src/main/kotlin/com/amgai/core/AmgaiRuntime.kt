@@ -796,12 +796,19 @@ object AmgaiRuntime {
     fun handleTrimMemory(level: Int) {
         saveActiveCheckpoint()
         if (::memoryStore.isInitialized && ::controlTracker.isInitialized) {
-            if (pendingSessionSteps > 0) persistPendingSession(pendingSessionGameId.ifBlank { currentControlGameId })
-            memoryStore.saveControlBindings(currentControlGameId, controlTracker.allBindings())
-            if (::realGameController.isInitialized) {
-                memoryStore.saveDiscoveredStates(currentControlGameId, realGameController.exportDiscoveredSignatures())
-                // Memory pressure is not a gameplay boundary; snapshot without closing the route.
-                persistLearnedSkillPrograms()
+            synchronized(networkLock) {
+                val activeGameId = currentControlGameId
+                if (pendingSessionSteps > 0) {
+                    persistPendingSession(pendingSessionGameId.ifBlank { activeGameId })
+                }
+                // Capture the game id, bindings, and discovered states under the same lock
+                // used by foreground-game replacement, so snapshots cannot cross game ids.
+                memoryStore.saveControlBindings(activeGameId, controlTracker.allBindings())
+                if (::realGameController.isInitialized) {
+                    memoryStore.saveDiscoveredStates(activeGameId, realGameController.exportDiscoveredSignatures())
+                    // Memory pressure is not a gameplay boundary; snapshot without closing the route.
+                    persistLearnedSkillPrograms()
+                }
             }
         }
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
