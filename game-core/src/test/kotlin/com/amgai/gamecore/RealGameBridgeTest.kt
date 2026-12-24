@@ -508,6 +508,25 @@ class RealGameBridgeTest {
     }
 
     @Test
+    fun `combat engagement preference begins before the target fills a large screen area`() {
+        fun target(width: Float, height: Float) = EntityTrack(
+            id = 780L,
+            box = NormalizedBox(0.5f - width / 2f, 0.5f - height / 2f, width, height, "enemy_or_hazard", 0.82f),
+            ageFrames = 5,
+            missedFrames = 0,
+            motionEvidence = 2
+        )
+
+        val distant = combatEngagementBias(listOf(target(0.06f, 0.06f)))
+        val mediumRange = combatEngagementBias(listOf(target(0.10f, 0.12f)))
+        val close = combatEngagementBias(listOf(target(0.18f, 0.20f)))
+
+        assertTrue(mediumRange[ActionType.ATTACK_NORMAL.index] > distant[ActionType.ATTACK_NORMAL.index])
+        assertTrue(close[ActionType.ATTACK_NORMAL.index] > mediumRange[ActionType.ATTACK_NORMAL.index])
+        assertTrue(mediumRange[ActionType.MOVE_NORTH.index] > close[ActionType.MOVE_NORTH.index])
+    }
+
+    @Test
     fun `weak color-like hostile proposals receive less attack bias than corroborated tracks`() {
         val weakProposal = EntityTrack(
             id = 79L,
