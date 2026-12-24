@@ -485,7 +485,7 @@ object AmgaiRuntime {
         realGameJob = runtimeScope.launch {
             var lastOcrFrameTimestampMs = 0L
             val latestRecognizedText = java.util.concurrent.atomic.AtomicReference<Triple<Long, String, List<com.amgai.gamecore.RecognizedText>>?>(null)
-            val hudTextTracker = HudTextTracker()
+            val hudTextTracker = java.util.concurrent.atomic.AtomicReference(HudTextTracker())
             val latestHudEvents = java.util.concurrent.atomic.AtomicReference<Pair<String, List<String>>?>(null)
             var ocrJob: Job? = null
             var lastSaveMs = System.currentTimeMillis()
@@ -505,6 +505,7 @@ object AmgaiRuntime {
                         // OCR runs as a single child task; the gameplay loop consumes the
                         // latest completed result and never waits for ML Kit inference.
                         val ocrGameId = currentControlGameId
+                        val ocrTracker = hudTextTracker.get()
                         ocrJob = launch(Dispatchers.Default) {
                             val recognized = runCatching {
                                 OnDeviceTextRecognizer.recognize(ocrFrame)
@@ -513,7 +514,7 @@ object AmgaiRuntime {
                             // its source frame; consumers reject late results after a switch.
                             if (recognized != null && currentControlGameId == ocrGameId) {
                                 latestRecognizedText.set(Triple(ocrFrameTimestamp, ocrGameId, recognized))
-                                val transitions = hudTextTracker.update(recognized)
+                                val transitions = ocrTracker.update(recognized)
                                     .map { "hud_transition:${it.semanticTag}:${it.transition}" }
                                 if (transitions.isNotEmpty()) latestHudEvents.set(ocrGameId to transitions)
                             }
@@ -600,7 +601,7 @@ object AmgaiRuntime {
                     lastOcrFrameTimestampMs = 0L
                     latestRecognizedText.set(null)
                     latestHudEvents.set(null)
-                    hudTextTracker.reset()
+                    hudTextTracker.set(HudTextTracker())
                 }
 
                 if (step.skippedReason != null) {
