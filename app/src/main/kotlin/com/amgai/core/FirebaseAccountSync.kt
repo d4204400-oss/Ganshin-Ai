@@ -143,6 +143,8 @@ class FirebaseAccountSync(private val context: Context) {
 
         val pending = File(context.filesDir, PENDING_RESTORE_FILE)
         val temporary = File(context.filesDir, "$PENDING_RESTORE_FILE.download")
+        val previous = File(context.filesDir, "$PENDING_RESTORE_FILE.previous")
+        var previousMoved = false
         try {
             FileOutputStream(temporary).use { output ->
                 repeat(chunkCount) { index ->
@@ -163,19 +165,27 @@ class FirebaseAccountSync(private val context: Context) {
                 }
             }
             check(temporary.length() == expectedBytes) { "حجم النسخة المنزّلة لا يطابق بياناتها." }
-            val previous = File(context.filesDir, "$PENDING_RESTORE_FILE.previous")
             previous.delete()
-            if (pending.exists() && !pending.renameTo(previous)) {
-                error("تعذر الاحتفاظ بملف الاستعادة السابق أثناء تنزيل النسخة الجديدة.")
+            if (pending.exists()) {
+                check(pending.renameTo(previous)) {
+                    "تعذر الاحتفاظ بملف الاستعادة السابق أثناء تنزيل النسخة الجديدة."
+                }
+                previousMoved = true
             }
             if (!temporary.renameTo(pending)) {
+                val expectedLength = temporary.length()
                 temporary.copyTo(pending, overwrite = true)
+                check(pending.length() == expectedLength) { "تعذر تثبيت ملف الاستعادة المنزّل كاملاً." }
                 temporary.delete()
             }
             previous.delete()
             return pending.length()
         } catch (error: Throwable) {
             temporary.delete()
+            if (previousMoved) {
+                pending.delete()
+                previous.renameTo(pending)
+            }
             throw error
         }
     }
