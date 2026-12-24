@@ -43,6 +43,9 @@ class ProgressionExplorationCoordinator(
     private var targetVerticalOffset: Float? = null
     private var targetInteractionAligned = false
     private var targetApparentArea = 0f
+    private var previousTargetId: Long? = null
+    private var previousTargetArea = 0f
+    private var targetApproachTrend = 0f
     private var objectiveStableFrames = 0
 
     @Synchronized
@@ -162,13 +165,18 @@ class ProgressionExplorationCoordinator(
             }
         }
         if (targetInteractionAligned) {
-            // Apparent target size is a rough visual distance cue: keep approaching
-            // a centered but small target, then prefer interaction as it fills more
-            // of the view. This is a soft preference, not a hard action restriction.
+            // Apparent target size is a rough visual distance cue. Its change across
+            // fresh observations provides feedback about whether the approach is
+            // making visual progress, without assuming a particular joystick result.
             if (targetApparentArea >= INTERACTION_READY_AREA) {
                 bias[ActionType.INTERACT.index] += 0.30f
             } else {
-                bias[ActionType.MOVE_NORTH.index] += 0.16f
+                val progressBias = when {
+                    targetApproachTrend > APPROACH_PROGRESS_EPSILON -> 0.22f
+                    targetApproachTrend < -APPROACH_PROGRESS_EPSILON -> 0.10f
+                    else -> 0.16f
+                }
+                bias[ActionType.MOVE_NORTH.index] += progressBias
             }
         }
         return GameplayGuidance(
@@ -251,6 +259,7 @@ class ProgressionExplorationCoordinator(
     private fun observeWorld(scene: SceneAnalysis?, stateSignature: Long?) {
         targetInteractionAligned = false
         targetApparentArea = 0f
+        targetApproachTrend *= 0.65f
         if (stateSignature != null) {
             val previous = lastWorldSignature
             if (seenSignatures.add(stateSignature)) {
@@ -289,6 +298,21 @@ class ProgressionExplorationCoordinator(
         targetHorizontalOffset = target?.box?.centerX?.minus(0.5f)
         targetVerticalOffset = target?.box?.centerY?.minus(0.5f)
         targetApparentArea = target?.box?.let { (it.w * it.h).coerceAtLeast(0f) } ?: 0f
+        if (target != null) {
+            if (previousTargetId == target.id && previousTargetArea > 0f) {
+                val relativeAreaChange = (targetApparentArea - previousTargetArea) /
+                    previousTargetArea.coerceAtLeast(MIN_TARGET_AREA)
+                targetApproachTrend = (targetApproachTrend * 0.35f + relativeAreaChange.coerceIn(-1f, 1f) * 0.65f)
+            } else {
+                targetApproachTrend = 0f
+            }
+            previousTargetId = target.id
+            previousTargetArea = targetApparentArea
+        } else {
+            previousTargetId = null
+            previousTargetArea = 0f
+            targetApproachTrend = 0f
+        }
         if (target != null && (
                 activeObjective == QuestObjectiveKind.COLLECT ||
                     activeObjective == QuestObjectiveKind.INTERACT ||
@@ -397,6 +421,8 @@ class ProgressionExplorationCoordinator(
 
     companion object {
         private const val INTERACTION_READY_AREA = 0.035f
+        private const val MIN_TARGET_AREA = 0.0001f
+        private const val APPROACH_PROGRESS_EPSILON = 0.08f
         private const val MIN_TEXT_CONFIDENCE = 0.68f
         private const val REQUIRED_TEXT_FRAMES = 2
         private const val QUEST_PREFIX = "amgai:quest:"
