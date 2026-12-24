@@ -261,6 +261,33 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun stationaryHostileColorProposalDoesNotTriggerCombatApproachBias() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val line = RecognizedText(
+            "Defeat the nearby enemies",
+            NormalizedBox(0.04f, 0.12f, 0.42f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        coordinator.observe(listOf(line), 1_000L, null, null)
+        coordinator.observe(listOf(line), 2_200L, null, null)
+
+        val frame = FrameBuffer(24, 16, IntArray(24 * 16))
+        val stationaryScene = SceneAnalyzer().analyze(frame).copy(
+            trackedEntities = listOf(
+                EntityTrack(
+                    id = 903L,
+                    box = NormalizedBox(0.44f, 0.42f, 0.12f, 0.14f, "enemy_or_hazard", 0.90f),
+                    ageFrames = 8,
+                    missedFrames = 0,
+                    motionEvidence = 0
+                )
+            )
+        )
+        val guidance = coordinator.observe(emptyList(), 3_400L, stationaryScene, null)
+        assertEquals(0.06f, guidance.actionBias[ActionType.MOVE_NORTH.index], 1e-6f)
+    }
+
+    @Test
     fun collectionObjectiveDoesNotInteractWithoutAVisibleReliableTarget() {
         val coordinator = ProgressionExplorationCoordinator()
         val line = RecognizedText(
