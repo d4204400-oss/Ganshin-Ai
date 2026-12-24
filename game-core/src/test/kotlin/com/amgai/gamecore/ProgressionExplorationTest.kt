@@ -27,6 +27,28 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun duplicateOrSeparatedOcrBlocksDoNotFakeRepeatedObjectiveFrames() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val line = RecognizedText(
+            "Defeat the nearby enemies",
+            NormalizedBox(0.04f, 0.12f, 0.42f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+
+        // Duplicate OCR blocks in one capture are still only one observation.
+        val duplicateFrame = coordinator.observe(listOf(line, line), 1_000L, null, null)
+        assertNull(duplicateFrame.activeObjective)
+
+        // A missing prompt breaks the confirmation streak.
+        coordinator.observe(emptyList(), 2_200L, null, null)
+        val reappeared = coordinator.observe(listOf(line), 3_400L, null, null)
+        assertNull(reappeared.activeObjective)
+
+        val confirmed = coordinator.observe(listOf(line), 4_600L, null, null)
+        assertEquals(QuestObjectiveKind.DEFEAT, confirmed.activeObjective)
+    }
+
+    @Test
     fun completionCueClearsPreviouslyConfirmedObjective() {
         val coordinator = ProgressionExplorationCoordinator()
         val objective = RecognizedText(
