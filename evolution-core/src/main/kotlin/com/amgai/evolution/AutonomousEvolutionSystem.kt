@@ -78,7 +78,13 @@ class AutonomousEvolutionSystem(
             !sceneEventSignal.isFinite()
         ) return 0f
         val key = gameId to action
-        val window = liveActionWindows.getOrPut(key) { LiveActionWindow() }
+        val window = liveActionWindows.getOrPut(key) {
+            val prior = memoryStore.actionOutcomePriorSignal(gameId, action.name)
+            if (prior == null) LiveActionWindow()
+            else LiveActionWindow(samples = 2, signalSum = prior.toDouble() * 2.0)
+        }
+        // Two bounded pseudo-observations seed each window from persisted history;
+        // fresh gameplay still supplies the remaining evidence before adaptation.
         // A scene transition is weak action-linked evidence, not proof of task success.
         // Keep its influence small and bounded so visual misclassification cannot dominate.
         val signal = intrinsicReward.toDouble() +
@@ -91,8 +97,7 @@ class AutonomousEvolutionSystem(
 
         val averageSignal = window.signalSum / window.samples
         val delta = (tanh(averageSignal) * 0.008).toFloat().coerceIn(-0.008f, 0.008f)
-        window.samples = 0
-        window.signalSum = 0.0
+        liveActionWindows.remove(key)
         if (kotlin.math.abs(delta) < 0.001f) return 0f
         memoryStore.adaptPolicyBias(
             gameId = gameId,
