@@ -194,6 +194,10 @@ class AutonomousEvolutionSystem(
         var intSum = 0.0
         var steps = 0
         val cap = maxStepsOverride ?: 160
+        require(cap > 0) { "Episode step limit must be positive." }
+        require(curiosityScale.isFinite() && curiosityScale >= 0f) {
+            "Curiosity scale must be finite and non-negative."
+        }
 
         while (!stepOut.done && steps < cap) {
             val analysis = analyzer.analyze(stepOut.frame, stepOut.telemetry)
@@ -225,7 +229,16 @@ class AutonomousEvolutionSystem(
                     intrinsicReward = intrinsic,
                     done = nextStep.done,
                     nextObs = nextAnalysis.observation,
-                    hiddenIn = hidden
+                    hiddenIn = hidden,
+                    behaviorProbs = act.probs.copyOf(),
+                    policyTemperature = act.temperature,
+                    continuousControlActive = act.action in setOf(
+                        ActionType.MOVE_NORTH, ActionType.MOVE_SOUTH,
+                        ActionType.MOVE_WEST, ActionType.MOVE_EAST,
+                        ActionType.CLIMB_VAULT, ActionType.EXPLORE_BURST,
+                        ActionType.CAM_LEFT, ActionType.CAM_RIGHT,
+                        ActionType.CAM_UP, ActionType.CAM_DOWN
+                    )
                 )
             )
 
@@ -239,12 +252,11 @@ class AutonomousEvolutionSystem(
         var loss = 0.0
         var wDelta = 0.0
         val learningType = if (train && trajectory.isNotEmpty()) {
-            // Train in mini-chunks for crisp temporal gradients
-            val chunkRes = trajectory.chunked(32).map { chunk ->
-                network.trainOnTrajectory(chunk)
-            }
-            loss = chunkRes.map { it.totalLoss }.average()
-            wDelta = chunkRes.sumOf { it.weightL2Delta }
+            // Preserve the complete episode's temporal credit assignment.
+            // Splitting here would reset GAE and recurrent-gradient carry at every chunk boundary.
+            val trainResult = network.trainOnTrajectory(trajectory)
+            loss = trainResult.totalLoss
+            wDelta = trainResult.weightL2Delta
             LearningEventType.WEIGHT_TRAINING
         } else {
             LearningEventType.EXPERIENCE_STORAGE
@@ -289,6 +301,8 @@ class AutonomousEvolutionSystem(
         seeds: List<Long> = listOf(101L, 202L, 303L),
         actionBiasOverrides: Map<String, FloatArray>? = null
     ): List<EvalMetrics> {
+        require(envFactories.isNotEmpty()) { "At least one game environment is required." }
+        require(seeds.isNotEmpty()) { "At least one evaluation seed is required." }
         val results = mutableListOf<EvalMetrics>()
         for (factory in envFactories) {
             var rSum = 0.0
@@ -375,6 +389,14 @@ class AutonomousEvolutionSystem(
         allowCandidateTraining: Boolean = true,
         maxPerGameRegression: Double = 15.0
     ): EvolutionGenerationResult {
+        require(envFactories.isNotEmpty()) { "At least one game environment is required for evolution." }
+        require(evalSeeds.isNotEmpty()) { "At least one evaluation seed is required for evolution." }
+        require(mutationStd.isFinite() && mutationStd >= 0f) {
+            "Mutation standard deviation must be finite and non-negative."
+        }
+        require(maxPerGameRegression.isFinite() && maxPerGameRegression >= 0.0) {
+            "Maximum per-game regression must be finite and non-negative."
+        }
         generationCounter++
         val backupSnap = activeNetwork.deepCopy("backup-pre-gen-$generationCounter")
         val baselineBestFile = File(checkpointsDir, "amgai_baseline_best.bin")
