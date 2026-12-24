@@ -251,6 +251,7 @@ class GameAccessibilityService : AccessibilityService() {
         val gesture = gestureBuilder.build()
 
         isGestureInFlight = true
+        lastGestureCompleted = false
         gestureStartedElapsedMs = SystemClock.elapsedRealtime()
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
