@@ -128,7 +128,6 @@ class ProgressionExplorationCoordinator(
             }
             .toList()
 
-        if (candidates.isEmpty()) return
         for ((kind, normalized) in candidates) {
             val key = "${kind.name}:${normalized.take(72)}"
             val count = (candidateFrames[key] ?: 0) + 1
