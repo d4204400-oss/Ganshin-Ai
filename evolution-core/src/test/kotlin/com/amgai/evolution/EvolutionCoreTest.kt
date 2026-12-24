@@ -180,7 +180,7 @@ class EvolutionCoreTest {
             assertEquals(null, restored.sourceSkillId)
             assertEquals(0.0, restored.inheritedPriorOutcome, 1e-9)
             assertEquals(0L, restored.localOutcomeSamples)
-            assertEquals(1L, restored.evidenceCount)
+            assertEquals(2L, restored.evidenceCount)
         } finally {
             tmp.deleteRecursively()
         }

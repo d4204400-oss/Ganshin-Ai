@@ -64,6 +64,7 @@ class LearnedSkillLibrary {
                 val existing = persisted[pending.skillId]
                 persisted[pending.skillId] = if (existing == null) pending else existing.copy(
                     accumulatedOutcome = existing.accumulatedOutcome + pending.accumulatedOutcome,
+                    evidenceCount = existing.evidenceCount + 1L,
                     updatedAtMs = System.currentTimeMillis()
                 )
             }
@@ -217,6 +218,7 @@ class LearnedSkillLibrary {
             // so a session ending immediately afterward cannot leave its use uncounted.
             programs[skillId] = updated.copy(
                 uses = updated.uses + 1,
+                evidenceCount = updated.evidenceCount + 1L,
                 localOutcomeSamples = if (updated.sourceSkillId != null) updated.localOutcomeSamples + 1 else updated.localOutcomeSamples
             )
             val trigger = activeTriggerByGame[gameId] ?: active.triggerSignature
@@ -235,11 +237,7 @@ class LearnedSkillLibrary {
      */
     private fun skillScore(program: LearnedSkillProgram): Double {
         if (program.sourceSkillId == null) {
-            return if (program.skillId.startsWith("fragment_")) {
-                program.accumulatedOutcome / program.evidenceCount.coerceAtLeast(1L).toDouble()
-            } else {
-                program.accumulatedOutcome / (program.uses + 1.0)
-            }
+            return program.accumulatedOutcome / program.evidenceCount.coerceAtLeast(1L).toDouble()
         }
         val priorWeight = 2.0
         val localSamples = program.localOutcomeSamples.toDouble()
@@ -306,6 +304,7 @@ class LearnedSkillLibrary {
         programs[learned.skillId] = if (old == null) learned else old.copy(
             steps = learned.steps,
             accumulatedOutcome = old.accumulatedOutcome + learned.accumulatedOutcome,
+            evidenceCount = old.evidenceCount + 1L,
             updatedAtMs = System.currentTimeMillis()
         )
 
@@ -442,7 +441,8 @@ class LearnedSkillLibrary {
             val previous = programs[composite.skillId]
             programs[composite.skillId] = if (previous == null) composite else previous.copy(
                 steps = composite.steps,
-                accumulatedOutcome = maxOf(previous.accumulatedOutcome, composite.accumulatedOutcome),
+                accumulatedOutcome = previous.accumulatedOutcome + composite.accumulatedOutcome,
+                evidenceCount = previous.evidenceCount + 1L,
                 updatedAtMs = composite.updatedAtMs
             )
         }

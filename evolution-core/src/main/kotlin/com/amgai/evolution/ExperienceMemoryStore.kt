@@ -376,7 +376,8 @@ class ExperienceMemoryStore(val rootDir: File) {
                     inheritedPriorOutcome = fields.getOrNull(9)?.toDoubleOrNull()
                         ?.takeIf { it.isFinite() } ?: 0.0,
                     localOutcomeSamples = fields.getOrNull(10)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
-                    evidenceCount = fields.getOrNull(11)?.toLongOrNull()?.coerceAtLeast(1L) ?: 1L
+                    evidenceCount = fields.getOrNull(11)?.toLongOrNull()?.coerceAtLeast(1L)
+                        ?: ((fields[5].toLongOrNull()?.coerceAtLeast(0L) ?: 0L) + 1L)
                 )
             }.getOrNull()
         }

@@ -534,4 +534,29 @@ class LearnedSkillLibraryTest {
         assertEquals(first.steps, shared.steps)
     }
 
+
+    @Test
+    fun `repeated route observations rank skills by mean measured outcome`() {
+        val library = LearnedSkillLibrary()
+        fun record(state: Long, action: ActionType, next: Long, reward: Double) {
+            library.observe(
+                "game_mean_score", state, action, floatArrayOf(0.2f),
+                reward, false, nextStateSignature = next
+            )
+            library.flushPending("game_mean_score")
+        }
+
+        record(50L, ActionType.MOVE_NORTH, 51L, 4.0)
+        record(50L, ActionType.MOVE_NORTH, 51L, 4.0)
+        record(50L, ActionType.JUMP, 52L, 3.0)
+        val repeated = library.snapshot().first {
+            it.steps.single().action == ActionType.MOVE_NORTH
+        }
+        assertEquals(2L, repeated.evidenceCount)
+        assertEquals(8.0, repeated.accumulatedOutcome, 1e-6)
+
+        // The repeated route's mean is 4.0; the alternative's mean is 3.0.
+        assertEquals(ActionType.MOVE_NORTH, library.nextStep("game_mean_score", 50L)?.action)
+    }
+
 }
