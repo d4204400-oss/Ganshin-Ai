@@ -172,7 +172,7 @@ class LearnedSkillLibraryTest {
         library.flushPending("game_suffix")
 
         val suffix = library.snapshot().firstOrNull {
-            it.skillId.startsWith("suffix_") &&
+            it.skillId.startsWith("fragment_") &&
                 it.triggerSignature == 110L &&
                 it.steps.size == 2
         }
@@ -213,9 +213,10 @@ class LearnedSkillLibraryTest {
         assertEquals(ActionType.INTERACT, middle.steps[1].action)
         assertEquals(20L, middle.steps[0].expectedStateSignature)
         assertEquals(30L, middle.steps[0].nextStateSignature)
-        assertTrue(middle.accumulatedOutcome > 0.0)
-        assertTrue(middle.accumulatedOutcome < 1.2)
-        assertEquals(1L, middle.evidenceCount)
+        assertEquals(0.0, middle.accumulatedOutcome, 1e-6)
+        assertTrue(middle.inheritedPriorOutcome > 0.0)
+        assertTrue(middle.inheritedPriorOutcome < 1.2)
+        assertEquals(0L, middle.evidenceCount)
     }
 
     @Test
@@ -456,7 +457,8 @@ class LearnedSkillLibraryTest {
         assertEquals(ActionType.MOVE_EAST, restored.nextStep("game_b", 7L)?.action)
         assertEquals(ActionType.CAM_RIGHT, restored.nextStep("game_b", 8L)?.action)
         assertEquals(ActionType.INTERACT, restored.nextStep("game_b", 9L)?.action)
-        assertTrue(restored.snapshot().single().steps.size == 3)
+        val restoredRoute = restored.snapshot().first { it.gameId == "game_b" && !it.skillId.startsWith("__active_replay__") && !it.skillId.startsWith("__pending_route__") }
+        assertEquals(3, restoredRoute.steps.size)
     }
     @Test
     fun `different continuous controls produce distinct learned skills`() {
@@ -601,8 +603,11 @@ class LearnedSkillLibraryTest {
         record(11L, ActionType.MOVE_EAST, 0.7)
 
         val shared = library.snapshot().first { it.skillId == first.skillId }
-        assertEquals(2L, shared.evidenceCount)
-        assertEquals(first.accumulatedOutcome * 2.0, shared.accumulatedOutcome, 1e-6)
+        // Re-discovery preserves the fragment's inherited estimate; it is not
+        // counted as direct gameplay evidence until the fragment itself is replayed.
+        assertEquals(0L, shared.evidenceCount)
+        assertEquals(0L, shared.localOutcomeSamples)
+        assertEquals(first.inheritedPriorOutcome, shared.inheritedPriorOutcome, 1e-6)
         assertEquals(first.steps, shared.steps)
     }
 
@@ -1561,9 +1566,11 @@ class LearnedSkillLibraryTest {
         val restored = LearnedSkillLibrary().apply { restore(checkpoint) }
         restored.flushPending("game_pending_rewards")
 
-        val recovered = restored.snapshot().single {
-            !it.skillId.startsWith("__pending_route__") &&
-                !it.skillId.startsWith("__active_replay__")
+        val recovered = restored.snapshot().first {
+            it.gameId == "game_pending_rewards" &&
+                !it.skillId.startsWith("__pending_route__") &&
+                !it.skillId.startsWith("__active_replay__") &&
+                !it.derivedFromComposition
         }
         assertEquals(1.2, recovered.accumulatedOutcome, 1e-6)
         assertEquals(0.4, recovered.steps[0].measuredOutcomeSum, 1e-6)
@@ -1587,9 +1594,11 @@ class LearnedSkillLibraryTest {
             )
         }
 
-        val route = library.snapshot().single {
-            !it.skillId.startsWith("__pending_route__") &&
-                !it.skillId.startsWith("__active_replay__")
+        val route = library.snapshot().first {
+            it.gameId == "game_repeat_route" &&
+                !it.skillId.startsWith("__pending_route__") &&
+                !it.skillId.startsWith("__active_replay__") &&
+                !it.derivedFromComposition
         }
         assertEquals(2L, route.evidenceCount)
         assertEquals(0.6, route.steps[0].measuredOutcomeSum, 1e-6)
