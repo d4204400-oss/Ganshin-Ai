@@ -983,6 +983,35 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun routeEvidenceForDifferentDestinationsDoesNotLeakAcrossBranches() {
+        val coordinator = ProgressionExplorationCoordinator()
+        coordinator.observe(emptyList(), 0L, null, 610L)
+        coordinator.observe(
+            emptyList(), 0L, null, 611L,
+            lastAction = ActionType.MOVE_EAST,
+            actionDispatched = true,
+            outcomeMeasured = true,
+            stateChanged = true,
+            routeOutcome = 0.9f
+        )
+        coordinator.observe(emptyList(), 0L, null, 610L)
+        coordinator.observe(
+            emptyList(), 0L, null, 612L,
+            lastAction = ActionType.MOVE_EAST,
+            actionDispatched = true,
+            outcomeMeasured = true,
+            stateChanged = false,
+            routeOutcome = -0.9f
+        )
+
+        val restored = ProgressionExplorationCoordinator()
+        restored.restore(emptyList(), coordinator.drainNewWorldMarkers())
+        restored.observe(emptyList(), 0L, null, 610L)
+        val guidance = restored.guidance()
+        assertTrue(guidance.actionBias[ActionType.MOVE_EAST.index] > 0f)
+    }
+
+    @Test
     fun measuredTransitionIsPersistedAndRestoredAsSoftRoutePreference() {
         val original = ProgressionExplorationCoordinator()
         original.observe(emptyList(), 0L, null, 200L)
