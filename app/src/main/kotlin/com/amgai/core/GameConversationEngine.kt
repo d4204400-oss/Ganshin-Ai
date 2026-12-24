@@ -128,5 +128,12 @@ class GameConversationEngine {
         .trim()
 
     private fun containsAny(text: String, vararg words: String): Boolean =
-        words.any { text.contains(it) }
+        words.any { phrase ->
+            val pattern = Regex(
+                "(^|[^\\\\p{L}\\\\p{N}_])" +
+                    Regex.escape(phrase) +
+                    "($|[^\\\\p{L}\\\\p{N}_])"
+            )
+            pattern.containsMatchIn(text)
+        }
 }
