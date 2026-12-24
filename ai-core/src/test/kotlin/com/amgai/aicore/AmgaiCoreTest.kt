@@ -191,6 +191,18 @@ class AmgaiCoreTest {
             assertEquals("gen-test-verified", loaded.generationTag)
             assertEquals(net.totalTrainSteps, loaded.totalTrainSteps)
             assertEquals(net.optimizer.stepCount, loaded.optimizer.stepCount)
+            assertEquals(net.optimizer.learningRate, loaded.optimizer.learningRate, 0f)
+            assertEquals(net.optimizer.weightDecay, loaded.optimizer.weightDecay, 0f)
+            assertEquals(net.optimizer.maxGradNorm, loaded.optimizer.maxGradNorm, 0f)
+            val originalParams = net.allParameters()
+            val restoredParams = loaded.allParameters()
+            assertEquals(originalParams.size, restoredParams.size)
+            originalParams.indices.forEach { index ->
+                assertTrue("Adam first moment must survive checkpoint for ${originalParams[index].name}",
+                    originalParams[index].m.contentEquals(restoredParams[index].m))
+                assertTrue("Adam second moment must survive checkpoint for ${originalParams[index].name}",
+                    originalParams[index].v.contentEquals(restoredParams[index].v))
+            }
             assertEquals(0.0, loaded.totalDistanceTo(net.snapshotWeights()), 1e-12)
 
             // Corrupt a payload byte and assert CRC32 catches it
