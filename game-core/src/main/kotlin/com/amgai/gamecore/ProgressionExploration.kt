@@ -293,12 +293,23 @@ class ProgressionExplorationCoordinator(
                 "collect", "gather", "obtain", "pick up", "harvest", "mine", "forage",
                 "local specialty", "regional specialty", "ore deposit", "wood", "plant",
                 "flowers", "mushroom", "fruit", "crystal chunk", "common chest",
+                "bring me", "deliver", "hand over", "offer up", "gather supplies",
+                "obtain the", "retrieve the", "pick up the",
                 "اجمع", "احصل على", "التقط", "اجمع الموارد", "اجمع المواد", "اجمع النباتات",
                 "اجمع الخامات", "قطف", "احصد", "استخرج"
             ) -> QuestObjectiveKind.COLLECT
-            containsAny(t, "investigate", "examine", "search", "تحقق", "افحص") -> QuestObjectiveKind.INVESTIGATE
-            containsAny(t, "navigate", "go to", "head to", "reach", "travel to", "اذهب إلى", "توجه إلى") -> QuestObjectiveKind.NAVIGATE
-            containsAny(t, "explore", "discover", "explore the", "استكشف", "اكتشف") -> QuestObjectiveKind.EXPLORE
+            containsAny(
+                t, "investigate", "examine", "search for", "search the", "look for",
+                "inspect", "investigate the", "تحقق", "افحص"
+            ) -> QuestObjectiveKind.INVESTIGATE
+            containsAny(
+                t, "navigate", "go to", "head to", "reach", "travel to", "follow",
+                "meet", "find your way", "proceed to", "return to", "اذهب إلى", "توجه إلى"
+            ) -> QuestObjectiveKind.NAVIGATE
+            containsAny(
+                t, "explore", "discover", "explore the", "look around", "scout",
+                "استكشف", "اكتشف"
+            ) -> QuestObjectiveKind.EXPLORE
             else -> null
         }
     }
