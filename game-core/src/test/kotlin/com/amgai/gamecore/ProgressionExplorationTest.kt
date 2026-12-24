@@ -983,6 +983,52 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun repeatedMeasuredTwoStepRouteIsPersistedForLaterExploration() {
+        val coordinator = ProgressionExplorationCoordinator()
+        coordinator.observe(emptyList(), 0L, null, 620L)
+        coordinator.observe(
+            emptyList(), 0L, null, 621L,
+            lastAction = ActionType.MOVE_EAST,
+            actionDispatched = true,
+            outcomeMeasured = true,
+            stateChanged = true,
+            routeOutcome = 0.8f
+        )
+        coordinator.observe(
+            emptyList(), 0L, null, 622L,
+            lastAction = ActionType.MOVE_NORTH,
+            actionDispatched = true,
+            outcomeMeasured = true,
+            stateChanged = true,
+            routeOutcome = 0.8f
+        )
+        val markers = coordinator.drainNewWorldMarkers()
+        assertTrue(markers.any { it.startsWith("amgai:world:path_sequence:620:") })
+
+        val restored = ProgressionExplorationCoordinator()
+        restored.restore(emptyList(), markers)
+        restored.observe(emptyList(), 0L, null, 620L)
+        assertTrue(restored.guidance().actionBias[ActionType.MOVE_EAST.index] > 0f)
+    }
+
+    @Test
+    fun unmeasuredGapBreaksTwoStepRouteSequence() {
+        val coordinator = ProgressionExplorationCoordinator()
+        coordinator.observe(emptyList(), 0L, null, 630L)
+        coordinator.observe(
+            emptyList(), 0L, null, 631L,
+            lastAction = ActionType.MOVE_EAST,
+            actionDispatched = true,
+            outcomeMeasured = true,
+            stateChanged = true,
+            routeOutcome = 0.8f
+        )
+        coordinator.observe(emptyList(), 0L, null, 632L)
+        val markers = coordinator.drainNewWorldMarkers()
+        assertTrue(markers.none { it.startsWith("amgai:world:path_sequence:") })
+    }
+
+    @Test
     fun routeEvidenceForDifferentDestinationsDoesNotLeakAcrossBranches() {
         val coordinator = ProgressionExplorationCoordinator()
         coordinator.observe(emptyList(), 0L, null, 610L)
