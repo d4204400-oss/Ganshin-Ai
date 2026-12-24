@@ -1052,47 +1052,47 @@ class LearnedSkillLibrary {
         val trigger = joined.first().expectedStateSignature ?: return
         if (trigger != prefixRoute.triggerSignature) return
 
-            val trace = mutableListOf<Long>()
-            var connected = true
-            for (step in joined) {
+        val trace = mutableListOf<Long>()
+        var connected = true
+        for (step in joined) {
                 val from = step.expectedStateSignature
                 val to = step.nextStateSignature
                 if (from == null || to == null || (trace.isNotEmpty() && trace.last() != from)) {
+                connected = false
+                break
+                }
+            if (trace.isEmpty()) trace += from
+            if (to in trace) {
                     connected = false
                     break
                 }
-                if (trace.isEmpty()) trace += from
-                if (to in trace) {
-                    connected = false
-                    break
-                }
-                trace += to
+            trace += to
             }
-            if (!connected) continue
+        if (!connected) return
 
-            val history = joined.map { step ->
-                ObservedStep(
-                    stateSignature = step.expectedStateSignature!!,
-                    step = step,
-                    outcome = 0.0
-                )
-            }
-            val generated = buildProgram(gameId, history)
-            val composite = generated.copy(
-                skillId = "compose_" + generated.skillId,
-                triggerSignature = trigger,
+        val history = joined.map { step ->
+            ObservedStep(
+                stateSignature = step.expectedStateSignature!!,
+                step = step,
+                outcome = 0.0
+            )
+        }
+        val generated = buildProgram(gameId, history)
+        val composite = generated.copy(
+            skillId = "compose_" + generated.skillId,
+            triggerSignature = trigger,
                 // A composite is a hypothesis: keep inherited value separate from
                 // direct replay outcomes so repeated composition cannot manufacture evidence.
-                accumulatedOutcome = 0.0,
-                evidenceCount = 0L,
-                inheritedPriorOutcome = minOf(prefixScore, continuationScore),
-                localOutcomeSamples = 0L,
-                derivedFromComposition = true,
-                derivedFromSkillId = prefixRoute.skillId,
-                secondaryDerivedFromSkillId = continuation.skillId,
-                updatedAtMs = System.currentTimeMillis()
-            )
-            val previous = programs[composite.skillId]
+            accumulatedOutcome = 0.0,
+            evidenceCount = 0L,
+            inheritedPriorOutcome = minOf(prefixScore, continuationScore),
+            localOutcomeSamples = 0L,
+            derivedFromComposition = true,
+            derivedFromSkillId = prefixRoute.skillId,
+            secondaryDerivedFromSkillId = continuation.skillId,
+            updatedAtMs = System.currentTimeMillis()
+        )
+        val previous = programs[composite.skillId]
         programs[composite.skillId] = if (previous == null) composite else previous.copy(
             // Re-discovering the same graph edge is not a new gameplay outcome.
             // Keep its original prior and any measured replay history unchanged.
