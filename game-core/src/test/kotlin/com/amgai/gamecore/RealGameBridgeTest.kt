@@ -104,7 +104,8 @@ class RealGameBridgeTest {
                     id = 20L,
                     box = NormalizedBox(0.47f, 0.43f, 0.08f, 0.12f, "enemy_or_hazard", 0.80f),
                     ageFrames = 4,
-                    missedFrames = 0
+                    missedFrames = 0,
+                    motionEvidence = 2
                 )
             )
         )
