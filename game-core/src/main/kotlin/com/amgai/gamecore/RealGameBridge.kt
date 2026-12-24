@@ -60,6 +60,58 @@ internal fun hudSemanticSignal(recognizedText: List<RecognizedText>): Float {
 }
 
 /**
+ * Adds soft gameplay context to the learned policy without masking actions.
+ * Repeated, tracked hostile hypotheses can support combat; absent a confirmed
+ * target, unnecessary attacks are discouraged while movement/interaction remain learnable.
+ */
+internal fun contextualGameplayBias(
+    analysis: SceneAnalysis,
+    recognizedText: List<RecognizedText>
+): FloatArray {
+    val bias = FloatArray(ActionType.COUNT)
+    val confirmedHostile = analysis.trackedEntities.any {
+        it.ageFrames >= 2 &&
+            it.missedFrames == 0 &&
+            it.box.confidence >= 0.54f &&
+            (it.box.label == "enemy_or_hazard" || it.box.label == "enemy_candidate")
+    }
+    val interactionPrompt = recognizedText.any {
+        it.confidence >= 0.62f && it.semanticTag == "interaction_prompt"
+    }
+    val objectiveCue = recognizedText.any { line ->
+        if (line.confidence < 0.62f) false else {
+            val text = line.text.lowercase(Locale.ROOT)
+            listOf(
+                "quest", "objective", "navigate", "complete", "go to",
+                "find", "defeat", "talk to", "investigate", "unlock",
+                "commission", "domain", "statue", "waypoint"
+            ).any(text::contains)
+        }
+    }
+
+    if (!confirmedHostile) {
+        bias[ActionType.ATTACK_NORMAL.index] -= 1.10f
+        bias[ActionType.ATTACK_SKILL.index] -= 0.85f
+        bias[ActionType.ELEMENTAL_SKILL.index] -= 0.55f
+        bias[ActionType.ELEMENTAL_BURST.index] -= 0.70f
+    } else {
+        bias[ActionType.ATTACK_NORMAL.index] += 0.20f
+        bias[ActionType.ATTACK_SKILL.index] += 0.12f
+    }
+
+    // These are preferences, not hard action restrictions: the policy can still
+    // discover a different response from its visual state and learned experience.
+    if (objectiveCue) {
+        bias[ActionType.MOVE_NORTH.index] += 0.18f
+        bias[ActionType.EXPLORE_BURST.index] += 0.12f
+    } else {
+        bias[ActionType.EXPLORE_BURST.index] += 0.10f
+    }
+    if (interactionPrompt) bias[ActionType.INTERACT.index] += 0.35f
+    return bias
+}
+
+/**
  * Abstract frame source decoupled from Android MediaProjection so the real-game loop
  * can be thoroughly unit-tested on the JVM as well as driven by ScreenCaptureService on Android.
  */
@@ -358,13 +410,17 @@ class RealGameController(
         val obsBefore = preliminary.observation.copy(telemetry = telemetry)
 
         val curHidden = hiddenState ?: network.newHiddenState().also { hiddenState = it }
+        val contextualBias = contextualGameplayBias(preliminary, recognizedText)
+        val combinedActionBias = FloatArray(ActionType.COUNT) { index ->
+            (actionBias?.getOrNull(index) ?: 0f) + contextualBias[index]
+        }
         val policy = network.act(
             obs = obsBefore,
             hiddenIn = curHidden,
             actionRng = rng,
             deterministic = false,
             temperature = if (trainWhilePlaying) 1.0f else 0.75f,
-            actionBias = actionBias
+            actionBias = combinedActionBias
         )
 
         // Obstacle/wall climb-assist & stuck recovery during continuous open-world movement
@@ -381,10 +437,13 @@ class RealGameController(
                 climbAssistTriggered = true
                 totalClimbAssists++
             } else if (consecutiveStuckCount >= 4 && effectiveAction != ActionType.IDLE) {
-                effectiveAction = when (consecutiveStuckCount % 3) {
-                    0 -> ActionType.JUMP
-                    1 -> ActionType.CAM_RIGHT
-                    else -> ActionType.CAM_LEFT
+                // Avoid repeating jumps as a generic recovery response. Preserve
+                // forward input near a wall for native climbing; otherwise rotate
+                // the camera to search for a new traversable direction.
+                effectiveAction = if (consecutiveStuckCount % 2 == 0) {
+                    ActionType.CAM_RIGHT
+                } else {
+                    ActionType.CAM_LEFT
                 }
                 climbAssistTriggered = true
                 totalClimbAssists++
