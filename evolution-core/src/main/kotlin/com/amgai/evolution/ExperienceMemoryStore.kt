@@ -664,7 +664,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                     derivedFromSkillId = fields.getOrNull(14)?.takeIf { it.isNotBlank() },
                     secondaryDerivedFromSkillId = fields.getOrNull(15)?.takeIf { it.isNotBlank() },
                     contributingSkillIds = fields.getOrNull(16).orEmpty()
-                        .split(';').filter { it.isNotBlank() }.takeLast(64).toSet()
+                        .split(';').filter { it.isNotBlank() }.toSet()
                 )
             }.getOrNull()
         }.toList()
