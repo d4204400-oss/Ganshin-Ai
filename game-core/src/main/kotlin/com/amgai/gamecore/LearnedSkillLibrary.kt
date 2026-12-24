@@ -177,7 +177,11 @@ class LearnedSkillLibrary {
      */
     @Synchronized
     fun snapshot(): List<LearnedSkillProgram> {
-        val persisted = programs.values.toMutableList()
+        // Restored pending markers are mirrored in recent; serialize only the
+        // freshly rebuilt pending view below to avoid duplicate rows on every restart.
+        val persisted = programs.values
+            .filterNot { it.skillId.startsWith(PENDING_SNAPSHOT_PREFIX) }
+            .toMutableList()
         recoveryEvidence.forEach { (key, byAction) ->
             val (gameId, signature) = key
             byAction.forEach { (action, evidence) ->
