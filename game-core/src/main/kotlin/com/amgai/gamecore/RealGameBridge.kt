@@ -6,6 +6,7 @@ import com.amgai.aicore.LearningEventType
 import com.amgai.aicore.Transition
 import kotlin.math.hypot
 import kotlin.random.Random
+import java.util.Locale
 
 /**
  * Encodes coarse OCR categories into the existing HUD telemetry channel.
