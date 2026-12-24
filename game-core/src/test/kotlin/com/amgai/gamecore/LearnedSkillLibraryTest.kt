@@ -501,4 +501,37 @@ class LearnedSkillLibraryTest {
         val restored = LearnedSkillLibrary().apply { restore(checkpoint) }
         assertEquals(ActionType.MOVE_NORTH, restored.nextStep("game_pending", 30L)?.action)
     }
+
+    @Test
+    fun `repeated measured fragments accumulate evidence without inflating their average score`() {
+        val library = LearnedSkillLibrary()
+        fun record(prefixState: Long, prefixAction: ActionType, prefixReward: Double) {
+            library.observe(
+                "game_shared_fragments", prefixState, prefixAction,
+                floatArrayOf(0.1f), prefixReward, true, nextStateSignature = 20L
+            )
+            library.observe(
+                "game_shared_fragments", 20L, ActionType.JUMP,
+                floatArrayOf(0.2f), 0.4, true, nextStateSignature = 30L
+            )
+            library.observe(
+                "game_shared_fragments", 30L, ActionType.INTERACT,
+                floatArrayOf(0.3f), 0.6, false, nextStateSignature = 40L
+            )
+            library.flushPending("game_shared_fragments")
+        }
+
+        record(10L, ActionType.MOVE_NORTH, 0.5)
+        val first = library.snapshot().first {
+            it.skillId.startsWith("fragment_") &&
+                it.triggerSignature == 20L && it.steps.size == 2
+        }
+        record(11L, ActionType.MOVE_EAST, 0.7)
+
+        val shared = library.snapshot().first { it.skillId == first.skillId }
+        assertEquals(2L, shared.evidenceCount)
+        assertEquals(first.accumulatedOutcome * 2.0, shared.accumulatedOutcome, 1e-6)
+        assertEquals(first.steps, shared.steps)
+    }
+
 }
