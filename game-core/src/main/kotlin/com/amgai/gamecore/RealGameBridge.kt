@@ -28,7 +28,7 @@ internal fun sceneTemporalSignal(events: List<SceneTemporalEvent>): Float {
                 (event.label to event.transition) to (weight * event.confidence.coerceIn(0f, 1f))
             }
         }
-        .distinctBy { it.first }
+        .distinctBy { event -> event.trackId to event.transition }
         .map { it.second }
     return if (signals.isEmpty()) 0f else signals.average().toFloat().coerceIn(0f, 1f)
 }
