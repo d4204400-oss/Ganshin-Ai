@@ -574,7 +574,8 @@ class ExperienceMemoryStore(val rootDir: File) {
         // Never promote an unreadable primary file into the backup.
         if (learnedProgramsFile.exists()) {
             val previous = learnedProgramsFile.readText(Charsets.UTF_8)
-            if (parseLearnedSkillPrograms(previous).isNotEmpty()) {
+            // An empty snapshot is a valid deliberate state, not a corrupt file.
+            if (previous.isBlank() || parseLearnedSkillPrograms(previous).isNotEmpty()) {
                 atomicWriteText(learnedProgramsBackupFile, previous)
             }
         }
@@ -583,22 +584,36 @@ class ExperienceMemoryStore(val rootDir: File) {
 
     @Synchronized
     fun loadLearnedSkillPrograms(): List<LearnedSkillProgram> {
-        val primary = if (learnedProgramsFile.exists()) {
-            runCatching { parseLearnedSkillPrograms(learnedProgramsFile.readText(Charsets.UTF_8)) }
-                .getOrDefault(emptyList())
-        } else emptyList()
-        if (primary.isNotEmpty()) return primary
-
-        // A missing or wholly unreadable primary snapshot falls back to the last
-        // complete generation. Restore it atomically so subsequent launches use it.
-        val backup = if (learnedProgramsBackupFile.exists()) {
-            runCatching { parseLearnedSkillPrograms(learnedProgramsBackupFile.readText(Charsets.UTF_8)) }
-                .getOrDefault(emptyList())
-        } else emptyList()
-        if (backup.isNotEmpty()) {
-            runCatching { atomicWriteText(learnedProgramsFile, learnedProgramsBackupFile.readText(Charsets.UTF_8)) }
+        if (learnedProgramsFile.exists()) {
+            val primaryText = runCatching { learnedProgramsFile.readText(Charsets.UTF_8) }
+                .getOrNull()
+            if (primaryText != null) {
+                // A deliberately empty primary snapshot must not resurrect an older backup.
+                if (primaryText.isBlank()) return emptyList()
+                val primary = runCatching { parseLearnedSkillPrograms(primaryText) }
+                    .getOrDefault(emptyList())
+                if (primary.isNotEmpty()) return primary
+            }
         }
-        return backup
+
+        // A missing or unreadable primary snapshot falls back to the last complete
+        // generation. Empty backups are also valid snapshots and must remain empty.
+        val backupText = if (learnedProgramsBackupFile.exists()) {
+            runCatching { learnedProgramsBackupFile.readText(Charsets.UTF_8) }.getOrNull()
+        } else null
+        if (backupText != null) {
+            if (backupText.isBlank()) {
+                runCatching { atomicWriteText(learnedProgramsFile, "") }
+                return emptyList()
+            }
+            val backup = runCatching { parseLearnedSkillPrograms(backupText) }
+                .getOrDefault(emptyList())
+            if (backup.isNotEmpty()) {
+                runCatching { atomicWriteText(learnedProgramsFile, backupText) }
+                return backup
+            }
+        }
+        return emptyList()
     }
 
     private fun parseLearnedSkillPrograms(content: String): List<LearnedSkillProgram> =
