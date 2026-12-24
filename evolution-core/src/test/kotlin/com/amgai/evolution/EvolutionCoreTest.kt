@@ -317,4 +317,47 @@ class EvolutionCoreTest {
             tmp.deleteRecursively()
         }
     }
+
+
+    @Test
+    fun `learned skill composition provenance persists and legacy rows remain readable`() {
+        val tmp = Files.createTempDirectory("amgai_skill_provenance_").toFile()
+        try {
+            val shared = tmp.resolve("shared").apply { mkdirs() }
+            val legacy = listOf(
+                "legacy_skill",
+                "legacy_game",
+                "10",
+                "JUMP:0.2:10:11",
+                "2.0",
+                "1",
+                "100"
+            ).joinToString("\\t")
+            tmp.resolve("shared/learned_programs.tsv").writeText("$legacy\\n")
+
+            val legacyLoaded = ExperienceMemoryStore(tmp).loadLearnedSkillPrograms().single()
+            assertTrue(!legacyLoaded.derivedFromComposition)
+            assertEquals(1L, legacyLoaded.evidenceCount)
+
+            val composed = LearnedSkillProgram(
+                skillId = "compose_new",
+                gameId = "target_game",
+                triggerSignature = 20L,
+                steps = listOf(LearnedSkillStep(ActionType.JUMP, listOf(0.3f), 20L, 21L)),
+                accumulatedOutcome = 0.4,
+                evidenceCount = 0L,
+                inheritedPriorOutcome = 1.5,
+                derivedFromComposition = true
+            )
+            val store = ExperienceMemoryStore(tmp)
+            store.saveLearnedSkillPrograms(listOf(composed))
+            val reloaded = ExperienceMemoryStore(tmp).loadLearnedSkillPrograms().single()
+            assertTrue(reloaded.derivedFromComposition)
+            assertEquals(0L, reloaded.evidenceCount)
+            assertEquals(1.5, reloaded.inheritedPriorOutcome, 1e-6)
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
 }
