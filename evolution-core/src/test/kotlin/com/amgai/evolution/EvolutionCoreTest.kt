@@ -232,6 +232,9 @@ class EvolutionCoreTest {
             assertEquals("game_recovery", recoveredSession?.gameId)
             assertEquals("recovery-session-1", recoveredSession?.sessionId)
             assertEquals(1, recoveredSession?.pendingSteps)
+            assertEquals(0.4, recoveredSession?.pendingExtrinsicReward ?: 0.0, 1e-6)
+            assertEquals(0.1, recoveredSession?.pendingIntrinsicReward ?: 0.0, 1e-6)
+            assertEquals(0, recoveredSession?.pendingStuckEvents)
             val recoveredLibrary = LearnedSkillLibrary().apply {
                 restore(reloaded.loadLearnedSkillPrograms())
             }

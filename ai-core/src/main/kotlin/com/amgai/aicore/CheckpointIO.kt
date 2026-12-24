@@ -101,6 +101,13 @@ object CheckpointIO {
             } catch (_: AtomicMoveNotSupportedException) {
                 Files.move(tmp, file.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
+            // Persist the directory entry where supported, after the checkpoint replacement.
+            runCatching {
+                java.nio.channels.FileChannel.open(
+                    parentDir.toPath(),
+                    java.nio.file.StandardOpenOption.READ
+                ).use { channel -> channel.force(true) }
+            }
         } finally {
             Files.deleteIfExists(tmp)
         }
