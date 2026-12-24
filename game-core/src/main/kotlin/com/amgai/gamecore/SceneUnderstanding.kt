@@ -195,10 +195,18 @@ class SceneAnalyzer(
 ) {
     private var prevLumaGrid: FloatArray? = null
     private val entityTracker = SceneEntityTracker()
+    private var healthBarMaxWidthPx = 0f
+    private var smoothedHealthRatio = 1f
+    private var lastHealthBarColor: String? = null
+    private var healthBarStableFrames = 0
 
     fun reset() {
         prevLumaGrid = null
         entityTracker.reset()
+        healthBarMaxWidthPx = 0f
+        smoothedHealthRatio = 1f
+        lastHealthBarColor = null
+        healthBarStableFrames = 0
     }
 
     fun analyze(
@@ -367,14 +375,22 @@ class SceneAnalyzer(
             }
         }
         val healthCandidate = bestBar
-        val hpRatio = if (healthCandidate != null) {
-            // Conservative confidence-weighted fill estimate. A full track width is not
-            // observable from color alone, so use a bounded ratio proxy and expose confidence.
-            (((healthCandidate.xEnd - healthCandidate.xStart + scanXStep).toFloat()) /
-                (frame.width * 0.30f).coerceAtLeast(1f)).coerceIn(0.05f, 1f)
-        } else {
-            1f
+        val candidateWidthPx = healthCandidate?.let {
+            (it.xEnd - it.xStart + scanXStep).toFloat().coerceAtLeast(1f)
         }
+        if (healthCandidate != null && candidateWidthPx != null) {
+            val sameColor = lastHealthBarColor == healthCandidate.color
+            healthBarStableFrames = if (sameColor) healthBarStableFrames + 1 else 1
+            lastHealthBarColor = healthCandidate.color
+            // Learn the largest observed width within this scene/session as the local
+            // reference width. This avoids assuming a fixed HUD percentage across devices.
+            healthBarMaxWidthPx = maxOf(healthBarMaxWidthPx, candidateWidthPx)
+            val measuredRatio = (candidateWidthPx / healthBarMaxWidthPx.coerceAtLeast(1f))
+                .coerceIn(0.05f, 1f)
+            val alpha = if (healthBarStableFrames < 3) 0.18f else 0.35f
+            smoothedHealthRatio += (measuredRatio - smoothedHealthRatio) * alpha
+        }
+        val hpRatio = smoothedHealthRatio.coerceIn(0.05f, 1f)
         val healthBox = healthCandidate?.let { candidate ->
             NormalizedBox(
                 x = candidate.xStart.toFloat() / frame.width,
@@ -382,7 +398,9 @@ class SceneAnalyzer(
                 w = ((candidate.xEnd - candidate.xStart + 1).toFloat() / frame.width).coerceIn(0f, 1f),
                 h = (scanYStep.toFloat() / frame.height).coerceIn(0.001f, 0.05f),
                 label = "possible_health_bar",
-                confidence = (candidate.score / 18f).coerceIn(0.1f, 0.85f)
+                confidence = ((candidate.score / 18f) *
+                    (if (healthBarStableFrames >= 3) 1f else 0.65f))
+                    .coerceIn(0.1f, 0.85f)
             )
         }
 
