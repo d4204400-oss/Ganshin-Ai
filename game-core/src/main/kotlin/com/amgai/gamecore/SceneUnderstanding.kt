@@ -61,6 +61,7 @@ object HudTextInterpreter {
     )
     private val questWords = listOf(
         "quest", "objective", "commission", "navigate", "complete", "go to", "find", "unlock",
+        "follow", "defeat", "slay", "investigate", "return to", "meet", "deliver", "retrieve",
         "collect", "gather", "harvest", "mine", "local specialty", "regional specialty"
     )
     private val combatWords = listOf("defeated", "immune", "level", "challenge", "boss", "hp")
@@ -73,9 +74,11 @@ object HudTextInterpreter {
         val text = rawText.lowercase(Locale.ROOT).trim()
         if (text.isEmpty()) return "unknown"
         if (percentPattern.containsMatchIn(text)) return "numeric_percent"
-        if (interactionWords.any { text.contains(it) }) return "interaction_prompt"
+        // Prefer the task meaning over incidental verbs such as "interact" or "open"
+        // when a HUD line contains both an objective and its interaction instruction.
         if (resourceWords.any { text.contains(it) }) return "resource_objective"
         if (questWords.any { text.contains(it) }) return "quest_objective"
+        if (interactionWords.any { text.contains(it) }) return "interaction_prompt"
         if (combatWords.any { text.contains(it) }) return "combat_status"
         if (numericPattern.containsMatchIn(text)) return "numeric_hud"
         return "unknown"
