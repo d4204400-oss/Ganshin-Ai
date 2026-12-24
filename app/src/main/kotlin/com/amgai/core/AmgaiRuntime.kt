@@ -261,6 +261,7 @@ object AmgaiRuntime {
      * SceneAnalyzer -> AmgaiNetwork -> AccessibilityService (GameAccessibilityService).
      * Runs in AmgaiRuntime's application IO scope so it continues functioning when the user switches to a game.
      */
+    @Synchronized
     fun startRealGameLoop(targetGameId: String? = null): Pair<Boolean, String> {
         if (stoppingRealGameLoop) return false to "جارٍ إنهاء جلسة اللعب السابقة وحفظها."
         if (isRealGameLoopRunning()) return true to "حلقة اللعب الحقيقي تعمل بالفعل."
@@ -549,6 +550,7 @@ object AmgaiRuntime {
         return true to "تم تشغيل حلقة اللعب الحقيقي بنجاح."
     }
 
+    @Synchronized
     fun stopRealGameLoop() {
         val jobToStop = realGameJob ?: return
         synchronized(networkLock) {
@@ -617,6 +619,19 @@ object AmgaiRuntime {
                         isRealGameMode = false,
                         isLearning = false,
                         realLoopHint = "تم إيقاف التحكم وحفظ الجلسة والمهارات والمعايرة."
+                    )
+                }
+            } catch (t: Throwable) {
+                val message = t.message ?: t.javaClass.simpleName
+                lastControlStopReason = "تعذر إكمال حفظ جلسة اللعب: $message"
+                updateStatus {
+                    it.copy(
+                        isRunning = false,
+                        isRealGameMode = false,
+                        isLearning = false,
+                        hasProblem = true,
+                        problemMessage = lastControlStopReason.orEmpty(),
+                        realLoopHint = "توقف التحكم، لكن حدث خطأ أثناء حفظ بيانات الجلسة."
                     )
                 }
             } finally {
