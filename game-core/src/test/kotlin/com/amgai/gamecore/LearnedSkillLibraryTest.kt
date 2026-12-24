@@ -25,6 +25,7 @@ class LearnedSkillLibraryTest {
         assertEquals(ActionType.ATTACK_SKILL, third?.action)
         assertEquals(listOf(0.1f, 0.2f), first?.continuousAction)
         assertNull(library.nextStep("game_a", -1L))
+        assertNull(library.nextStep("game_a", 100L))
     }
 
     @Test
