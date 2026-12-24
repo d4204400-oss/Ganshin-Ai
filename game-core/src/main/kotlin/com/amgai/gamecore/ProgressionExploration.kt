@@ -35,6 +35,7 @@ class ProgressionExplorationCoordinator(
     private val candidateFrames = linkedMapOf<String, Int>()
     private var lastTextFrameTimestamp = Long.MIN_VALUE
     private var lastWorldSignature: Long? = null
+    private var repeatedWorldFrames = 0
     private var activeObjective: QuestObjectiveKind? = null
     private var activeObjectiveKey: String? = null
     private var objectiveEpoch = 0
@@ -179,6 +180,24 @@ class ProgressionExplorationCoordinator(
                 offset < -0.12f -> bias[ActionType.CAM_UP.index] += 0.08f
             }
         }
+        // Durable scene signatures let exploration distinguish a newly discovered
+        // view from repeatedly observing the same place after a restart. On repeated
+        // views, softly rotate the search direction instead of replaying the same
+        // forward exploration preference indefinitely.
+        if ((activeObjective == QuestObjectiveKind.EXPLORE || activeObjective == null) &&
+            repeatedWorldFrames >= REVISIT_NUDGE_AFTER_FRAMES
+        ) {
+            bias[ActionType.EXPLORE_BURST.index] =
+                (bias[ActionType.EXPLORE_BURST.index] - REVISIT_EXPLORE_REDUCTION).coerceAtLeast(0f)
+            val turnLeft = (lastWorldSignature ?: 0L) and 1L == 0L
+            if (turnLeft) {
+                bias[ActionType.MOVE_WEST.index] += REVISIT_LATERAL_BIAS
+                bias[ActionType.CAM_LEFT.index] += REVISIT_CAMERA_BIAS
+            } else {
+                bias[ActionType.MOVE_EAST.index] += REVISIT_LATERAL_BIAS
+                bias[ActionType.CAM_RIGHT.index] += REVISIT_CAMERA_BIAS
+            }
+        }
         if (targetInteractionAligned) {
             // Apparent target size is a rough visual distance cue. Its change across
             // fresh observations provides feedback about whether the approach is
@@ -286,6 +305,9 @@ class ProgressionExplorationCoordinator(
             if (previous != null && previous != stateSignature) {
                 val edge = WORLD_PREFIX + "edge:" + previous + ">" + stateSignature
                 if (landmarkMarkers.add(edge)) pendingWorldMarkers.add(edge)
+                repeatedWorldFrames = 0
+            } else if (previous == stateSignature) {
+                repeatedWorldFrames = (repeatedWorldFrames + 1).coerceAtMost(MAX_REPEATED_WORLD_FRAMES)
             }
             lastWorldSignature = stateSignature
         }
@@ -464,6 +486,11 @@ class ProgressionExplorationCoordinator(
     companion object {
         private const val INTERACTION_READY_AREA = 0.035f
         private const val COMBAT_APPROACH_AREA = 0.030f
+        private const val REVISIT_NUDGE_AFTER_FRAMES = 3
+        private const val REVISIT_EXPLORE_REDUCTION = 0.10f
+        private const val REVISIT_LATERAL_BIAS = 0.10f
+        private const val REVISIT_CAMERA_BIAS = 0.06f
+        private const val MAX_REPEATED_WORLD_FRAMES = 32
         private const val MIN_TARGET_AREA = 0.0001f
         private const val APPROACH_PROGRESS_EPSILON = 0.08f
         private const val MIN_TEXT_CONFIDENCE = 0.68f
