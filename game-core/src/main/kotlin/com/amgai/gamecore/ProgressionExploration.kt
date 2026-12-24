@@ -78,6 +78,11 @@ internal fun approachMovementPreference(
  * Lateral movement preference for bringing an off-center target toward the
  * useful view area. It fades near the target to avoid circling at close range.
  */
+internal fun stalledApproachPreference(stallFrames: Int): Float {
+    if (stallFrames < 3) return 0f
+    return (0.04f + (stallFrames - 3).coerceAtMost(4) * 0.02f).coerceAtMost(0.12f)
+}
+
 internal fun lateralAlignmentPreference(
     horizontalOffset: Float,
     apparentArea: Float,
@@ -139,6 +144,7 @@ class ProgressionExplorationCoordinator(
     private var pendingResourceInteractionMarker: String? = null
     private var pendingResourceInteractionAge = 0
     private var targetApproachTrend = 0f
+    private var targetStallFrames = 0
     private var objectiveStableFrames = 0
 
     @Synchronized
@@ -300,6 +306,17 @@ class ProgressionExplorationCoordinator(
                 offset > 0.12f -> bias[ActionType.CAM_DOWN.index] += 0.08f
                 offset < -0.12f -> bias[ActionType.CAM_UP.index] += 0.08f
             }
+        }
+        val stallPreference = stalledApproachPreference(targetStallFrames)
+        if (stallPreference > 0f) {
+            // After several stable, fresh observations without scale progress, suggest
+            // a different viewing/movement angle. This is a soft nudge, not a route lock.
+            val turnLeft = ((lastWorldSignature ?: 0L) and 1L) == 0L
+            val lateralAction = if (turnLeft) ActionType.MOVE_WEST else ActionType.MOVE_EAST
+            val cameraAction = if (turnLeft) ActionType.CAM_LEFT else ActionType.CAM_RIGHT
+            bias[lateralAction.index] += stallPreference
+            bias[cameraAction.index] += stallPreference * 0.55f
+            bias[ActionType.EXPLORE_BURST.index] += stallPreference * 0.35f
         }
         // Durable scene signatures let exploration distinguish a newly discovered
         // view from repeatedly observing the same place after a restart. On repeated
@@ -560,8 +577,15 @@ class ProgressionExplorationCoordinator(
                     targetApproachTrend * 0.35f +
                         relativeScaleChange.coerceIn(-1f, 1f) * 0.65f
                     )
+                targetStallFrames = when {
+                    relativeScaleChange > APPROACH_PROGRESS_EPSILON -> 0
+                    relativeScaleChange.isFinite() && kotlin.math.abs(relativeScaleChange) <= APPROACH_PROGRESS_EPSILON ->
+                        (targetStallFrames + 1).coerceAtMost(MAX_TARGET_STALL_FRAMES)
+                    else -> 0
+                }
             } else {
                 targetApproachTrend = 0f
+                targetStallFrames = 0
             }
             previousTargetId = target.id
             previousTargetArea = normalizedTargetScale
@@ -569,6 +593,7 @@ class ProgressionExplorationCoordinator(
             previousTargetId = target?.id
             previousTargetArea = normalizedTargetScale ?: 0f
             targetApproachTrend = 0f
+            targetStallFrames = 0
         }
         previousTargetResourceMarker = target?.takeIf {
             it.box.label == "resource_candidate" || it.box.label == "collectible_candidate"
@@ -800,6 +825,7 @@ class ProgressionExplorationCoordinator(
         private const val ROUTE_MAX_ACTION_BIAS = 0.14f
         private const val ROUTE_MAX_ACTION_PENALTY = 0.08f
         private const val MIN_TARGET_AREA = 0.0001f
+        private const val MAX_TARGET_STALL_FRAMES = 12
         private const val APPROACH_PROGRESS_EPSILON = 0.08f
         private const val MIN_TEXT_CONFIDENCE = 0.68f
         private const val REQUIRED_TEXT_FRAMES = 2
