@@ -422,11 +422,17 @@ class ProgressionExplorationCoordinator(
             pendingResourceInteractionMarker = previousTargetResourceMarker
             pendingResourceInteractionAge = 0
         }
-        val disappearedResource = scene?.temporalEvents.orEmpty().firstOrNull { event ->
-            event.transition == "disappeared" &&
+        val disappearanceEvents = scene?.temporalEvents.orEmpty()
+            .filter { it.transition == "disappeared" }
+        // A lone target disappearance after an aligned interaction is useful evidence.
+        // Multiple simultaneous disappearances are more consistent with a camera pan,
+        // scene transition, or broad occlusion, so they must not be credited as collection.
+        val disappearedResource = disappearanceEvents
+            .takeIf { it.size == 1 }
+            ?.firstOrNull { event ->
                 event.trackId == pendingResourceInteractionTrackId &&
-                event.confidence >= RESOURCE_EVIDENCE_CONFIDENCE
-        }
+                    event.confidence >= RESOURCE_EVIDENCE_CONFIDENCE
+            }
         if (disappearedResource != null && pendingResourceInteractionAge <= RESOURCE_CONFIRMATION_WINDOW) {
             pendingResourceInteractionMarker?.let { seenMarker ->
                 val collectedMarker = seenMarker.replace(":resource:seen:", ":resource:likely_collected:")
