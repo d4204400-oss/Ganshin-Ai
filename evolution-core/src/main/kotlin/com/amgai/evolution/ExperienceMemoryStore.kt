@@ -636,7 +636,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                     localOutcomeSamples = fields.getOrNull(10)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
                     evidenceCount = fields.getOrNull(11)?.toLongOrNull()?.coerceAtLeast(
                         if (fields.getOrNull(13)?.toBooleanStrictOrNull() == true) 0L else 1L
-                    ) ?: ((fields[5].toLongOrNull()?.coerceAtLeast(0L) ?: 0L) + 1L),
+                    ) ?: 1L,
                     targetCalibrationSamples = fields.getOrNull(12)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
                     // Older TSV rows end at column 12 and remain valid.
                     derivedFromComposition = fields.getOrNull(13)?.toBooleanStrictOrNull() ?: false,
