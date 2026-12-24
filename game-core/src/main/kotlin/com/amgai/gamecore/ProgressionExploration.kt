@@ -11,6 +11,26 @@ enum class QuestObjectiveKind {
     NAVIGATE, DEFEAT, INTERACT, COLLECT, INVESTIGATE, UNLOCK, PREREQUISITE, EXPLORE
 }
 
+/**
+ * Target apparent size normalized by the median size of stable scene landmarks.
+ * This ratio cancels much of the apparent scale change caused by camera zoom.
+ * At least two landmarks are required; otherwise distance progress is unknown.
+ */
+internal fun normalizedApparentTargetScale(
+    targetArea: Float,
+    referenceAreas: List<Float>
+): Float? {
+    if (!targetArea.isFinite() || targetArea <= 0f) return null
+    val validReferences = referenceAreas.filter { it.isFinite() && it > 0f }.sorted()
+    if (validReferences.size < 2) return null
+    val middle = validReferences.size / 2
+    val median = if (validReferences.size % 2 == 0) {
+        (validReferences[middle - 1] + validReferences[middle]) * 0.5f
+    } else validReferences[middle]
+    if (!median.isFinite() || median <= 0f) return null
+    return (targetArea / median).takeIf { it.isFinite() && it > 0f }
+}
+
 /** Soft preferences and descriptive state supplied to the gameplay policy. */
 data class GameplayGuidance(
     val actionBias: FloatArray = FloatArray(ActionType.COUNT),
@@ -463,19 +483,32 @@ class ProgressionExplorationCoordinator(
                 discoveredResourceMarkers.add(marker)
             }
         }
-        if (target != null) {
+        val landmarkReferenceAreas = reliable.asSequence()
+            .filter { it.box.label in KNOWN_LANDMARK_LABELS }
+            .map { it.box.w * it.box.h }
+            .toList()
+        val normalizedTargetScale = target?.let {
+            normalizedApparentTargetScale(targetApparentArea, landmarkReferenceAreas)
+        }
+        val cameraMotionLikely = scene?.motionEnergy?.let {
+            it.isFinite() && it >= 0.045f
+        } == true
+        if (target != null && normalizedTargetScale != null && !cameraMotionLikely) {
             if (previousTargetId == target.id && previousTargetArea > 0f) {
-                val relativeAreaChange = (targetApparentArea - previousTargetArea) /
+                val relativeScaleChange = (normalizedTargetScale - previousTargetArea) /
                     previousTargetArea.coerceAtLeast(MIN_TARGET_AREA)
-                targetApproachTrend = (targetApproachTrend * 0.35f + relativeAreaChange.coerceIn(-1f, 1f) * 0.65f)
+                targetApproachTrend = (
+                    targetApproachTrend * 0.35f +
+                        relativeScaleChange.coerceIn(-1f, 1f) * 0.65f
+                    )
             } else {
                 targetApproachTrend = 0f
             }
             previousTargetId = target.id
-            previousTargetArea = targetApparentArea
+            previousTargetArea = normalizedTargetScale
         } else {
-            previousTargetId = null
-            previousTargetArea = 0f
+            previousTargetId = target?.id
+            previousTargetArea = normalizedTargetScale ?: 0f
             targetApproachTrend = 0f
         }
         previousTargetResourceMarker = target?.takeIf {
