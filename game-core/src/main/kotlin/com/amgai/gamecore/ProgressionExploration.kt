@@ -536,6 +536,8 @@ class ProgressionExplorationCoordinator(
         val reliable = trackedEntities.filter {
             it.missedFrames == 0 && it.ageFrames >= 2 && it.box.confidence >= 0.54f
         }
+        val cameraMotionLikely = scene?.cameraMotionLikely == true ||
+            (scene?.motionEnergy?.let { it.isFinite() && it >= 0.045f } == true)
         val hostileEntities = reliable.filter {
             // Ignore apparent actor motion on frames classified as camera movement.
             !cameraMotionLikely && it.motionEvidence > 0 &&
@@ -597,8 +599,6 @@ class ProgressionExplorationCoordinator(
         // A lone target disappearance after an aligned interaction is useful evidence.
         // Multiple simultaneous disappearances are more consistent with a camera pan,
         // scene transition, or broad occlusion, so they must not be credited as collection.
-        val cameraMotionLikely = scene?.cameraMotionLikely == true ||
-            (scene?.motionEnergy?.let { it.isFinite() && it >= 0.045f } == true)
         val disappearedResource = disappearanceEvents
             // A single disappearance is not sufficient when broad frame motion
             // suggests a camera pan or transition; retain the pending interaction
