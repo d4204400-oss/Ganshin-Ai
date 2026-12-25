@@ -624,7 +624,7 @@ object AmgaiRuntime {
             var ocrJob: Job? = null
             var lastSaveMs = System.currentTimeMillis()
             var pendingGameId = pendingSessionGameId.ifBlank { currentControlGameId }
-            var episodeIdx = memoryStore.loadOrCreateProfile(pendingGameId).episodesPlayed + 1
+            var episodeIdx = saturatingCounterAdd(memoryStore.loadOrCreateProfile(pendingGameId).episodesPlayed)
             val progressionCoordinators = linkedMapOf<String, ProgressionExplorationCoordinator>()
 
             while (isActive) {
@@ -792,7 +792,9 @@ object AmgaiRuntime {
                             EpisodeRecord(
                                 timestampMs = System.currentTimeMillis(),
                                 gameId = pendingGameId,
-                                episodeIndex = episodeIdx++,
+                                episodeIndex = episodeIdx,
+                                // Saturate instead of wrapping after an exceptionally long run.
+                                
                                 totalReward = pendingSessionExt + pendingSessionInt,
                                 extrinsicReward = pendingSessionExt,
                                 intrinsicReward = pendingSessionInt,
@@ -812,7 +814,7 @@ object AmgaiRuntime {
                     clearPendingSession()
                     pendingGameId = activeGid
                     pendingSessionGameId = activeGid
-                    episodeIdx = memoryStore.loadOrCreateProfile(activeGid).episodesPlayed + 1
+                    episodeIdx = saturatingCounterAdd(memoryStore.loadOrCreateProfile(activeGid).episodesPlayed)
                     lastSaveMs = System.currentTimeMillis()
 
                     // OCR tracks and cached HUD events belong to the previous game.
@@ -866,7 +868,7 @@ object AmgaiRuntime {
 
                 pendingSessionExt += step.extrinsicReward
                 pendingSessionInt += step.intrinsicReward
-                pendingSessionSteps++
+                pendingSessionSteps = saturatingCounterAdd(pendingSessionSteps)
 
                 // Persist only coarse OCR categories (never raw recognized strings) in
                 // the active game's experience profile. This is descriptive memory, not
@@ -940,7 +942,7 @@ object AmgaiRuntime {
                         sceneEventSignal = sceneEventSignal
                     )
                 }
-                if (!step.stateChanged && step.dispatched) pendingSessionStuck++
+                if (!step.stateChanged && step.dispatched) pendingSessionStuck = saturatingCounterAdd(pendingSessionStuck)
                 // Commit the reward/step journal first so a crash during the larger
                 // learned-skill snapshot cannot leave the measured action unaccounted for.
                 persistPendingSession(activeGid)
@@ -1194,7 +1196,7 @@ object AmgaiRuntime {
                             EpisodeRecord(
                                 timestampMs = System.currentTimeMillis(),
                                 gameId = finalGameId,
-                                episodeIndex = memoryStore.loadOrCreateProfile(finalGameId).episodesPlayed + 1,
+                                episodeIndex = saturatingCounterAdd(memoryStore.loadOrCreateProfile(finalGameId).episodesPlayed),
                                 totalReward = pendingSessionExt + pendingSessionInt,
                                 extrinsicReward = pendingSessionExt,
                                 intrinsicReward = pendingSessionInt,
