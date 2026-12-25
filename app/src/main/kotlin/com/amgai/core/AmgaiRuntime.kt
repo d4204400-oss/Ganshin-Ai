@@ -1426,8 +1426,17 @@ object AmgaiRuntime {
 class AmgaiApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        runCatching { FirebaseAccountSync.applyPendingRestore(this) }
+        val restoreFailure = runCatching {
+            FirebaseAccountSync.applyPendingRestore(this)
+        }.exceptionOrNull()
         AmgaiRuntime.init(this)
+        restoreFailure?.let { error ->
+            val hint = "تعذرت استعادة النسخة الاحتياطية؛ بقي ملف الاستعادة محفوظًا ولم تُطبّق بياناته. " +
+                (error.message ?: error.javaClass.simpleName)
+            AmgaiRuntime.updateStatus {
+                it.copy(hasProblem = true, problemMessage = hint, realLoopHint = hint)
+            }
+        }
     }
 
     override fun onTrimMemory(level: Int) {
