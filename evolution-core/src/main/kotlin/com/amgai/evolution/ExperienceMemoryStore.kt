@@ -742,6 +742,13 @@ class ExperienceMemoryStore(val rootDir: File) {
     /** Returns null when any non-empty program row is malformed, so recovery never accepts a partial snapshot. */
     private fun parseCompleteLearnedSkillPrograms(content: String): List<LearnedSkillProgram>? {
         val rows = content.lineSequence().filter { it.isNotBlank() }.toList()
+        if (rows.any { line ->
+                val fields = line.split('\t')
+                fields.size !in 7..18 ||
+                    (fields.size == 18 && fields[17] != "skill-program-ids-base64url-v1") ||
+                    (fields.size < 18 && fields.getOrNull(17) != null)
+            }
+        ) return null
         val parsed = runCatching { parseLearnedSkillPrograms(content) }.getOrNull() ?: return null
         return parsed.takeIf { it.size == rows.size }
     }
@@ -749,7 +756,10 @@ class ExperienceMemoryStore(val rootDir: File) {
     private fun parseLearnedSkillPrograms(content: String): List<LearnedSkillProgram> =
         content.lineSequence().filter { it.isNotBlank() }.mapNotNull { line ->
             val fields = line.split('\t')
-            if (fields.size < 7) return@mapNotNull null
+            if (fields.size !in 7..18) return@mapNotNull null
+            if (fields.size == 18 && fields[17] != "skill-program-ids-base64url-v1") {
+                return@mapNotNull null
+            }
             runCatching {
                 // A single damaged/unknown action must not discard every other
                 // recoverable step in this persisted skill route.
