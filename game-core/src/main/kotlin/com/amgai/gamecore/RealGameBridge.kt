@@ -128,8 +128,10 @@ internal fun combatEngagementBias(hostiles: List<EntityTrack>): FloatArray {
     val horizontalOffset = target.box.centerX - 0.5f
     val verticalOffset = target.box.centerY - 0.5f
 
-    // Small targets are approached before attack preferences become strong.
-    bias[ActionType.MOVE_NORTH.index] += 0.42f * (1f - approach)
+    // A stationary color proposal is not combat evidence, but its location can
+    // still inform gentle approach/exploration instead of leaving movement neutral.
+    val stationaryApproach = if (target.motionEvidence <= 0) 0.10f else 0f
+    bias[ActionType.MOVE_NORTH.index] += 0.42f * (1f - approach) + stationaryApproach
     if (horizontalOffset > 0.12f) {
         bias[ActionType.CAM_RIGHT.index] += 0.10f
         bias[ActionType.MOVE_EAST.index] += 0.08f
@@ -160,7 +162,7 @@ internal fun combatEngagementBias(hostiles: List<EntityTrack>): FloatArray {
     val attackEvidence = evidenceStrength * combatMotionConfidence * aimAlignment
     // Small targets are still being approached; attack preference is strongest
     // while a corroborated target remains at range and tapers as it fills the view.
-    val engagementReadiness = 1f - approach
+    val engagementReadiness = approach
     bias[ActionType.ATTACK_NORMAL.index] += (0.08f + 0.62f * engagementReadiness) * attackEvidence
     bias[ActionType.ATTACK_SKILL.index] += (0.03f + 0.28f * engagementReadiness) * attackEvidence
     return bias
