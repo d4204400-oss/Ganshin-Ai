@@ -35,17 +35,17 @@ class GameConversationEngine {
             containsAny(text, "لا تشغل", "لا تبدا", "لا تلعب", "don't start", "do not start", "don't play", "do not play") ->
                 ConversationIntent.STATUS
             // Stop has priority over game-name and generic play words in mixed utterances.
-            containsAny(text, "توقف", "ايقاف", "وقف", "stop", "pause") ->
+            containsAny(text, "توقف", "اوقف", "ايقاف", "وقف", "stop", "pause") ->
                 ConversationIntent.STOP
             containsAny(text, "genshin", "جينشن", "قنشن", "اللعبة الحقيقية", "تحكم حقيقي", "حقيقي", "real game") ->
                 ConversationIntent.START_REAL_GAME
-            containsAny(text, "تشخيص", "فحص", "diagnostic", "scan") ->
+            containsAny(text, "تشخيص", "فحص", "diagnostic", "diagnostics", "scan") ->
                 ConversationIntent.DIAGNOSTICS
             containsAny(text, "تطور", "الذاكرة", "تعلم", "evolution", "memory", "learning") ->
                 ConversationIntent.EVOLUTION
             containsAny(text, "تطبيق", "apk", "برمجة", "تطوير", "development", "build") ->
                 ConversationIntent.DEVELOPMENT
-            containsAny(text, "حالة", "كيف يعمل", "هل يعمل", "التقدم", "status", "report", "ماذا يحدث") ->
+            containsAny(text, "حالة", "الحالة", "كيف يعمل", "هل يعمل", "التقدم", "status", "report", "ماذا يحدث") ->
                 ConversationIntent.STATUS
             containsAny(text, "ابدأ", "شغل", "تشغيل", "start", "play") ->
                 ConversationIntent.START_SIMULATION
