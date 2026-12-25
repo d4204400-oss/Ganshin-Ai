@@ -154,12 +154,14 @@ class LearnedSkillLibrary {
                 // buildProgram copies measured step sums/counts without recounting them.
                 val history = restoredSteps.mapIndexed { index, observed ->
                     if (index == restoredSteps.lastIndex) {
-                        val precedingOutcome = restoredSteps.dropLast(1).fold(0.0) { total, observed ->
-                    addFinite(total, observed.outcome)
-                }
+                        val precedingOutcome = restoredSteps.dropLast(1).fold(0.0) { total, prior ->
+                            addFinite(total, prior.outcome)
+                        }
                         observed.copy(
-                            outcome = (item.accumulatedOutcome.takeIf { it.isFinite() } ?: 0.0) -
-                                precedingOutcome
+                            outcome = addFinite(
+                                item.accumulatedOutcome.takeIf { it.isFinite() } ?: 0.0,
+                                -precedingOutcome
+                            )
                         )
                     } else observed
                 }.toMutableList()
