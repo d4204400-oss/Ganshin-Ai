@@ -328,7 +328,7 @@ class LearnedSkillLibrary {
             steps = targetSteps.map { step ->
                 step.copy(continuousAction = step.continuousAction.toList())
             },
-            targetCalibrationSamples = program.targetCalibrationSamples + 1L,
+            targetCalibrationSamples = incrementSampleCount(program.targetCalibrationSamples),
             updatedAtMs = System.currentTimeMillis()
         )
         return true
@@ -733,7 +733,7 @@ class LearnedSkillLibrary {
                 val samples = prior.step.delayedOutcomeSamples.coerceAtLeast(0L)
                 history[index] = prior.copy(step = prior.step.copy(
                     delayedOutcomeSum = combined.takeIf { it.isFinite() } ?: oldSum,
-                    delayedOutcomeSamples = if (samples < Long.MAX_VALUE) samples + 1L else samples
+                    delayedOutcomeSamples = incrementSampleCount(samples)
                 ))
                 expectedFollowingState = prior.stateSignature
             }
