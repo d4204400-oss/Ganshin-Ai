@@ -1215,15 +1215,17 @@ class ExperienceMemoryStoreTest {
             assertEquals(true, reconciled.avgReward.isFinite())
             assertEquals(0.0, reconciled.avgReward, 1e292)
 
-            reconciled.episodesPlayed = Int.MAX_VALUE
-            reconciled.avgReward = Double.MAX_VALUE
-            store.saveProfile(reconciled)
-            assertEquals(true, store.recordEpisode(record("after_counter_saturation", -Double.MAX_VALUE, 3)))
+            val saturatedStore = ExperienceMemoryStore(root)
+            val saturated = saturatedStore.loadOrCreateProfile("genshin_impact")
+            saturated.episodesPlayed = Int.MAX_VALUE
+            saturated.avgReward = Double.MAX_VALUE
+            saturatedStore.saveProfile(saturated)
+            assertEquals(true, saturatedStore.recordEpisode(record("after_counter_saturation", -Double.MAX_VALUE, 3)))
 
-            val saturated = ExperienceMemoryStore(root).loadOrCreateProfile("genshin_impact")
-            assertEquals(Int.MAX_VALUE, saturated.episodesPlayed)
-            assertEquals(true, saturated.avgReward.isFinite())
-            assertEquals(true, saturated.avgReward >= -Double.MAX_VALUE && saturated.avgReward <= Double.MAX_VALUE)
+            val restoredSaturated = ExperienceMemoryStore(root).loadOrCreateProfile("genshin_impact")
+            assertEquals(Int.MAX_VALUE, restoredSaturated.episodesPlayed)
+            assertEquals(true, restoredSaturated.avgReward.isFinite())
+            assertEquals(true, restoredSaturated.avgReward >= -Double.MAX_VALUE && restoredSaturated.avgReward <= Double.MAX_VALUE)
         } finally {
             root.deleteRecursively()
         }
