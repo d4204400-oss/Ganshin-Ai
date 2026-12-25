@@ -74,7 +74,7 @@ data class TrainStepResult(
  *  - 2D Spatial Visual Encoder (Conv2d 3x3 stride 2 + SiLU + AvgPool 2x2)
  *  - State Fusion Trunk (Linear + LayerNorm + Tanh)
  *  - Recurrent Working Memory (GRU cell)
- *  - Discrete Policy Actor Head (16 core actions)
+ *  - Discrete Policy Actor Head (all configured actions; 23 in the current action space)
  *  - Continuous Control Actor Head (moveDx, moveDy, camDx, camDy)
  *  - Value Critic Head V(s_t)
  *  - Forward Dynamics Curiosity World Model f(z_t, a_t) -> z_hat_{t+1}
