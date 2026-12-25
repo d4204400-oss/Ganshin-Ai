@@ -804,7 +804,7 @@ class SceneAnalyzer(
         // an otherwise stationary movement action look productive.
         var squaredDifference = 0.0
         var sampleWeight = 0.0
-        val firstWorldRow = (height * 0.12f).toInt().coerceIn(0, height - 1)
+        val firstWorldRow = (height * 0.12f).toInt().coerceIn(1, height - 1)
         val lastWorldRow = (height * 0.90f).toInt().coerceIn(firstWorldRow + 1, height)
         val cornerWidth = (width * 0.22f).toInt().coerceAtLeast(1)
         for (y in firstWorldRow until lastWorldRow) {
