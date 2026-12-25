@@ -468,6 +468,8 @@ class ExperienceMemoryStoreTest {
 
             val ledger = root.resolve("games/genshin_impact/episodes.tsv")
             assertEquals(2, ledger.readLines().size)
+            val audit = root.resolve("shared/learning_audit.tsv")
+            assertEquals(2, audit.readLines().size)
             val restored = ExperienceMemoryStore(root).loadOrCreateProfile("genshin_impact")
             assertEquals(1, restored.episodesPlayed)
             assertEquals(3.5, restored.avgReward, 1e-9)
