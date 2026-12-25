@@ -162,6 +162,27 @@ class ExperienceMemoryStore(val rootDir: File) {
     private fun sanitizeField(s: String): String =
         s.replace('|', '/').replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
 
+    /**
+     * Contributor IDs are arbitrary identifiers, not display text. Keep the historical
+     * semicolon format readable while writing a versioned delimiter-safe representation.
+     */
+    private fun encodeContributorSkillIds(ids: Set<String>): String =
+        "b64set-v1:" + ids.sorted().joinToString(".") { id ->
+            Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(id.toByteArray(Charsets.UTF_8))
+        }
+
+    private fun decodeContributorSkillIds(value: String): Set<String> {
+        if (!value.startsWith("b64set-v1:")) {
+            return value.split(';').filter { it.isNotBlank() }.toSet()
+        }
+        val payload = value.removePrefix("b64set-v1:")
+        if (payload.isEmpty()) return emptySet()
+        return payload.split('.').map { encoded ->
+            String(Base64.getUrlDecoder().decode(encoded), Charsets.UTF_8)
+        }.toSet()
+    }
+
     private fun encodeProfileGameId(gameId: String): String =
         "b64:" + Base64.getUrlEncoder().withoutPadding()
             .encodeToString(gameId.toByteArray(Charsets.UTF_8))
@@ -641,7 +662,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                 program.derivedFromComposition.toString(),
                 sanitizeField(program.derivedFromSkillId.orEmpty()),
                 sanitizeField(program.secondaryDerivedFromSkillId.orEmpty()),
-                sanitizeField(program.contributingSkillIds.joinToString(";"))
+                encodeContributorSkillIds(program.contributingSkillIds)
             ).joinToString("\t")
         } + if (programs.isEmpty()) "" else "\n"
 
@@ -742,8 +763,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                     derivedFromComposition = fields.getOrNull(13)?.toBooleanStrictOrNull() ?: false,
                     derivedFromSkillId = fields.getOrNull(14)?.takeIf { it.isNotBlank() },
                     secondaryDerivedFromSkillId = fields.getOrNull(15)?.takeIf { it.isNotBlank() },
-                    contributingSkillIds = fields.getOrNull(16).orEmpty()
-                        .split(';').filter { it.isNotBlank() }.toSet()
+                    contributingSkillIds = decodeContributorSkillIds(fields.getOrNull(16).orEmpty())
                 )
             }.getOrNull()
         }.toList()
