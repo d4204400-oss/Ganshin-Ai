@@ -520,7 +520,9 @@ class ExperienceMemoryStore(val rootDir: File) {
         val lines = if (auditLog.exists()) auditLog.readLines() else emptyList()
         val exists = lines.drop(1).any { line ->
             val fields = line.split('\t')
-            fields.size >= 8 && runCatching {
+            val legacySchema = fields.size == 8
+            val versionedSchema = fields.size == 9 && fields[8] == "audit-game-id-base64url-v1"
+            (legacySchema || versionedSchema) && runCatching {
                 decodeAuditGameId(fields[2], fields.getOrNull(8)) == record.gameId
             }.getOrDefault(false) &&
                 (fields[7] == note || fields[7] == legacyNote)
