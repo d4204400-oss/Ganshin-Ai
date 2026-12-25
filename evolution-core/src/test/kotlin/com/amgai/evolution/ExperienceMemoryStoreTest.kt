@@ -1,6 +1,7 @@
 package com.amgai.evolution
 
 import com.amgai.aicore.ActionType
+import com.amgai.aicore.LearningAuditRecord
 import com.amgai.aicore.LearningEventType
 import com.amgai.aicore.NetworkObservation
 import com.amgai.aicore.Transition
