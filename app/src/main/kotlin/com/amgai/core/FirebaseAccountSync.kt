@@ -66,13 +66,48 @@ class FirebaseAccountSync(private val context: Context) {
         return destination.length()
     }
 
-    /** Stage a local restore; installation happens safely on next application start. */
+    /** Stage a local restore without replacing a previously valid pending archive on copy failure. */
     fun stageLocalMemoryRestore(): Long {
         val source = File(context.filesDir, "$LOCAL_BACKUP_DIR/latest.zip")
         check(source.isFile && source.length() > 0L) { "لا توجد نسخة محلية محفوظة بعد." }
         val pending = File(context.filesDir, PENDING_RESTORE_FILE)
-        source.copyTo(pending, overwrite = true)
-        return pending.length()
+        val temporary = File(context.filesDir, "$PENDING_RESTORE_FILE.local-stage")
+        val previous = File(context.filesDir, "$PENDING_RESTORE_FILE.local-previous")
+        var previousMoved = false
+        try {
+            temporary.delete()
+            source.copyTo(temporary, overwrite = true)
+            check(temporary.length() == source.length() && temporary.length() > 0L) {
+                "تعذر نسخ النسخة المحلية كاملة إلى مساحة الاستعادة."
+            }
+            previous.delete()
+            if (pending.exists()) {
+                check(pending.renameTo(previous)) {
+                    "تعذر الاحتفاظ بملف الاستعادة السابق قبل تجهيز النسخة المحلية."
+                }
+                previousMoved = true
+            }
+            if (!temporary.renameTo(pending)) {
+                val expectedLength = temporary.length()
+                temporary.copyTo(pending, overwrite = true)
+                check(pending.length() == expectedLength) {
+                    "تعذر تثبيت ملف الاستعادة المحلي كاملاً."
+                }
+                temporary.delete()
+            }
+            previous.delete()
+            return pending.length()
+        } catch (error: Throwable) {
+            temporary.delete()
+            if (previousMoved) {
+                pending.delete()
+                previous.renameTo(pending)
+            } else if (!pending.exists()) {
+                // Keep the absence of a pending restore explicit after a failed first stage.
+                pending.delete()
+            }
+            throw error
+        }
     }
 
     /** Firestore chunk upload. The metadata pointer is committed only after every chunk. */
