@@ -487,10 +487,12 @@ class LearnedSkillLibrary {
                     (!activeReplayDiverged && !leftCompletedTrigger &&
                         visualSignatureDistance(it.triggerSignature, stateSignature) <= MAX_FUZZY_SIGNATURE_DISTANCE)) &&
                 it.steps.isNotEmpty() &&
-                // A partially measured visual trace cannot safely be replayed as a
-                // complete sequence. Legacy action-only skills remain replayable.
-                (it.steps.none { step -> step.expectedStateSignature != null } ||
-                    it.steps.all { step -> step.nextStateSignature != null }) &&
+                // Do not restart a route from one of its own recorded intermediate
+                // states. Exact trigger matches remain valid, including legacy routes
+                // whose steps predate visual transition signatures.
+                (it.triggerSignature == stateSignature ||
+                    it.steps.drop(1).none { step -> step.expectedStateSignature == stateSignature } &&
+                    it.steps.dropLast(1).none { step -> step.nextStateSignature == stateSignature }) &&
                 it.skillId !in completed &&
                 (it.sourceSkillId == null || it.targetCalibrationSamples > 0L) &&
                 // Negative or uncertain outcomes remain informative hypotheses.
