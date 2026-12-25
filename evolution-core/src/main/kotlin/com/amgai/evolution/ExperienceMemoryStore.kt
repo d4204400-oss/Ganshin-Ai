@@ -225,6 +225,11 @@ class ExperienceMemoryStore(val rootDir: File) {
     private fun incrementSampleCount(value: Long): Long =
         if (value >= Long.MAX_VALUE) Long.MAX_VALUE else (value + 1L).coerceAtLeast(0L)
 
+    /** Saturating non-negative aggregation for long-lived episode counters. */
+    private fun addEpisodeCount(current: Int, increment: Int): Int =
+        (current.toLong().coerceAtLeast(0L) + increment.toLong().coerceAtLeast(0L))
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
     private fun gameFolderName(gameId: String): String =
         if (gameId.matches(Regex("[a-zA-Z0-9_-]{1,120}"))) {
             gameId
@@ -518,13 +523,13 @@ class ExperienceMemoryStore(val rootDir: File) {
         val mem = loadOrCreateProfile(record.gameId)
         val n = mem.episodesPlayed
         mem.avgReward = (mem.avgReward * n + record.totalReward) / (n + 1)
-        mem.episodesPlayed = n + 1
+        mem.episodesPlayed = addEpisodeCount(n, 1)
         if (record.totalReward > mem.bestReward) mem.bestReward = record.totalReward
         val safeExplore = record.explorationCoverage.coerceIn(0f, 1f)
         if (safeExplore > mem.bestExploration) mem.bestExploration = safeExplore
-        mem.totalEnemiesDefeated += record.enemiesDefeated.coerceAtLeast(0)
-        mem.totalPuzzlesSolved += record.puzzlesSolved.coerceAtLeast(0)
-        mem.totalItemsCollected += record.itemsCollected.coerceAtLeast(0)
+        mem.totalEnemiesDefeated = addEpisodeCount(mem.totalEnemiesDefeated, record.enemiesDefeated)
+        mem.totalPuzzlesSolved = addEpisodeCount(mem.totalPuzzlesSolved, record.puzzlesSolved)
+        mem.totalItemsCollected = addEpisodeCount(mem.totalItemsCollected, record.itemsCollected)
 
         if (record.stuckEvents > 12) {
             val note = "علق في عائق (${record.stuckEvents} مرة) في الحلقة #${record.episodeIndex}"
@@ -549,8 +554,9 @@ class ExperienceMemoryStore(val rootDir: File) {
             "%d\t%d\t%.4f\t%.4f\t%.4f\t%.4f\t%d\t%d\t%d\t%d\t%d\t%.5f\t%.6f\t%s\t%s\t%s\n",
             record.timestampMs, record.episodeIndex, record.totalReward,
             record.extrinsicReward, record.intrinsicReward, safeExplore,
-            record.enemiesDefeated, record.itemsCollected, record.puzzlesSolved,
-            record.stuckEvents, record.steps, record.loss, record.weightDelta,
+            record.enemiesDefeated.coerceAtLeast(0), record.itemsCollected.coerceAtLeast(0),
+            record.puzzlesSolved.coerceAtLeast(0), record.stuckEvents.coerceAtLeast(0),
+            record.steps, record.loss, record.weightDelta,
             record.learningType.name,
             Base64.getUrlEncoder().withoutPadding().encodeToString(record.episodeId.toByteArray(Charsets.UTF_8)),
             "episode-id-base64url-v1"
@@ -639,13 +645,13 @@ class ExperienceMemoryStore(val rootDir: File) {
             val f = line.split('\t')
             val reward = f[2].toDouble()
             val explore = f[5].toFloat()
-            count++
+            count = addEpisodeCount(count, 1)
             rewardSum += reward
             bestReward = maxOf(bestReward, reward)
             bestExplore = maxOf(bestExplore, explore.coerceIn(0f, 1f))
-            enemies += f[6].toInt()
-            items += f[7].toInt()
-            puzzles += f[8].toInt()
+            enemies = addEpisodeCount(enemies, f[6].toInt())
+            items = addEpisodeCount(items, f[7].toInt())
+            puzzles = addEpisodeCount(puzzles, f[8].toInt())
         }
         mem.episodesPlayed = count
         mem.avgReward = if (count > 0) rewardSum / count else 0.0
