@@ -1031,7 +1031,11 @@ class ExperienceMemoryStore(val rootDir: File) {
         current[skill.skillId] = skill
         val content = current.values.joinToString("\n") { s ->
             val safeScore = if (s.successScore.isFinite()) s.successScore else 0.0
-            "${sanitizeField(s.skillId)}\t${sanitizeField(s.nameAr)}\t${sanitizeField(s.sourceGameId)}\t${"%.4f".format(Locale.US, safeScore)}\t${s.updatedAtMs}"
+            val encodedSkillId = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(s.skillId.toByteArray(Charsets.UTF_8))
+            val encodedSourceGameId = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(s.sourceGameId.toByteArray(Charsets.UTF_8))
+            "${encodedSkillId}\t${sanitizeField(s.nameAr)}\t${encodedSourceGameId}\t${"%.4f".format(Locale.US, safeScore)}\t${s.updatedAtMs}\tshared-skill-ids-base64url-v1"
         } + "\n"
         atomicWriteText(skillsFile, content)
     }
@@ -1043,7 +1047,10 @@ class ExperienceMemoryStore(val rootDir: File) {
             val p = line.split('\t')
             if (p.size < 5) return@mapNotNull null
             runCatching {
-                SharedSkillDescriptor(p[0], p[1], p[2], p[3].toDouble(), p[4].toLong())
+                val versioned = p.getOrNull(5) == "shared-skill-ids-base64url-v1"
+                val skillId = if (versioned) String(Base64.getUrlDecoder().decode(p[0]), Charsets.UTF_8) else p[0]
+                val sourceGameId = if (versioned) String(Base64.getUrlDecoder().decode(p[2]), Charsets.UTF_8) else p[2]
+                SharedSkillDescriptor(skillId, p[1], sourceGameId, p[3].toDouble(), p[4].toLong())
             }.getOrNull()
         }
     }
