@@ -381,4 +381,31 @@ class GameCoreTest {
         assertEquals(1, updated.trials)
         assertEquals(0.4f, updated.observedEffectScore, 1e-6f)
     }
+
+    @Test
+    fun `control responsiveness ignores invalid persisted scores`() {
+        val tracker = ControlEffectTracker(
+            mapOf(
+                ActionType.MOVE_EAST to ControlBinding(
+                    action = ActionType.MOVE_EAST,
+                    normX = 0.5f,
+                    normY = 0.5f,
+                    observedEffectScore = Float.NaN,
+                    trials = 5
+                ),
+                ActionType.JUMP to ControlBinding(
+                    action = ActionType.JUMP,
+                    normX = 0.5f,
+                    normY = 0.5f,
+                    observedEffectScore = 0.1f,
+                    trials = 2
+                )
+            )
+        )
+
+        val responsiveness = tracker.overallResponsiveness()
+
+        assertTrue(responsiveness.isFinite())
+        assertEquals(0.4f, responsiveness, 1e-6f)
+    }
 }
