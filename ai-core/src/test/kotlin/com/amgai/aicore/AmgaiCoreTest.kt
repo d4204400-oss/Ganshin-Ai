@@ -344,8 +344,14 @@ class AmgaiCoreTest {
         val legacy = AmgaiNetwork(config = legacyConfig, seed = 91L)
         legacy.generationTag = "legacy-sixteen-action"
         val oldActorWeights = legacy.actorDiscrete.weights.data.copyOf()
+        val oldActorFirstMoment = legacy.actorDiscrete.weights.m.copyOf()
+        val oldActorSecondMoment = legacy.actorDiscrete.weights.v.copyOf()
         val oldActorBias = legacy.actorDiscrete.bias.data.copyOf()
+        val oldActorBiasFirstMoment = legacy.actorDiscrete.bias.m.copyOf()
+        val oldActorBiasSecondMoment = legacy.actorDiscrete.bias.v.copyOf()
         val oldCuriosityWeights = legacy.fwdHidden.weights.data.copyOf()
+        val oldCuriosityFirstMoment = legacy.fwdHidden.weights.m.copyOf()
+        val oldCuriositySecondMoment = legacy.fwdHidden.weights.v.copyOf()
         val oldInputWidth = legacy.config.latentDim + legacy.config.actionCount
 
         val tmp = File.createTempFile("amgai_legacy_actions_", ".bin")
@@ -366,8 +372,12 @@ class AmgaiCoreTest {
                         expanded.actorDiscrete.weights.data[start + column],
                         0f
                     )
+                    assertEquals(oldActorFirstMoment[start + column], expanded.actorDiscrete.weights.m[start + column], 0f)
+                    assertEquals(oldActorSecondMoment[start + column], expanded.actorDiscrete.weights.v[start + column], 0f)
                 }
                 assertEquals(oldActorBias[row], expanded.actorDiscrete.bias.data[row], 0f)
+                assertEquals(oldActorBiasFirstMoment[row], expanded.actorDiscrete.bias.m[row], 0f)
+                assertEquals(oldActorBiasSecondMoment[row], expanded.actorDiscrete.bias.v[row], 0f)
             }
 
             val expandedInputWidth = expanded.config.latentDim + expanded.config.actionCount
@@ -380,6 +390,8 @@ class AmgaiCoreTest {
                         expanded.fwdHidden.weights.data[newOffset + column],
                         0f
                     )
+                    assertEquals(oldCuriosityFirstMoment[oldOffset + column], expanded.fwdHidden.weights.m[newOffset + column], 0f)
+                    assertEquals(oldCuriositySecondMoment[oldOffset + column], expanded.fwdHidden.weights.v[newOffset + column], 0f)
                 }
                 for (column in oldInputWidth until expandedInputWidth) {
                     assertEquals(0f, expanded.fwdHidden.weights.data[newOffset + column], 0f)
