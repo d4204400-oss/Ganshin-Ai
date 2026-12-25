@@ -264,8 +264,10 @@ class ProgressionExplorationCoordinator(
                 bias[ActionType.CAM_UP.index] += 0.04f
             }
             QuestObjectiveKind.DEFEAT -> {
-                // A defeat prompt describes the task, not the current presence of
-                // an enemy. Search/approach until a reliable hostile candidate is visible.
+                // A defeat prompt is a weak task hint, not proof of a visible enemy.
+                // Keep a tiny attack preference for learning while scene context still
+                // discourages attacks when no reliable hostile target is present.
+                bias[ActionType.ATTACK_NORMAL.index] += 0.04f
                 bias[ActionType.EXPLORE_BURST.index] += 0.10f
                 bias[ActionType.MOVE_NORTH.index] += 0.06f
                 if (combatTargetVisible && targetApparentArea < COMBAT_APPROACH_AREA) {
@@ -279,8 +281,9 @@ class ProgressionExplorationCoordinator(
                 }
             }
             QuestObjectiveKind.INTERACT, QuestObjectiveKind.UNLOCK -> {
-                // A text prompt identifies intent, not proximity. Approach and align
-                // with a tracked object before preferring the interaction control.
+                // A text prompt is weak interaction intent; a visible aligned target
+                // strengthens this preference later in the observation pipeline.
+                bias[ActionType.INTERACT.index] += 0.03f
                 bias[ActionType.MOVE_NORTH.index] += 0.08f
                 bias[ActionType.EXPLORE_BURST.index] += 0.08f
             }
