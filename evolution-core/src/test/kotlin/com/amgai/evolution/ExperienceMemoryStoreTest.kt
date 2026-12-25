@@ -613,6 +613,44 @@ class ExperienceMemoryStoreTest {
     }
 
     @Test
+    fun `audit game identifiers preserve delimiters and unicode while reading legacy rows`() {
+        val root = Files.createTempDirectory("amgai-audit-game-identifiers").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val gameId = "game/one;\t雪"
+            store.recordAudit(
+                LearningAuditRecord(
+                    timestampMs = 123L,
+                    type = LearningEventType.EXPERIENCE_STORAGE,
+                    gameId = gameId,
+                    step = 4L,
+                    weightL2Delta = 0.25,
+                    loss = 0.5,
+                    reward = 1.5,
+                    note = "saved"
+                )
+            )
+            val restored = store.readRecentAudit().single()
+            assertEquals(gameId, restored.gameId)
+            assertEquals("audit-game-id-base64url-v1", root.resolve("shared/learning_audit.tsv").readLines().last().split('\t').last())
+
+            val legacyRoot = Files.createTempDirectory("amgai-audit-legacy-game-id").toFile()
+            try {
+                legacyRoot.resolve("shared").mkdirs()
+                legacyRoot.resolve("shared/learning_audit.tsv").writeText(
+                    "ts\ttype\tgameId\tstep\twDelta\tloss\treward\tnote\n" +
+                        "123\tEXPERIENCE_STORAGE\tlegacy_game\t4\t0.25\t0.5\t1.5\tlegacy\n"
+                )
+                assertEquals("legacy_game", ExperienceMemoryStore(legacyRoot).readRecentAudit().single().gameId)
+            } finally {
+                legacyRoot.deleteRecursively()
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `partially corrupt profile restores the previous complete profile snapshot`() {
         val root = Files.createTempDirectory("amgai-profile-backup").toFile()
         try {
