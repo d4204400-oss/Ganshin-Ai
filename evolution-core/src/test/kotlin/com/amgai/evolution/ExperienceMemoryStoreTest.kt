@@ -685,6 +685,23 @@ class ExperienceMemoryStoreTest {
     }
 
     @Test
+    fun `audit reader rejects unknown version markers and extra columns`() {
+        val root = Files.createTempDirectory("amgai-audit-schema").toFile()
+        try {
+            val shared = root.resolve("shared")
+            shared.mkdirs()
+            val header = "ts\\ttype\\tgameId\\tstep\\twDelta\\tloss\\treward\\tnote\\tgameIdEncoding"
+            val unknown = "100\\tEXPERIENCE_STORAGE\\tZ2FtZQ\\t1\\t0.0\\t0.0\\t0.0\\tnote\\taudit-game-id-base64url-v99"
+            val extra = "101\\tEXPERIENCE_STORAGE\\tZ2FtZQ\\t1\\t0.0\\t0.0\\t0.0\\tnote\\textra\\tignored"
+            root.resolve("shared/learning_audit.tsv").writeText("$header\\n$unknown\\n$extra\\n")
+
+            assertEquals(emptyList<LearningAuditRecord>(), ExperienceMemoryStore(root).readRecentAudit())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `audit game identifiers preserve delimiters and unicode while reading legacy rows`() {
         val root = Files.createTempDirectory("amgai-audit-game-identifiers").toFile()
         try {
