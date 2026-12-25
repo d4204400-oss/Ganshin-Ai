@@ -254,8 +254,13 @@ internal fun contextualGameplayBias(
     // A quest objective is contextual evidence, not proof that an enemy is
     // currently visible. Keep combat learnable, but do not let a stale "defeat"
     // prompt turn every empty scene into repeated attacks.
+    // A confirmed completed counter means this objective stage has ended.
+    // Do not let stale "defeat" text keep softening combat discouragement after
+    // the HUD has confirmed completion; fresh tracked-hostile evidence still wins.
+    val objectiveProgressComplete = gameplayGuidance.objectiveProgress?.isComplete == true
     val objectiveSuggestsCombat =
-        gameplayGuidance.activeObjective == QuestObjectiveKind.DEFEAT &&
+        !objectiveProgressComplete &&
+            gameplayGuidance.activeObjective == QuestObjectiveKind.DEFEAT &&
             gameplayGuidance.objectiveConfidence >= 0.60f
     if (!trackedHostile) {
         val penaltyScale = if (objectiveSuggestsCombat) 0.55f else 1.0f
