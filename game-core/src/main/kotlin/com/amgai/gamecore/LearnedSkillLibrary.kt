@@ -185,7 +185,7 @@ class LearnedSkillLibrary {
         activeReplaySnapshots.forEach { marker ->
             val skillId = marker.sourceSkillId ?: return@forEach
             val program = programs[skillId] ?: return@forEach
-            val nextIndex = marker.uses.toInt().coerceIn(0, program.steps.size)
+            val nextIndex = marker.uses.coerceIn(0L, program.steps.size.toLong()).toInt()
             if (nextIndex < 0 || nextIndex >= program.steps.size) return@forEach
             activeSkillByGame[marker.gameId] = skillId
             activeStepByGame[marker.gameId] = nextIndex
