@@ -49,11 +49,18 @@ class ExperienceMemoryStoreTest {
             assertEquals(16, restored?.transitions?.size)
             transitions.zip(restored!!.transitions).forEach { (expected, actual) ->
                 assertEquals(expected.actionIndex, actual.actionIndex)
+                assertEquals(expected.logProb, actual.logProb, 0f)
+                assertEquals(true, expected.continuousAction.contentEquals(actual.continuousAction))
+                assertEquals(expected.value, actual.value, 0f)
+                assertEquals(expected.extrinsicReward, actual.extrinsicReward, 0f)
+                assertEquals(expected.intrinsicReward, actual.intrinsicReward, 0f)
                 assertEquals(true, expected.obs.visualGrid.contentEquals(actual.obs.visualGrid))
                 assertEquals(true, expected.obs.telemetry.contentEquals(actual.obs.telemetry))
                 assertEquals(true, expected.nextObs.visualGrid.contentEquals(actual.nextObs.visualGrid))
+                assertEquals(true, expected.nextObs.telemetry.contentEquals(actual.nextObs.telemetry))
                 assertEquals(true, expected.hiddenIn.contentEquals(actual.hiddenIn))
                 assertEquals(true, expected.behaviorProbs.contentEquals(actual.behaviorProbs))
+                assertEquals(expected.policyTemperature, actual.policyTemperature, 0f)
                 assertEquals(expected.done, actual.done)
                 assertEquals(expected.continuousControlActive, actual.continuousControlActive)
             }
