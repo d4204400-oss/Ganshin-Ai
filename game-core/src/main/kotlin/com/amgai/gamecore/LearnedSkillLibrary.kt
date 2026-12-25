@@ -186,7 +186,15 @@ class LearnedSkillLibrary {
             val skillId = marker.sourceSkillId ?: return@forEach
             val program = programs[skillId] ?: return@forEach
             val nextIndex = marker.uses.coerceIn(0L, program.steps.size.toLong()).toInt()
-            if (nextIndex < 0 || nextIndex >= program.steps.size) return@forEach
+            if (nextIndex >= program.steps.size) {
+                // A durable cursor at or beyond the route end means this skill
+                // was already consumed. Remember that completion so recovery
+                // cannot accidentally restart the route from its first action.
+                completedByTrigger.getOrPut(
+                    TriggerKey(marker.gameId, marker.triggerSignature)
+                ) { mutableSetOf() }.add(skillId)
+                return@forEach
+            }
             activeSkillByGame[marker.gameId] = skillId
             activeStepByGame[marker.gameId] = nextIndex
             activeTriggerByGame[marker.gameId] = marker.triggerSignature
