@@ -101,6 +101,34 @@ class RealGameBridgeTest {
     }
 
     @Test
+    fun `completed objective counter no longer softens empty-scene combat discouragement`() {
+        val scene = SceneAnalyzer().analyze(FrameBuffer(24, 16, IntArray(24 * 16)))
+        val baseline = contextualGameplayBias(scene)
+        val incomplete = contextualGameplayBias(
+            scene,
+            GameplayGuidance(
+                activeObjective = QuestObjectiveKind.DEFEAT,
+                objectiveConfidence = 0.85f,
+                objectiveProgress = QuestProgressSnapshot(1, 2)
+            )
+        )
+        val complete = contextualGameplayBias(
+            scene,
+            GameplayGuidance(
+                activeObjective = QuestObjectiveKind.DEFEAT,
+                objectiveConfidence = 0.85f,
+                objectiveProgress = QuestProgressSnapshot(2, 2)
+            )
+        )
+
+        assertTrue(incomplete[ActionType.ATTACK_NORMAL.index] > baseline[ActionType.ATTACK_NORMAL.index])
+        assertEquals(baseline[ActionType.ATTACK_NORMAL.index], complete[ActionType.ATTACK_NORMAL.index], 1e-6f)
+        assertEquals(baseline[ActionType.ATTACK_SKILL.index], complete[ActionType.ATTACK_SKILL.index], 1e-6f)
+        assertEquals(ActionType.COUNT, complete.size)
+        assertTrue(complete.all { it.isFinite() })
+    }
+
+    @Test
     fun `open empty scenes softly discourage context-free jump and climb repetition`() {
         val scene = SceneAnalyzer().analyze(FrameBuffer(24, 16, IntArray(24 * 16)))
         val bias = contextualGameplayBias(scene)
