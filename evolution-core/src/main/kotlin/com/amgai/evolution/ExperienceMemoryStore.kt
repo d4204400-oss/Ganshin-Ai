@@ -177,15 +177,18 @@ class ExperienceMemoryStore(val rootDir: File) {
     private fun incrementSampleCount(value: Long): Long =
         if (value >= Long.MAX_VALUE) Long.MAX_VALUE else (value + 1L).coerceAtLeast(0L)
 
-    fun gameDir(gameId: String): File {
-        // Preserve historical paths for safe IDs. Encode all other IDs to avoid collisions
-        // such as "game/one" and "game_one" sharing the same sanitized folder.
-        val folderName = if (gameId.matches(Regex("[a-zA-Z0-9_-]{1,120}"))) {
+    private fun gameFolderName(gameId: String): String =
+        if (gameId.matches(Regex("[a-zA-Z0-9_-]{1,120}"))) {
             gameId
         } else {
             "~" + Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(gameId.toByteArray(Charsets.UTF_8))
         }
+
+    fun gameDir(gameId: String): File {
+        // Preserve historical paths for safe IDs. Encode all other IDs to avoid collisions
+        // such as "game/one" and "game_one" sharing the same sanitized folder.
+        val folderName = gameFolderName(gameId)
         val target = File(gamesDir, folderName)
         if (!target.exists() && folderName.startsWith("~")) {
             val legacy = File(gamesDir, gameId.replace(Regex("[^a-zA-Z0-9_-]"), "_"))
@@ -1067,7 +1070,17 @@ class ExperienceMemoryStore(val rootDir: File) {
 
     @Synchronized
     fun listKnownGames(): List<String> =
-        gamesDir.listFiles()?.filter { it.isDirectory }?.map { it.name }?.sorted() ?: emptyList()
+        gamesDir.listFiles()?.filter { it.isDirectory }?.map { directory ->
+            val profile = readCompleteProfileProperties(File(directory, "profile.properties"))
+                ?: readCompleteProfileProperties(File(directory, profileBackupName))
+            val storedGameId = profile?.let(::decodeProfileGameId)
+            if (storedGameId != null && gameFolderName(storedGameId) == directory.name) {
+                storedGameId
+            } else {
+                // Preserve visibility of legacy or not-yet-profiled directories.
+                directory.name
+            }
+        }?.distinct()?.sorted() ?: emptyList()
 
     @Synchronized
     fun summaryCount(): Map<LearningEventType, Int> {
