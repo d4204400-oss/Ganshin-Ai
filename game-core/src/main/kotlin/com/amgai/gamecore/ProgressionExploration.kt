@@ -264,8 +264,9 @@ class ProgressionExplorationCoordinator(
                 bias[ActionType.CAM_UP.index] += 0.04f
             }
             QuestObjectiveKind.DEFEAT -> {
-                // A defeat prompt is task context, not visual confirmation of a target.
-                // Combat preferences are supplied only by independently tracked hostile evidence.
+                // A confirmed objective is a weak task hint, not proof of a visible enemy.
+                // Contextual combat logic still strongly discourages attacks in empty scenes.
+                bias[ActionType.ATTACK_NORMAL.index] += 0.04f
                 bias[ActionType.EXPLORE_BURST.index] += 0.10f
                 bias[ActionType.MOVE_NORTH.index] += 0.06f
                 if (combatTargetVisible && targetApparentArea < COMBAT_APPROACH_AREA) {
@@ -279,8 +280,9 @@ class ProgressionExplorationCoordinator(
                 }
             }
             QuestObjectiveKind.INTERACT, QuestObjectiveKind.UNLOCK -> {
-                // A text prompt alone must not cause repeated interaction attempts.
-                // A visible, aligned target adds interaction preference later in the pipeline.
+                // A confirmed prompt supplies only a small interaction hint;
+                // visible alignment strengthens it in the scene-observation pipeline.
+                bias[ActionType.INTERACT.index] += 0.03f
                 bias[ActionType.MOVE_NORTH.index] += 0.08f
                 bias[ActionType.EXPLORE_BURST.index] += 0.08f
             }
