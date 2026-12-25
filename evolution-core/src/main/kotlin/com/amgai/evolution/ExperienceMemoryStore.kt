@@ -526,7 +526,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                 (fields[7] == note || fields[7] == legacyNote)
         }
         if (exists) return
-        val header = "ts\ttype\tgameId\tstep\twDelta\tloss\treward\tnote\n"
+        val header = "ts\ttype\tgameId\tstep\twDelta\tloss\treward\tnote\tgameIdEncoding\n"
         val safeDelta = if (record.weightDelta.isFinite()) record.weightDelta else 0.0
         val safeLoss = if (record.loss.isFinite()) record.loss else 0.0
         val safeReward = if (record.totalReward.isFinite()) record.totalReward else 0.0
@@ -631,7 +631,7 @@ class ExperienceMemoryStore(val rootDir: File) {
     @Synchronized
     fun recordAudit(event: LearningAuditRecord) {
         if (!auditLog.exists()) {
-            auditLog.writeText("ts\ttype\tgameId\tstep\twDelta\tloss\treward\tnote\n")
+            auditLog.writeText("ts\ttype\tgameId\tstep\twDelta\tloss\treward\tnote\tgameIdEncoding\n")
         }
         val safeDelta = if (event.weightL2Delta.isFinite()) event.weightL2Delta else 0.0
         val safeLoss = if (event.loss.isFinite()) event.loss else 0.0
