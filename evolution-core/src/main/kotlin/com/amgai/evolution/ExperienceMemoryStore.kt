@@ -186,8 +186,16 @@ class ExperienceMemoryStore(val rootDir: File) {
         val payload = value.removePrefix("b64set-v1:")
         if (payload.isEmpty()) return emptySet()
         return payload.split('.').map { encoded ->
-            String(Base64.getUrlDecoder().decode(encoded), Charsets.UTF_8)
+            decodeBase64UrlUtf8(encoded)
         }.toSet()
+    }
+
+    private fun decodeBase64UrlUtf8(value: String): String {
+        val bytes = Base64.getUrlDecoder().decode(value)
+        val decoder = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+        return decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString()
     }
 
     private fun encodeProfileGameId(gameId: String): String =
