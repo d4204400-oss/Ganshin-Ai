@@ -171,7 +171,7 @@ class ExperienceMemoryStore(val rootDir: File) {
             .encodeToString(value.toByteArray(Charsets.UTF_8))
 
     private fun decodeSkillProgramId(value: String): String =
-        String(Base64.getUrlDecoder().decode(value), Charsets.UTF_8)
+        decodeBase64UrlUtf8(value)
 
     private fun encodeContributorSkillIds(ids: Set<String>): String =
         "b64set-v1:" + ids.sorted().joinToString(".") { id ->
@@ -209,7 +209,7 @@ class ExperienceMemoryStore(val rootDir: File) {
         // A malformed encoded ID must not make game discovery crash. The caller will
         // fail the folder-ownership match and retain the directory's visible name.
         return runCatching {
-            String(Base64.getUrlDecoder().decode(value), Charsets.UTF_8)
+            decodeBase64UrlUtf8(value)
         }.getOrDefault(value)
     }
 
@@ -219,7 +219,7 @@ class ExperienceMemoryStore(val rootDir: File) {
 
     private fun decodeAuditGameId(value: String, marker: String?): String =
         if (marker == "audit-game-id-base64url-v1") {
-            String(Base64.getUrlDecoder().decode(value), Charsets.UTF_8)
+            decodeBase64UrlUtf8(value)
         } else value
 
     private fun incrementSampleCount(value: Long): Long =
@@ -471,7 +471,7 @@ class ExperienceMemoryStore(val rootDir: File) {
         val value = fields.getOrNull(14) ?: return null
         return if (fields.getOrNull(15) == "episode-id-base64url-v1") {
             runCatching {
-                String(Base64.getUrlDecoder().decode(value), Charsets.UTF_8)
+                decodeBase64UrlUtf8(value)
             }.getOrNull()
         } else value
     }
@@ -1051,7 +1051,7 @@ class ExperienceMemoryStore(val rootDir: File) {
     /** Accepts pre-encoding journal fields for backward compatibility. */
     private fun decodeSessionField(value: String): String =
         if (value.startsWith("b64:")) {
-            String(Base64.getUrlDecoder().decode(value.removePrefix("b64:")), Charsets.UTF_8)
+            decodeBase64UrlUtf8(value.removePrefix("b64:"))
         } else value
 
     @Synchronized
@@ -1106,8 +1106,8 @@ class ExperienceMemoryStore(val rootDir: File) {
         val versionedSchema = p.size == 6 && p[5] == "shared-skill-ids-base64url-v1"
         if (!legacySchema && !versionedSchema) return null
         return runCatching {
-            val skillId = if (versionedSchema) String(Base64.getUrlDecoder().decode(p[0]), Charsets.UTF_8) else p[0]
-            val sourceGameId = if (versionedSchema) String(Base64.getUrlDecoder().decode(p[2]), Charsets.UTF_8) else p[2]
+            val skillId = if (versionedSchema) decodeBase64UrlUtf8(p[0]) else p[0]
+            val sourceGameId = if (versionedSchema) decodeBase64UrlUtf8(p[2]) else p[2]
             SharedSkillDescriptor(skillId, p[1], sourceGameId, p[3].toDouble(), p[4].toLong())
         }.getOrNull()
     }
