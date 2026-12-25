@@ -29,7 +29,7 @@ class RealGameBridgeTest {
         val bias = contextualGameplayBias(scene, guidance)
         assertTrue(bias[ActionType.ATTACK_NORMAL.index] < 0f)
         assertTrue(bias[ActionType.ATTACK_SKILL.index] < 0f)
-        assertTrue(bias[ActionType.INTERACT.index] > 0f)
+        assertTrue(bias[ActionType.EXPLORE_BURST.index] > 0f)
     }
 
     @Test
