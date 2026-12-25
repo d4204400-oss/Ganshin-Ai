@@ -532,6 +532,18 @@ class ExperienceMemoryStoreTest {
             assertEquals(true, runCatching {
                 store.savePendingTransitions("genshin_impact", 0L, listOf(transition(ActionType.JUMP.index, Float.NaN)))
             }.isFailure)
+            val negativeProbability = transition(ActionType.JUMP.index, -0.1f).copy(
+                behaviorProbs = FloatArray(ActionType.COUNT) { if (it == 0) -0.1f else 1f }
+            )
+            assertEquals(true, runCatching {
+                store.savePendingTransitions("genshin_impact", 0L, listOf(negativeProbability))
+            }.isFailure)
+            val emptyProbabilityMass = transition(ActionType.JUMP.index, -0.1f).copy(
+                behaviorProbs = FloatArray(ActionType.COUNT)
+            )
+            assertEquals(true, runCatching {
+                store.savePendingTransitions("genshin_impact", 0L, listOf(emptyProbabilityMass))
+            }.isFailure)
             assertEquals(null, store.loadPendingTransitions("genshin_impact"))
         } finally {
             root.deleteRecursively()
