@@ -854,6 +854,33 @@ class ExperienceMemoryStoreTest {
     }
 
     @Test
+    fun `invalid utf8 in encoded profile lists restores the previous complete snapshot`() {
+        val root = Files.createTempDirectory("amgai-profile-list-utf8-backup").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val profile = store.loadOrCreateProfile("genshin_impact")
+            profile.learnedStrategies.add("stable|strategy")
+            store.saveProfile(profile)
+
+            profile.learnedStrategies.add("new_strategy")
+            store.saveProfile(profile)
+
+            val primary = root.resolve("games/genshin_impact/profile.properties")
+            val invalidUtf8 = java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(byteArrayOf(0xC3.toByte(), 0x28))
+            primary.writeText(primary.readText().replace(
+                Regex("strategies=.*"),
+                "strategies=$invalidUtf8"
+            ))
+
+            val restored = ExperienceMemoryStore(root).loadOrCreateProfile("genshin_impact")
+            assertEquals(listOf("stable|strategy"), restored.learnedStrategies)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `partially corrupt profile restores the previous complete profile snapshot`() {
         val root = Files.createTempDirectory("amgai-profile-backup").toFile()
         try {
