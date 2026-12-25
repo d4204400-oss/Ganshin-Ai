@@ -76,6 +76,8 @@ class LearnedSkillLibrary {
     private val pendingReplayOutcomeByGame = mutableMapOf<String, Double>()
     private val pendingReplayStepsByGame = mutableMapOf<String, Long>()
     private val pendingReplayDispatchByGame = mutableMapOf<String, Boolean>()
+    // An explicit checkpoint marks derived routes as stable composition candidates.
+    private val compositionCheckpointGames = mutableSetOf<String>()
 
     private fun incrementSampleCount(value: Long, additional: Long): Long {
         val base = value.coerceAtLeast(0L)
@@ -99,6 +101,7 @@ class LearnedSkillLibrary {
         pendingReplayOutcomeByGame.clear()
         pendingReplayStepsByGame.clear()
         pendingReplayDispatchByGame.clear()
+        compositionCheckpointGames.clear()
         val activeReplaySnapshots = mutableListOf<LearnedSkillProgram>()
         items.forEach { item ->
             if (item.skillId.startsWith(RECOVERY_EVIDENCE_PREFIX)) {
@@ -757,6 +760,7 @@ class LearnedSkillLibrary {
         val targets = if (gameId == null) recent.keys.toList() else listOf(gameId)
         var count = 0
         for (id in targets) {
+            compositionCheckpointGames.add(id)
             val history = recent[id] ?: continue
             if (history.isNotEmpty()) {
                 recordSequence(id, history)
@@ -850,7 +854,8 @@ class LearnedSkillLibrary {
                 // A composite/fragment is only a hypothesis until its own replay has
                 // produced local evidence. Do not recursively compose inherited priors
                 // into longer speculative chains without testing the intermediate skill.
-                (!program.derivedFromComposition || program.localOutcomeSamples > 0L) &&
+                (!program.derivedFromComposition ||
+                    program.localOutcomeSamples > 0L || gameId in compositionCheckpointGames) &&
                 program.steps.all { it.expectedStateSignature != null && it.nextStateSignature != null } &&
                 skillScore(program).isFinite() && skillScore(program) > 0.0
         }
