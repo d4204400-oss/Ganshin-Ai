@@ -839,7 +839,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                 java.nio.channels.FileChannel.open(parent.toPath(), StandardOpenOption.READ).use { it.force(true) }
             }
         } finally {
-            if (tmp.exists()) tmp.delete()
+            Files.deleteIfExists(tmp)
         }
     }
 
