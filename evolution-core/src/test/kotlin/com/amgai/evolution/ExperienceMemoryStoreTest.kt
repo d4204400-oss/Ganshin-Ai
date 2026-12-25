@@ -512,4 +512,25 @@ class ExperienceMemoryStoreTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `active session journal round trips game identifiers with delimiters and unicode`() {
+        val root = Files.createTempDirectory("amgai-active-session-encoded").toFile()
+        try {
+            val original = ActiveGameSessionSnapshot(
+                gameId = "game|one\tمرحلة\nsecond",
+                pendingExtrinsicReward = 0.5,
+                pendingIntrinsicReward = 0.25,
+                pendingSteps = 7,
+                pendingStuckEvents = 1,
+                savedAtMs = 1_735_000_000_001L,
+                sessionId = "session|two\tمرحلة"
+            )
+            ExperienceMemoryStore(root).saveActiveSession(original)
+            val restored = ExperienceMemoryStore(root).loadActiveSession()
+            assertEquals(original, restored)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
