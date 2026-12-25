@@ -156,9 +156,10 @@ internal fun combatEngagementBias(hostiles: List<EntityTrack>): FloatArray {
         .coerceIn(0f, 1f)
     val aimAlignment = (0.35f + 0.65f * horizontalAlignment * verticalAlignment)
     val attackEvidence = evidenceStrength * combatMotionConfidence * aimAlignment
-    // Prefer committing while the hostile is visible at range; reduce attack
-    // pressure as it fills the screen to avoid crowding the target.
-    val engagementReadiness = 1f - approach
+    // Increase attack preference as the tracked target becomes more actionable
+    // at close range; keep approach preference strongest while it is still small.
+    // This remains a soft bias and does not remove any policy action.
+    val engagementReadiness = approach
     bias[ActionType.ATTACK_NORMAL.index] += (0.08f + 0.62f * engagementReadiness) * attackEvidence
     bias[ActionType.ATTACK_SKILL.index] += (0.03f + 0.28f * engagementReadiness) * attackEvidence
     return bias
