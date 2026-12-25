@@ -347,16 +347,22 @@ class LearnedSkillLibrary {
         item.samples = nextSamples
     }
 
-    /** Tries unobserved escape directions first, then ranks measured outcomes with mild exploration. */
+    /** Prefer measured progress when it is positive; otherwise keep exploring unseen directions. */
     @Synchronized
     fun chooseRecoveryDirection(gameId: String, signature: Long, attempt: Int): ActionType {
         val evidence = recoveryEvidence[gameId to signature].orEmpty()
+        val bestMeasured = RECOVERY_ACTIONS
+            .filter { (evidence[it]?.samples ?: 0L) > 0L }
+            .maxByOrNull { action ->
+                val item = evidence[action] ?: RecoveryEvidence()
+                item.mean() + 0.08 / (1.0 + item.samples)
+            }
+        if (bestMeasured != null && (evidence[bestMeasured]?.mean() ?: 0.0) > 0.0) {
+            return bestMeasured
+        }
         val unexplored = RECOVERY_ACTIONS.filter { (evidence[it]?.samples ?: 0L) == 0L }
         if (unexplored.isNotEmpty()) return unexplored[Math.floorMod(attempt, unexplored.size)]
-        return RECOVERY_ACTIONS.maxByOrNull { action ->
-            val item = evidence[action] ?: RecoveryEvidence()
-            item.mean() + 0.08 / (1.0 + item.samples)
-        } ?: RECOVERY_ACTIONS[Math.floorMod(attempt, RECOVERY_ACTIONS.size)]
+        return bestMeasured ?: RECOVERY_ACTIONS[Math.floorMod(attempt, RECOVERY_ACTIONS.size)]
     }
 
     @Synchronized fun size(): Int = programs.size
