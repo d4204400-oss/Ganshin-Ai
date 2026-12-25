@@ -559,6 +559,60 @@ class ExperienceMemoryStoreTest {
     }
 
     @Test
+    fun `unknown learned skill row columns reject the snapshot and restore backup`() {
+        val root = Files.createTempDirectory("amgai-unknown-skill-columns").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val stable = LearnedSkillProgram(
+                skillId = "stable_generation",
+                gameId = "genshin_impact",
+                triggerSignature = 10L,
+                steps = listOf(LearnedSkillStep(ActionType.JUMP)),
+                accumulatedOutcome = 0.0
+            )
+            store.saveLearnedSkillPrograms(listOf(stable))
+            store.saveLearnedSkillPrograms(listOf(stable.copy(skillId = "new_generation")))
+            val primary = root.resolve("shared/learned_programs.tsv")
+            primary.writeText(primary.readText().trimEnd() + "\tunknown-column\n")
+
+            val recovered = ExperienceMemoryStore(root).loadLearnedSkillPrograms()
+
+            assertEquals(listOf("stable_generation"), recovered.map { it.skillId })
+            assertEquals(listOf("stable_generation"), primary.readLines().map { it.substringBefore('\t') })
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `unknown learned skill format marker rejects the snapshot and restores backup`() {
+        val root = Files.createTempDirectory("amgai-unknown-skill-marker").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val stable = LearnedSkillProgram(
+                skillId = "stable_marker_generation",
+                gameId = "genshin_impact",
+                triggerSignature = 11L,
+                steps = listOf(LearnedSkillStep(ActionType.JUMP)),
+                accumulatedOutcome = 0.0
+            )
+            store.saveLearnedSkillPrograms(listOf(stable))
+            store.saveLearnedSkillPrograms(listOf(stable.copy(skillId = "new_marker_generation")))
+            val primary = root.resolve("shared/learned_programs.tsv")
+            val fields = primary.readText().trimEnd().split('\t').toMutableList()
+            fields[17] = "unknown-skill-format-v99"
+            primary.writeText(fields.joinToString("\t"))
+
+            val recovered = ExperienceMemoryStore(root).loadLearnedSkillPrograms()
+
+            assertEquals(listOf("stable_marker_generation"), recovered.map { it.skillId })
+            assertEquals(listOf("stable_marker_generation"), primary.readLines().map { it.substringBefore('\t') })
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `partially corrupt profile restores the previous complete profile snapshot`() {
         val root = Files.createTempDirectory("amgai-profile-backup").toFile()
         try {
