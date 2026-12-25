@@ -272,9 +272,21 @@ class ExperienceMemoryStore(val rootDir: File) {
                     mem.actionBias[idx] = if (v != null && v.isFinite()) v.coerceIn(-1.2f, 1.2f) else 0f
                 }
             }
-            props["strategies"]?.split('|')?.filter { it.isNotBlank() }?.let { mem.learnedStrategies.addAll(it) }
-            props["mistakes"]?.split('|')?.filter { it.isNotBlank() }?.let { mem.recordedMistakes.addAll(it) }
-            props["routes"]?.split('|')?.filter { it.isNotBlank() }?.let { mem.discoveredRoutes.addAll(it) }
+            fun readProfileTextList(key: String): List<String> {
+                val value = props[key].orEmpty()
+                return if (props["profileTextListsEncoding"] == "base64url-list-v1") {
+                    if (value.isEmpty()) emptyList() else runCatching {
+                        value.split('.').map { encoded ->
+                            String(Base64.getUrlDecoder().decode(encoded), Charsets.UTF_8)
+                        }
+                    }.getOrDefault(emptyList())
+                } else {
+                    value.split('|').filter { it.isNotBlank() }
+                }
+            }
+            mem.learnedStrategies.addAll(readProfileTextList("strategies"))
+            mem.recordedMistakes.addAll(readProfileTextList("mistakes"))
+            mem.discoveredRoutes.addAll(readProfileTextList("routes"))
             props["actionOutcomeSamples"]?.split(',')?.forEach { entry ->
                 val fields = entry.split(':')
                 val key = fields.getOrNull(0)?.takeIf { it.matches(Regex("[A-Z0-9_]{1,64}")) }
@@ -319,9 +331,15 @@ class ExperienceMemoryStore(val rootDir: File) {
             appendLine("totalPuzzlesSolved=${mem.totalPuzzlesSolved}")
             appendLine("totalItemsCollected=${mem.totalItemsCollected}")
             appendLine("actionBias=${mem.actionBias.joinToString(",") { if (it.isFinite()) it.toString() else "0.0" }}")
-            appendLine("strategies=${mem.learnedStrategies.joinToString("|") { sanitizeField(it) }}")
-            appendLine("mistakes=${mem.recordedMistakes.joinToString("|") { sanitizeField(it) }}")
-            appendLine("routes=${mem.discoveredRoutes.joinToString("|") { sanitizeField(it) }}")
+            fun encodeProfileTextList(values: Collection<String>): String =
+                values.joinToString(".") { value ->
+                    Base64.getUrlEncoder().withoutPadding()
+                        .encodeToString(value.toByteArray(Charsets.UTF_8))
+                }
+            appendLine("strategies=${encodeProfileTextList(mem.learnedStrategies)}")
+            appendLine("mistakes=${encodeProfileTextList(mem.recordedMistakes)}")
+            appendLine("routes=${encodeProfileTextList(mem.discoveredRoutes)}")
+            appendLine("profileTextListsEncoding=base64url-list-v1")
             appendLine("actionOutcomeSamples=${mem.actionOutcomeSamples.entries.joinToString(",") { "${it.key}:${it.value.coerceAtLeast(0L)}" }}")
             appendLine("actionOutcomeRewardSum=${mem.actionOutcomeRewardSum.entries.joinToString(",") { "${it.key}:${if (it.value.isFinite()) it.value else 0.0}" }}")
             appendLine("actionOutcomeStateChanges=${mem.actionOutcomeStateChanges.entries.joinToString(",") { "${it.key}:${it.value.coerceAtLeast(0L)}" }}")
