@@ -1,6 +1,7 @@
 package com.amgai.gamecore
 
 import com.amgai.aicore.ActionType
+import com.amgai.aicore.AmgaiConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
