@@ -1051,35 +1051,42 @@ class ExperienceMemoryStore(val rootDir: File) {
         }.getOrNull()
     }
 
+    private fun parseSharedSkillRow(line: String): SharedSkillDescriptor? {
+        val p = line.split('\t')
+        val legacySchema = p.size == 5
+        val versionedSchema = p.size == 6 && p[5] == "shared-skill-ids-base64url-v1"
+        if (!legacySchema && !versionedSchema) return null
+        return runCatching {
+            val skillId = if (versionedSchema) String(Base64.getUrlDecoder().decode(p[0]), Charsets.UTF_8) else p[0]
+            val sourceGameId = if (versionedSchema) String(Base64.getUrlDecoder().decode(p[2]), Charsets.UTF_8) else p[2]
+            SharedSkillDescriptor(skillId, p[1], sourceGameId, p[3].toDouble(), p[4].toLong())
+        }.getOrNull()
+    }
+
     @Synchronized
     fun saveSharedSkill(skill: SharedSkillDescriptor) {
-        val current = loadSharedSkills().associateBy { it.skillId }.toMutableMap()
+        val existingLines = if (skillsFile.exists()) skillsFile.readLines() else emptyList()
+        val current = existingLines.mapNotNull(::parseSharedSkillRow)
+            .associateBy { it.skillId }.toMutableMap()
         current[skill.skillId] = skill
-        val content = current.values.joinToString("\n") { s ->
+        // Preserve unknown or malformed rows verbatim; a newer writer may understand them.
+        val opaqueLines = existingLines.filter { parseSharedSkillRow(it) == null }
+        val encodedLines = current.values.map { s ->
             val safeScore = if (s.successScore.isFinite()) s.successScore else 0.0
             val encodedSkillId = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(s.skillId.toByteArray(Charsets.UTF_8))
             val encodedSourceGameId = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(s.sourceGameId.toByteArray(Charsets.UTF_8))
             "${encodedSkillId}\t${sanitizeField(s.nameAr)}\t${encodedSourceGameId}\t${"%.4f".format(Locale.US, safeScore)}\t${s.updatedAtMs}\tshared-skill-ids-base64url-v1"
-        } + "\n"
+        }
+        val content = (opaqueLines + encodedLines).joinToString("\n", postfix = "\n")
         atomicWriteText(skillsFile, content)
     }
 
     @Synchronized
     fun loadSharedSkills(): List<SharedSkillDescriptor> {
         if (!skillsFile.exists()) return emptyList()
-        return skillsFile.readLines().mapNotNull { line ->
-            val p = line.split('\t')
-            val legacySchema = p.size == 5
-            val versionedSchema = p.size == 6 && p[5] == "shared-skill-ids-base64url-v1"
-            if (!legacySchema && !versionedSchema) return@mapNotNull null
-            runCatching {
-                val skillId = if (versionedSchema) String(Base64.getUrlDecoder().decode(p[0]), Charsets.UTF_8) else p[0]
-                val sourceGameId = if (versionedSchema) String(Base64.getUrlDecoder().decode(p[2]), Charsets.UTF_8) else p[2]
-                SharedSkillDescriptor(skillId, p[1], sourceGameId, p[3].toDouble(), p[4].toLong())
-            }.getOrNull()
-        }
+        return skillsFile.readLines().mapNotNull(::parseSharedSkillRow)
     }
 
     @Synchronized
