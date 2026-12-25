@@ -340,4 +340,45 @@ class GameCoreTest {
         assertFalse("Modification of protected game must be blocked", denied.allowed)
         assertFalse(denied.verified)
     }
+
+    @Test
+    fun `control effect tracker saturates trial count without corrupting score`() {
+        val action = ActionType.MOVE_EAST
+        val tracker = ControlEffectTracker(
+            mapOf(action to ControlBinding(
+                action = action,
+                normX = 0.5f,
+                normY = 0.5f,
+                observedEffectScore = 0.2f,
+                trials = Int.MAX_VALUE
+            ))
+        )
+
+        tracker.recordOutcome(action, Float.MAX_VALUE, stateChanged = true)
+
+        val updated = checkNotNull(tracker.getBinding(action))
+        assertEquals(Int.MAX_VALUE, updated.trials)
+        assertTrue(updated.observedEffectScore.isFinite())
+        assertTrue(updated.observedEffectScore >= 0f)
+    }
+
+    @Test
+    fun `control effect tracker recovers from negative persisted trial count`() {
+        val action = ActionType.JUMP
+        val tracker = ControlEffectTracker(
+            mapOf(action to ControlBinding(
+                action = action,
+                normX = 0.5f,
+                normY = 0.5f,
+                observedEffectScore = Float.NaN,
+                trials = -1
+            ))
+        )
+
+        tracker.recordOutcome(action, 0.4f, stateChanged = false)
+
+        val updated = checkNotNull(tracker.getBinding(action))
+        assertEquals(1, updated.trials)
+        assertEquals(0.4f, updated.observedEffectScore, 1e-6f)
+    }
 }
