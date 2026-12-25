@@ -366,6 +366,22 @@ class ExperienceMemoryStore(val rootDir: File) {
             "actionBias", "strategies", "mistakes", "routes"
         )
         if (!props.keys.containsAll(required)) return null
+        when (props["profileTextListsEncoding"]) {
+            null -> Unit // Legacy pipe-delimited profile lists remain readable.
+            "base64url-list-v1" -> {
+                val listsAreValid = listOf("strategies", "mistakes", "routes").all { key ->
+                    val encoded = props[key].orEmpty()
+                    encoded.isEmpty() || runCatching {
+                        encoded.split('.').all { item ->
+                            Base64.getUrlDecoder().decode(item)
+                            true
+                        }
+                    }.getOrDefault(false)
+                }
+                if (!listsAreValid) return null
+            }
+            else -> return null
+        }
         if (props["episodesPlayed"]?.toIntOrNull()?.let { it >= 0 } != true) return null
         if (props["bestReward"] != "NONE" && props["bestReward"]?.toDoubleOrNull()?.isFinite() != true) return null
         if (props["avgReward"]?.toDoubleOrNull()?.isFinite() != true) return null
