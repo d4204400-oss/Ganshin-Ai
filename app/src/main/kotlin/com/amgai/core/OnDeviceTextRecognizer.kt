@@ -71,7 +71,9 @@ object OnDeviceTextRecognizer {
                                         RecognizedText(line.text, box, line.confidence.coerceIn(0f, 1f))
                                     }
                                 }
-                                continuation.resume(lines)
+                                // Cancellation can race the isActive check. Do not let
+                                // a late ML Kit callback throw on its worker thread.
+                                runCatching { continuation.resume(lines) }
                             }
                         } finally {
                             recycleAfterTask()
@@ -79,14 +81,18 @@ object OnDeviceTextRecognizer {
                     }
                     .addOnFailureListener { error ->
                         try {
-                            if (continuation.isActive) continuation.resumeWithException(error)
+                            if (continuation.isActive) {
+                                runCatching { continuation.resumeWithException(error) }
+                            }
                         } finally {
                             recycleAfterTask()
                         }
                     }
             } catch (error: Throwable) {
                 recycleAfterTask()
-                if (continuation.isActive) continuation.resumeWithException(error)
+                if (continuation.isActive) {
+                    runCatching { continuation.resumeWithException(error) }
+                }
             }
         }
     }
