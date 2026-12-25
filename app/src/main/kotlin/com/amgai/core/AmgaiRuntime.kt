@@ -793,8 +793,6 @@ object AmgaiRuntime {
                                 timestampMs = System.currentTimeMillis(),
                                 gameId = pendingGameId,
                                 episodeIndex = episodeIdx.also { episodeIdx = saturatingCounterAdd(episodeIdx) },
-                                // Saturate instead of wrapping after an exceptionally long run.
-                                
                                 totalReward = pendingSessionExt + pendingSessionInt,
                                 extrinsicReward = pendingSessionExt,
                                 intrinsicReward = pendingSessionInt,
