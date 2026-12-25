@@ -57,6 +57,30 @@ class ExperienceMemoryStoreTest {
     }
 
     @Test
+    fun `saving shared skills preserves unknown rows for forward compatibility`() {
+        val root = Files.createTempDirectory("amgai-shared-skill-preserve").toFile()
+        try {
+            val shared = root.resolve("shared")
+            shared.mkdirs()
+            val file = shared.resolve("skills.tsv")
+            val unknownRow = "future_skill\\tfuture\\tfuture_game\\t0.7\\t102\\tshared-skill-ids-base64url-v99"
+            file.writeText(unknownRow + "\n")
+
+            ExperienceMemoryStore(root).saveSharedSkill(
+                SharedSkillDescriptor("new_skill", "مهارة جديدة", "new_game", 0.8, 103L)
+            )
+
+            assertEquals(true, file.readLines().contains(unknownRow))
+            assertEquals(
+                listOf(SharedSkillDescriptor("new_skill", "مهارة جديدة", "new_game", 0.8, 103L)),
+                ExperienceMemoryStore(root).loadSharedSkills()
+            )
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `control binding loader ignores rows with unsupported extra columns`() {
         val root = Files.createTempDirectory("amgai-control-binding-schema").toFile()
         try {
