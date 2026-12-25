@@ -531,7 +531,13 @@ class ExperienceMemoryStore(val rootDir: File) {
      */
     private fun isCompleteEpisodeRow(line: String): Boolean {
         val fields = line.split('\t')
-        if (fields.size != 15 || fields[14].isBlank()) return false
+        val legacySchema = fields.size == 15
+        val versionedSchema = fields.size == 16 &&
+            fields[15] == "episode-id-base64url-v1"
+        if ((!legacySchema && !versionedSchema) || fields[14].isBlank()) return false
+        if (versionedSchema && runCatching {
+                Base64.getUrlDecoder().decode(fields[14])
+            }.isFailure) return false
         if (fields[0].toLongOrNull() == null || fields[1].toIntOrNull() == null) return false
         for (index in listOf(2, 3, 4, 11, 12)) {
             if (fields[index].toDoubleOrNull()?.isFinite() != true) return false
