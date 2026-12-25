@@ -412,6 +412,16 @@ class ExperienceMemoryStore(val rootDir: File) {
      * Records a completed valid episode into the game's isolated history and logs the exact learning event type.
      * Rejects empty (0-step) or non-finite records so incomplete experiences cannot corrupt long-term statistics.
      */
+    private fun episodeIdFromLedgerRow(line: String): String? {
+        val fields = line.split('\t')
+        val value = fields.getOrNull(14) ?: return null
+        return if (fields.getOrNull(15) == "episode-id-base64url-v1") {
+            runCatching {
+                String(Base64.getUrlDecoder().decode(value), Charsets.UTF_8)
+            }.getOrNull()
+        } else value
+    }
+
     @Synchronized
     fun recordEpisode(record: EpisodeRecord, discoveredCells: List<Pair<Int, Int>> = emptyList()): Boolean {
         if (record.steps <= 0 ||
@@ -429,8 +439,7 @@ class ExperienceMemoryStore(val rootDir: File) {
         val epFile = File(gameDir(record.gameId), "episodes.tsv")
         val existingLines = if (epFile.exists()) epFile.readLines() else emptyList()
         val alreadyRecorded = existingLines.drop(1).any { line ->
-            isCompleteEpisodeRow(line) &&
-                line.substringAfterLast('\t', missingDelimiterValue = "").trim() == record.episodeId
+            isCompleteEpisodeRow(line) && episodeIdFromLedgerRow(line) == record.episodeId
         }
         if (alreadyRecorded) {
             // Repair both derived profile metrics and the audit event if the process
@@ -467,16 +476,18 @@ class ExperienceMemoryStore(val rootDir: File) {
             mem.discoveredRoutes.add("ep${record.episodeIndex}:$sample")
         }
         if (!epFile.exists()) {
-            atomicWriteText(epFile, "ts\tep\ttotalReward\textrinsic\tintrinsic\texplore\tenemies\titems\tpuzzles\tstuck\tsteps\tloss\twDelta\ttype\tepisodeId\n")
+            atomicWriteText(epFile, "ts\tep\ttotalReward\textrinsic\tintrinsic\texplore\tenemies\titems\tpuzzles\tstuck\tsteps\tloss\twDelta\ttype\tepisodeId\tepisodeIdEncoding\n")
         }
         val row = String.format(
             Locale.US,
-            "%d\t%d\t%.4f\t%.4f\t%.4f\t%.4f\t%d\t%d\t%d\t%d\t%d\t%.5f\t%.6f\t%s\t%s\n",
+            "%d\t%d\t%.4f\t%.4f\t%.4f\t%.4f\t%d\t%d\t%d\t%d\t%d\t%.5f\t%.6f\t%s\t%s\t%s\n",
             record.timestampMs, record.episodeIndex, record.totalReward,
             record.extrinsicReward, record.intrinsicReward, safeExplore,
             record.enemiesDefeated, record.itemsCollected, record.puzzlesSolved,
             record.stuckEvents, record.steps, record.loss, record.weightDelta,
-            record.learningType.name, sanitizeField(record.episodeId)
+            record.learningType.name,
+            Base64.getUrlEncoder().withoutPadding().encodeToString(record.episodeId.toByteArray(Charsets.UTF_8)),
+            "episode-id-base64url-v1"
         )
         atomicWriteText(epFile, epFile.readText() + row)
         // Reconcile profile totals from the committed episode ledger. This also repairs
@@ -804,8 +815,7 @@ class ExperienceMemoryStore(val rootDir: File) {
         if (!file.exists()) return false
         return file.useLines { lines ->
             lines.drop(1).any { line ->
-                isCompleteEpisodeRow(line) &&
-                    line.substringAfterLast('\t', missingDelimiterValue = "").trim() == episodeId
+                isCompleteEpisodeRow(line) && episodeIdFromLedgerRow(line) == episodeId
             }
         }
     }
