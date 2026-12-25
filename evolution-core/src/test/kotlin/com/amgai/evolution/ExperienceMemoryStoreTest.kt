@@ -480,6 +480,31 @@ class ExperienceMemoryStoreTest {
         }
     }
 
+
+    @Test
+    fun `encoded profile ownership survives legacy folder migration`() {
+        val root = Files.createTempDirectory("amgai-profile-owner-migration").toFile()
+        try {
+            val gameId = "game/one"
+            val store = ExperienceMemoryStore(root)
+            val profile = store.loadOrCreateProfile(gameId)
+            profile.learnedStrategies.add("preserved_strategy")
+            store.saveProfile(profile)
+
+            val encodedDirectory = store.gameDir(gameId)
+            val legacyDirectory = root.resolve("games/game_one")
+            assertEquals(true, encodedDirectory.renameTo(legacyDirectory))
+
+            val migrated = ExperienceMemoryStore(root)
+            assertEquals(listOf("preserved_strategy"),
+                migrated.loadOrCreateProfile(gameId).learnedStrategies)
+            assertEquals(true, migrated.gameDir(gameId).isDirectory)
+            assertEquals(false, legacyDirectory.exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test
     fun `pending policy journal rejects invalid actions and non-finite scalars`() {
         val root = Files.createTempDirectory("amgai-invalid-pending-policy").toFile()
