@@ -197,9 +197,12 @@ class ExperienceMemoryStore(val rootDir: File) {
     /** Reads the exact-ID profile format while preserving all historical raw identifiers. */
     private fun decodeProfileGameId(properties: Map<String, String>): String {
         val value = properties["gameId"].orEmpty()
-        return if (properties["gameIdEncoding"] == "base64url-v1") {
+        if (properties["gameIdEncoding"] != "base64url-v1") return value
+        // A malformed encoded ID must not make game discovery crash. The caller will
+        // fail the folder-ownership match and retain the directory's visible name.
+        return runCatching {
             String(Base64.getUrlDecoder().decode(value), Charsets.UTF_8)
-        } else value
+        }.getOrDefault(value)
     }
 
     private fun encodeAuditGameId(gameId: String): String =
