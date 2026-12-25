@@ -85,6 +85,19 @@ class LearnedSkillLibrary {
         return if (Long.MAX_VALUE - base < increment) Long.MAX_VALUE else base + increment
     }
 
+    /** Add finite reward totals without allowing a valid large value to become infinity. */
+    private fun addFinite(first: Double, second: Double): Double {
+        val left = first.takeIf { it.isFinite() } ?: 0.0
+        val right = second.takeIf { it.isFinite() } ?: 0.0
+        val sum = left + right
+        return when {
+            sum.isFinite() -> sum
+            left >= 0.0 && right >= 0.0 -> Double.MAX_VALUE
+            left <= 0.0 && right <= 0.0 -> -Double.MAX_VALUE
+            else -> 0.0
+        }
+    }
+
     private fun incrementSampleCount(value: Long): Long =
         if (value >= Long.MAX_VALUE) Long.MAX_VALUE else value.coerceAtLeast(0L) + 1L
 
@@ -565,8 +578,7 @@ class LearnedSkillLibrary {
             val dispatched = updatedSteps[dispatchedIndex]
             updatedSteps[dispatchedIndex] = dispatched.copy(
                 nextStateSignature = nextStateSignature ?: dispatched.nextStateSignature,
-                measuredOutcomeSum = (dispatched.measuredOutcomeSum + measuredOutcome)
-                    .takeIf { it.isFinite() } ?: dispatched.measuredOutcomeSum,
+                measuredOutcomeSum = addFinite(dispatched.measuredOutcomeSum, measuredOutcome),
                 measuredOutcomeSamples = incrementSampleCount(dispatched.measuredOutcomeSamples)
             )
         }
@@ -581,8 +593,7 @@ class LearnedSkillLibrary {
         }
         val previousReplayOutcome = pendingReplayOutcomeByGame[gameId] ?: 0.0
         pendingReplayOutcomeByGame[gameId] =
-            (previousReplayOutcome + measuredOutcome).takeIf { it.isFinite() }
-                ?: previousReplayOutcome
+            addFinite(previousReplayOutcome, measuredOutcome)
         pendingReplayStepsByGame[gameId] =
             incrementSampleCount(pendingReplayStepsByGame[gameId] ?: 0L)
         if (nextIndex >= active.steps.size) {
@@ -604,8 +615,12 @@ class LearnedSkillLibrary {
         }
         val priorWeight = 2.0
         val localSamples = program.localOutcomeSamples.toDouble()
-        return (program.inheritedPriorOutcome * priorWeight + program.accumulatedOutcome) /
-            (priorWeight + localSamples)
+        val denominator = priorWeight + localSamples
+        val localMean = if (localSamples > 0.0) {
+            program.accumulatedOutcome / localSamples
+        } else 0.0
+        return (program.inheritedPriorOutcome * (priorWeight / denominator)) +
+            (localMean * (localSamples / denominator))
     }
 
     /**
@@ -679,8 +694,7 @@ class LearnedSkillLibrary {
         if (measuredSteps <= 0L) return
         val program = programs[skillId] ?: return
         programs[skillId] = program.copy(
-            accumulatedOutcome = (program.accumulatedOutcome + measuredOutcome)
-                .takeIf { it.isFinite() } ?: program.accumulatedOutcome,
+            accumulatedOutcome = addFinite(program.accumulatedOutcome, measuredOutcome),
             uses = incrementSampleCount(program.uses),
             evidenceCount = if (program.derivedFromComposition) program.evidenceCount
                 else incrementSampleCount(program.evidenceCount),
@@ -729,10 +743,10 @@ class LearnedSkillLibrary {
                 val distance = history.lastIndex - index + 1
                 val credit = measuredOutcome * Math.pow(traceDecay, distance.toDouble())
                 val oldSum = prior.step.delayedOutcomeSum.takeIf { it.isFinite() } ?: 0.0
-                val combined = oldSum + credit
+                val combined = addFinite(oldSum, credit)
                 val samples = prior.step.delayedOutcomeSamples.coerceAtLeast(0L)
                 history[index] = prior.copy(step = prior.step.copy(
-                    delayedOutcomeSum = combined.takeIf { it.isFinite() } ?: oldSum,
+                    delayedOutcomeSum = combined,
                     delayedOutcomeSamples = incrementSampleCount(samples)
                 ))
                 expectedFollowingState = prior.stateSignature
@@ -789,28 +803,21 @@ class LearnedSkillLibrary {
                 ) {
                     current
                 } else {
-                    val combinedSum = previous.measuredOutcomeSum + current.measuredOutcomeSum
+                    val combinedSum = addFinite(previous.measuredOutcomeSum, current.measuredOutcomeSum)
                     current.copy(
-                        measuredOutcomeSum = combinedSum.takeIf { it.isFinite() }
-                            ?: previous.measuredOutcomeSum,
+                        measuredOutcomeSum = combinedSum,
                         measuredOutcomeSamples = incrementSampleCount(
                             previous.measuredOutcomeSamples.coerceAtLeast(0L),
                             current.measuredOutcomeSamples.coerceAtLeast(0L)
                         ),
-                        delayedOutcomeSum = (previous.delayedOutcomeSum + current.delayedOutcomeSum)
-                            .takeIf { it.isFinite() } ?: previous.delayedOutcomeSum,
-                        delayedOutcomeSamples = if (
-                            Long.MAX_VALUE - previous.delayedOutcomeSamples.coerceAtLeast(0L) >=
-                            current.delayedOutcomeSamples.coerceAtLeast(0L)
-                        ) {
-                            previous.delayedOutcomeSamples.coerceAtLeast(0L) +
-                                current.delayedOutcomeSamples.coerceAtLeast(0L)
-                        } else Long.MAX_VALUE
+                        delayedOutcomeSum = addFinite(previous.delayedOutcomeSum, current.delayedOutcomeSum),
+                        delayedOutcomeSamples = incrementSampleCount(
+                            previous.delayedOutcomeSamples, current.delayedOutcomeSamples
+                        )
                     )
                 }
             },
-            accumulatedOutcome = (old.accumulatedOutcome + learned.accumulatedOutcome)
-                .takeIf { it.isFinite() } ?: old.accumulatedOutcome,
+            accumulatedOutcome = addFinite(old.accumulatedOutcome, learned.accumulatedOutcome),
             evidenceCount = incrementSampleCount(old.evidenceCount),
             updatedAtMs = System.currentTimeMillis()
         )
@@ -1075,11 +1082,11 @@ class LearnedSkillLibrary {
             if (existing != null && newParents.isEmpty()) continue
             val evidenceEntries = if (existing == null) distinctParents else newParents
             val seedStep = evidenceEntries.first().second
-            val measuredSum = evidenceEntries.sumOf { (_, step) ->
-                step.measuredOutcomeSum.takeIf { it.isFinite() } ?: 0.0
+            val measuredSum = evidenceEntries.fold(0.0) { total, (_, step) ->
+                addFinite(total, step.measuredOutcomeSum)
             }
-            val delayedSum = evidenceEntries.sumOf { (_, step) ->
-                step.delayedOutcomeSum.takeIf { it.isFinite() } ?: 0.0
+            val delayedSum = evidenceEntries.fold(0.0) { total, (_, step) ->
+                addFinite(total, step.delayedOutcomeSum)
             }
             fun saturatedTotal(values: List<Long>): Long = values.fold(0L) { total, value ->
                 incrementSampleCount(total, value.coerceAtLeast(0L))
@@ -1090,8 +1097,8 @@ class LearnedSkillLibrary {
                 delayedOutcomeSum = delayedSum.takeIf { it.isFinite() } ?: 0.0,
                 delayedOutcomeSamples = saturatedTotal(evidenceEntries.map { it.second.delayedOutcomeSamples })
             )
-            val inherited = evidenceEntries.sumOf { (parent, _) ->
-                skillScore(parent) / parent.steps.size.coerceAtLeast(1).toDouble()
+            val inherited = evidenceEntries.fold(0.0) { total, (parent, _) ->
+                addFinite(total, skillScore(parent) / parent.steps.size.coerceAtLeast(1).toDouble())
             }
             val contributors = (knownParents + distinctParents.map { it.first.skillId }).toSet()
             if (existing == null) {
@@ -1112,8 +1119,8 @@ class LearnedSkillLibrary {
                 )
             } else {
                 val oldStep = existing.steps.singleOrNull() ?: continue
-                val combinedMeasured = oldStep.measuredOutcomeSum + mergedStep.measuredOutcomeSum
-                val combinedDelayed = oldStep.delayedOutcomeSum + mergedStep.delayedOutcomeSum
+                val combinedMeasured = addFinite(oldStep.measuredOutcomeSum, mergedStep.measuredOutcomeSum)
+                val combinedDelayed = addFinite(oldStep.delayedOutcomeSum, mergedStep.delayedOutcomeSum)
                 val mergedExistingStep = oldStep.copy(
                     measuredOutcomeSum = combinedMeasured.takeIf { it.isFinite() } ?: oldStep.measuredOutcomeSum,
                     measuredOutcomeSamples = incrementSampleCount(
@@ -1224,7 +1231,7 @@ class LearnedSkillLibrary {
                 )
             } else {
                 observed.step.copy(
-                    measuredOutcomeSum = previousSum + observed.outcome,
+                    measuredOutcomeSum = addFinite(previousSum, observed.outcome),
                     measuredOutcomeSamples = 1L,
                     delayedOutcomeSum = observed.step.delayedOutcomeSum,
                     delayedOutcomeSamples = observed.step.delayedOutcomeSamples
@@ -1248,7 +1255,9 @@ class LearnedSkillLibrary {
             gameId = gameId,
             triggerSignature = trigger,
             steps = steps,
-            accumulatedOutcome = history.sumOf { it.outcome }
+            accumulatedOutcome = history.fold(0.0) { total, observed ->
+                addFinite(total, observed.outcome)
+            }
         )
     }
 }
