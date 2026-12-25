@@ -57,6 +57,31 @@ class ExperienceMemoryStoreTest {
     }
 
     @Test
+    fun `control binding loader ignores rows with unsupported extra columns`() {
+        val root = Files.createTempDirectory("amgai-control-binding-schema").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val binding = com.amgai.gamecore.ControlBinding(
+                action = ActionType.JUMP,
+                normX = 0.5f,
+                normY = 0.6f,
+                holdMs = 120L,
+                observedEffectScore = 0.25f,
+                trials = 3
+            )
+            store.saveControlBindings("genshin_impact", mapOf(ActionType.JUMP to binding))
+            val file = root.resolve("games/genshin_impact/controls.tsv")
+            file.appendText("JUMP\\t0.4\\t0.5\\t0.0\\t0.0\\t120\\t0.2\\t4\\tunknown-column\\n")
+
+            val restored = ExperienceMemoryStore(root).loadControlBindings("genshin_impact")
+
+            assertEquals(mapOf(ActionType.JUMP to binding), restored)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `pending policy journal round trips a complete batch and checkpoint marker`() {
         val root = Files.createTempDirectory("amgai-pending-policy-batch").toFile()
         try {
