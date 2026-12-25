@@ -130,7 +130,11 @@ internal fun combatEngagementBias(hostiles: List<EntityTrack>): FloatArray {
 
     // A stationary color proposal is not combat evidence, but its location can
     // still inform gentle approach/exploration instead of leaving movement neutral.
-    val stationaryApproach = if (target.motionEvidence <= 0) 0.10f else 0f
+    // A stationary proposal may guide approach only when confidence and
+    // persistence independently support it; weak color-like blobs stay neutral.
+    val stationaryApproach = if (
+        target.motionEvidence <= 0 && evidenceStrength >= 0.50f
+    ) 0.10f else 0f
     bias[ActionType.MOVE_NORTH.index] += 0.42f * (1f - approach) + stationaryApproach
     if (horizontalOffset > 0.12f) {
         bias[ActionType.CAM_RIGHT.index] += 0.10f
