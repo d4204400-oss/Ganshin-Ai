@@ -502,9 +502,11 @@ class ExperienceMemoryStoreTest {
 
             val ledger = root.resolve("games/genshin_impact/episodes.tsv")
             assertEquals(2, ledger.readLines().size)
-            assertEquals(1, ledger.readLines().count { it.endsWith("stable_episode_retry_7") })
+            assertEquals(1, ledger.readLines().count { it.endsWith(java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("stable_episode_retry_7".toByteArray(Charsets.UTF_8)) + "\tepisode-id-base64url-v1") })
             val audit = root.resolve("shared/learning_audit.tsv")
-            assertEquals(1, audit.readLines().count { it.contains("episode_7_stable_episode_retry_7") })
+            assertEquals(1, audit.readLines().count { it.contains("episode_7_b64:" + java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("stable_episode_retry_7".toByteArray(Charsets.UTF_8))) })
         } finally {
             root.deleteRecursively()
         }
@@ -625,7 +627,7 @@ class ExperienceMemoryStoreTest {
 
             val recovered = ExperienceMemoryStore(root).loadLearnedSkillPrograms()
             assertEquals(listOf("known_good_generation"), recovered.map { it.skillId })
-            assertEquals(listOf("known_good_generation"), primary.readLines().map { it.substringBefore('\t') })
+            assertEquals(listOf("known_good_generation"), primary.readLines().map { java.util.Base64.getUrlDecoder().decode(it.substringBefore('\t')).toString(Charsets.UTF_8) })
         } finally {
             root.deleteRecursively()
         }
@@ -651,7 +653,7 @@ class ExperienceMemoryStoreTest {
             val recovered = ExperienceMemoryStore(root).loadLearnedSkillPrograms()
 
             assertEquals(listOf("stable_generation"), recovered.map { it.skillId })
-            assertEquals(listOf("stable_generation"), primary.readLines().map { it.substringBefore('\t') })
+            assertEquals(listOf("stable_generation"), primary.readLines().map { java.util.Base64.getUrlDecoder().decode(it.substringBefore('\t')).toString(Charsets.UTF_8) })
         } finally {
             root.deleteRecursively()
         }
@@ -679,7 +681,7 @@ class ExperienceMemoryStoreTest {
             val recovered = ExperienceMemoryStore(root).loadLearnedSkillPrograms()
 
             assertEquals(listOf("stable_marker_generation"), recovered.map { it.skillId })
-            assertEquals(listOf("stable_marker_generation"), primary.readLines().map { it.substringBefore('\t') })
+            assertEquals(listOf("stable_marker_generation"), primary.readLines().map { java.util.Base64.getUrlDecoder().decode(it.substringBefore('\t')).toString(Charsets.UTF_8) })
         } finally {
             root.deleteRecursively()
         }
@@ -1004,8 +1006,8 @@ class ExperienceMemoryStoreTest {
             val restored = ExperienceMemoryStore(root).loadOrCreateProfile("genshin_impact")
             assertEquals(listOf("stable_strategy"), restored.learnedStrategies)
             assertEquals(listOf("stable_route"), restored.discoveredRoutes)
-            assertEquals("stable_strategy", primary.readLines()
-                .first { it.startsWith("strategies=") }.substringAfter('='))
+            assertEquals("stable_strategy", java.util.Base64.getUrlDecoder().decode(primary.readLines()
+                .first { it.startsWith("strategies=") }.substringAfter('=')).toString(Charsets.UTF_8))
 
             val reloaded = ExperienceMemoryStore(root).loadOrCreateProfile("genshin_impact")
             assertEquals(listOf("stable_strategy"), reloaded.learnedStrategies)
