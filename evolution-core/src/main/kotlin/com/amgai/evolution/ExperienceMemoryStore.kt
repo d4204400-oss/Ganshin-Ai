@@ -13,6 +13,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
+import java.util.Base64
 import java.util.Locale
 
 data class EpisodeRecord(
@@ -164,8 +165,26 @@ class ExperienceMemoryStore(val rootDir: File) {
     private fun incrementSampleCount(value: Long): Long =
         if (value >= Long.MAX_VALUE) Long.MAX_VALUE else (value + 1L).coerceAtLeast(0L)
 
-    fun gameDir(gameId: String): File =
-        File(gamesDir, gameId.replace(Regex("[^a-zA-Z0-9_-]"), "_")).apply { mkdirs() }
+    fun gameDir(gameId: String): File {
+        // Preserve historical paths for safe IDs. Encode all other IDs to avoid collisions
+        // such as "game/one" and "game_one" sharing the same sanitized folder.
+        val folderName = if (gameId.matches(Regex("[a-zA-Z0-9_-]{1,120}"))) {
+            gameId
+        } else {
+            "~" + Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(gameId.toByteArray(Charsets.UTF_8))
+        }
+        val target = File(gamesDir, folderName)
+        if (!target.exists() && folderName.startsWith("~")) {
+            val legacy = File(gamesDir, gameId.replace(Regex("[^a-zA-Z0-9_-]"), "_"))
+            val legacyProfile = File(legacy, "profile.properties")
+            val ownsLegacyDirectory = runCatching {
+                readCompleteProfileProperties(legacyProfile)?.get("gameId") == gameId
+            }.getOrDefault(false)
+            if (ownsLegacyDirectory) legacy.renameTo(target)
+        }
+        return target.apply { mkdirs() }
+    }
 
     @Synchronized
     fun loadOrCreateProfile(gameId: String): GameProfileMemory {
