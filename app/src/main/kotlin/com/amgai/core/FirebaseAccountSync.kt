@@ -73,6 +73,7 @@ class FirebaseAccountSync(private val context: Context) {
         val pending = File(context.filesDir, PENDING_RESTORE_FILE)
         val temporary = File(context.filesDir, "$PENDING_RESTORE_FILE.local-stage")
         val previous = File(context.filesDir, "$PENDING_RESTORE_FILE.local-previous")
+        val hadPendingRestore = pending.exists()
         var previousMoved = false
         try {
             temporary.delete()
@@ -102,8 +103,8 @@ class FirebaseAccountSync(private val context: Context) {
             if (previousMoved) {
                 pending.delete()
                 previous.renameTo(pending)
-            } else if (!pending.exists()) {
-                // Keep the absence of a pending restore explicit after a failed first stage.
+            } else if (!hadPendingRestore) {
+                // A failed fallback copy must not leave a partial first-time restore staged.
                 pending.delete()
             }
             throw error
