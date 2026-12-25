@@ -479,4 +479,37 @@ class ExperienceMemoryStoreTest {
             root.deleteRecursively()
         }
     }
-}
+
+    @Test
+    fun `pending policy journal rejects invalid actions and non-finite scalars`() {
+        val root = Files.createTempDirectory("amgai-invalid-pending-policy").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            fun transition(actionIndex: Int, logProb: Float) = Transition(
+                obs = NetworkObservation(floatArrayOf(0.1f), floatArrayOf(0.2f)),
+                actionIndex = actionIndex,
+                logProb = logProb,
+                continuousAction = floatArrayOf(0.0f),
+                value = 0.0f,
+                extrinsicReward = 0.0f,
+                intrinsicReward = 0.0f,
+                done = false,
+                nextObs = NetworkObservation(floatArrayOf(0.2f), floatArrayOf(0.3f)),
+                hiddenIn = floatArrayOf(0.0f),
+                behaviorProbs = FloatArray(ActionType.COUNT) { 1f / ActionType.COUNT },
+                policyTemperature = 1.0f,
+                continuousControlActive = false
+            )
+
+            assertEquals(true, runCatching {
+                store.savePendingTransitions("genshin_impact", 0L, listOf(transition(ActionType.COUNT, -0.1f)))
+            }.isFailure)
+            assertEquals(true, runCatching {
+                store.savePendingTransitions("genshin_impact", 0L, listOf(transition(ActionType.JUMP.index, Float.NaN)))
+            }.isFailure)
+            assertEquals(null, store.loadPendingTransitions("genshin_impact"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+}\n
