@@ -792,7 +792,7 @@ object AmgaiRuntime {
                             EpisodeRecord(
                                 timestampMs = System.currentTimeMillis(),
                                 gameId = pendingGameId,
-                                episodeIndex = episodeIdx,
+                                episodeIndex = episodeIdx.also { episodeIdx = saturatingCounterAdd(episodeIdx) },
                                 // Saturate instead of wrapping after an exceptionally long run.
                                 
                                 totalReward = pendingSessionExt + pendingSessionInt,
@@ -1007,7 +1007,7 @@ object AmgaiRuntime {
                         EpisodeRecord(
                             timestampMs = System.currentTimeMillis(),
                             gameId = activeGid,
-                            episodeIndex = episodeIdx++,
+                            episodeIndex = episodeIdx.also { episodeIdx = saturatingCounterAdd(episodeIdx) },
                             totalReward = pendingSessionExt + pendingSessionInt,
                             extrinsicReward = pendingSessionExt,
                             intrinsicReward = pendingSessionInt,
@@ -1035,7 +1035,7 @@ object AmgaiRuntime {
                         EpisodeRecord(
                             timestampMs = System.currentTimeMillis(),
                             gameId = activeGid,
-                            episodeIndex = episodeIdx++,
+                            episodeIndex = episodeIdx.also { episodeIdx = saturatingCounterAdd(episodeIdx) },
                             totalReward = pendingSessionExt + pendingSessionInt,
                             extrinsicReward = pendingSessionExt,
                             intrinsicReward = pendingSessionInt,
