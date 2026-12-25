@@ -504,11 +504,15 @@ class ExperienceMemoryStore(val rootDir: File) {
      */
     @Synchronized
     private fun ensureEpisodeAudit(record: EpisodeRecord) {
-        val note = "episode_${record.episodeIndex}_${sanitizeField(record.episodeId)}"
+        val encodedEpisodeId = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(record.episodeId.toByteArray(Charsets.UTF_8))
+        val note = "episode_${record.episodeIndex}_b64:$encodedEpisodeId"
+        val legacyNote = "episode_${record.episodeIndex}_${sanitizeField(record.episodeId)}"
         val lines = if (auditLog.exists()) auditLog.readLines() else emptyList()
         val exists = lines.drop(1).any { line ->
             val fields = line.split('\t')
-            fields.size >= 8 && fields[2] == sanitizeField(record.gameId) && fields[7] == note
+            fields.size >= 8 && fields[2] == sanitizeField(record.gameId) &&
+                (fields[7] == note || fields[7] == legacyNote)
         }
         if (exists) return
         val header = "ts\ttype\tgameId\tstep\twDelta\tloss\treward\tnote\n"
