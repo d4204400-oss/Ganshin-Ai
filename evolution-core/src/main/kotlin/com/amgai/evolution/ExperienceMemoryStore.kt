@@ -166,11 +166,13 @@ class ExperienceMemoryStore(val rootDir: File) {
         "b64:" + Base64.getUrlEncoder().withoutPadding()
             .encodeToString(gameId.toByteArray(Charsets.UTF_8))
 
-    /** Reads both historical sanitized IDs and exact IDs written by the current format. */
-    private fun decodeProfileGameId(value: String): String =
-        if (value.startsWith("b64:")) {
-            String(Base64.getUrlDecoder().decode(value.removePrefix("b64:")), Charsets.UTF_8)
+    /** Reads the exact-ID profile format while preserving all historical raw identifiers. */
+    private fun decodeProfileGameId(properties: Map<String, String>): String {
+        val value = properties["gameId"].orEmpty()
+        return if (properties["gameIdEncoding"] == "base64url-v1") {
+            String(Base64.getUrlDecoder().decode(value), Charsets.UTF_8)
         } else value
+    }
 
     private fun incrementSampleCount(value: Long): Long =
         if (value >= Long.MAX_VALUE) Long.MAX_VALUE else (value + 1L).coerceAtLeast(0L)
@@ -189,7 +191,7 @@ class ExperienceMemoryStore(val rootDir: File) {
             val legacy = File(gamesDir, gameId.replace(Regex("[^a-zA-Z0-9_-]"), "_"))
             val legacyProfile = File(legacy, "profile.properties")
             val ownsLegacyDirectory = runCatching {
-                readCompleteProfileProperties(legacyProfile)?.get("gameId")?.let(::decodeProfileGameId) == gameId
+                readCompleteProfileProperties(legacyProfile)?.let(::decodeProfileGameId) == gameId
             }.getOrDefault(false)
             if (ownsLegacyDirectory) legacy.renameTo(target)
         }
@@ -265,6 +267,7 @@ class ExperienceMemoryStore(val rootDir: File) {
         val file = File(dir, "profile.properties")
         val text = buildString {
             appendLine("gameId=${encodeProfileGameId(mem.gameId)}")
+            appendLine("gameIdEncoding=base64url-v1")
             appendLine("episodesPlayed=${mem.episodesPlayed}")
             appendLine("bestReward=${if (mem.bestReward.isFinite()) mem.bestReward else "NONE"}")
             appendLine("avgReward=${if (mem.avgReward.isFinite()) mem.avgReward else 0.0}")
