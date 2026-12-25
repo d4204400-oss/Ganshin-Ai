@@ -854,6 +854,69 @@ class ExperienceMemoryStoreTest {
     }
 
     @Test
+    fun `versioned persistent identifiers reject invalid UTF-8`() {
+        val root = Files.createTempDirectory("amgai-invalid-identifier-utf8").toFile()
+        try {
+            val invalidUtf8 = java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(byteArrayOf(0xC3.toByte(), 0x28))
+            val shared = root.resolve("shared")
+            shared.mkdirs()
+
+            // Versioned audit rows with malformed UTF-8 identifiers are ignored.
+            root.resolve("shared/learning_audit.tsv").writeText(
+                "ts\\ttype\\tgameId\\tstep\\twDelta\\tloss\\treward\\tnote\\tgameIdEncoding\\n" +
+                    "1\\tEXPERIENCE_STORAGE\\t$invalidUtf8\\t1\\t0.0\\t0.0\\t0.0\\tbad\\taudit-game-id-base64url-v1\\n"
+            )
+            assertEquals(emptyList<LearningAuditRecord>(), ExperienceMemoryStore(root).readRecentAudit())
+
+            // Shared-skill rows remain opaque rather than being decoded with replacement chars.
+            root.resolve("shared/skills.tsv").writeText(
+                "$invalidUtf8\\tname\\tZ2FtZQ\\t0.5\\t1\\tshared-skill-ids-base64url-v1\\n"
+            )
+            assertEquals(emptyList<SharedSkillDescriptor>(), ExperienceMemoryStore(root).loadSharedSkills())
+
+            // A malformed session ID must not be restored as a different replacement-character ID.
+            root.resolve("shared/active_session.tsv").writeText(
+                "v2\\tb64:$invalidUtf8\\t0.5\\t0.25\\t1\\t0\\t123\\tb64:c2Vzc2lvbg\\n"
+            )
+            assertEquals(null, ExperienceMemoryStore(root).loadActiveSession())
+
+            // Invalid UTF-8 in a versioned skill ID invalidates the snapshot and restores its backup.
+            val store = ExperienceMemoryStore(root)
+            val stable = LearnedSkillProgram(
+                skillId = "stable_utf8_generation",
+                gameId = "genshin_impact",
+                triggerSignature = 11L,
+                steps = listOf(LearnedSkillStep(ActionType.JUMP)),
+                accumulatedOutcome = 0.0
+            )
+            store.saveLearnedSkillPrograms(listOf(stable))
+            store.saveLearnedSkillPrograms(listOf(stable.copy(skillId = "new_utf8_generation")))
+            val programs = root.resolve("shared/learned_programs.tsv")
+            val fields = programs.readText().trimEnd().split('\\t').toMutableList()
+            fields[0] = invalidUtf8
+            programs.writeText(fields.joinToString("\\t"))
+            assertEquals(
+                listOf("stable_utf8_generation"),
+                ExperienceMemoryStore(root).loadLearnedSkillPrograms().map { it.skillId }
+            )
+
+            // Malformed encoded episode IDs are not accepted as complete ledger rows.
+            val gameDir = root.resolve("games/genshin_impact")
+            gameDir.mkdirs()
+            val episodeHeader = "ts\\tep\\ttotalReward\\textrinsic\\tintrinsic\\texplore\\tenemies\\titems\\tpuzzles\\tstuck\\tsteps\\tloss\\twDelta\\ttype\\tepisodeId\\tepisodeIdEncoding"
+            val episodeRow = listOf(
+                "1", "1", "1.0", "0.5", "0.5", "0.2", "0", "0", "0", "0",
+                "1", "0.01", "0.01", "EXPERIENCE_STORAGE", invalidUtf8, "episode-id-base64url-v1"
+            ).joinToString("\\t")
+            gameDir.resolve("episodes.tsv").writeText("$episodeHeader\\n$episodeRow\\n")
+            assertEquals(false, ExperienceMemoryStore(root).hasRecordedEpisode("genshin_impact", "anything"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `invalid utf8 in encoded profile lists restores the previous complete snapshot`() {
         val root = Files.createTempDirectory("amgai-profile-list-utf8-backup").toFile()
         try {
