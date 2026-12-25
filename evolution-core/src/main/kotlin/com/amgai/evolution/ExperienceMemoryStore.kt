@@ -285,7 +285,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                 return if (props["profileTextListsEncoding"] == "base64url-list-v1") {
                     if (value.isEmpty()) emptyList() else runCatching {
                         value.split('.').map { encoded ->
-                            String(Base64.getUrlDecoder().decode(encoded), Charsets.UTF_8)
+                            decodeBase64UrlUtf8(encoded)
                         }
                     }.getOrDefault(emptyList())
                 } else {
@@ -381,7 +381,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                     val encoded = props[key].orEmpty()
                     encoded.isEmpty() || runCatching {
                         encoded.split('.').all { item ->
-                            Base64.getUrlDecoder().decode(item)
+                            decodeBase64UrlUtf8(item)
                             true
                         }
                     }.getOrDefault(false)
