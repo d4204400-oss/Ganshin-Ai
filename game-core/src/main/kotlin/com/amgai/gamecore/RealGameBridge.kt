@@ -106,7 +106,6 @@ internal fun combatEngagementBias(hostiles: List<EntityTrack>): FloatArray {
     val target = hostiles.asSequence()
         .filter {
             it.ageFrames >= 2 && it.missedFrames == 0 && it.box.confidence >= 0.54f &&
-                it.motionEvidence > 0 &&
                 (it.box.label == "enemy_or_hazard" || it.box.label == "enemy_candidate")
         }
         .maxByOrNull {
@@ -157,8 +156,11 @@ internal fun combatEngagementBias(hostiles: List<EntityTrack>): FloatArray {
         .coerceIn(0f, 1f)
     val aimAlignment = (0.35f + 0.65f * horizontalAlignment * verticalAlignment)
     val attackEvidence = evidenceStrength * combatMotionConfidence * aimAlignment
-    bias[ActionType.ATTACK_NORMAL.index] += (0.08f + 0.62f * approach) * attackEvidence
-    bias[ActionType.ATTACK_SKILL.index] += (0.03f + 0.28f * approach) * attackEvidence
+    // Prefer committing while the hostile is visible at range; reduce attack
+    // pressure as it fills the screen to avoid crowding the target.
+    val engagementReadiness = 1f - approach
+    bias[ActionType.ATTACK_NORMAL.index] += (0.08f + 0.62f * engagementReadiness) * attackEvidence
+    bias[ActionType.ATTACK_SKILL.index] += (0.03f + 0.28f * engagementReadiness) * attackEvidence
     return bias
 }
 
