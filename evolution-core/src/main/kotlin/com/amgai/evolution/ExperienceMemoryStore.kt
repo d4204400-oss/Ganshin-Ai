@@ -162,6 +162,16 @@ class ExperienceMemoryStore(val rootDir: File) {
     private fun sanitizeField(s: String): String =
         s.replace('|', '/').replace('\n', ' ').replace('\r', ' ').replace('\t', ' ')
 
+    private fun encodeProfileGameId(gameId: String): String =
+        "b64:" + Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(gameId.toByteArray(Charsets.UTF_8))
+
+    /** Reads both historical sanitized IDs and exact IDs written by the current format. */
+    private fun decodeProfileGameId(value: String): String =
+        if (value.startsWith("b64:")) {
+            String(Base64.getUrlDecoder().decode(value.removePrefix("b64:")), Charsets.UTF_8)
+        } else value
+
     private fun incrementSampleCount(value: Long): Long =
         if (value >= Long.MAX_VALUE) Long.MAX_VALUE else (value + 1L).coerceAtLeast(0L)
 
@@ -179,7 +189,7 @@ class ExperienceMemoryStore(val rootDir: File) {
             val legacy = File(gamesDir, gameId.replace(Regex("[^a-zA-Z0-9_-]"), "_"))
             val legacyProfile = File(legacy, "profile.properties")
             val ownsLegacyDirectory = runCatching {
-                readCompleteProfileProperties(legacyProfile)?.get("gameId") == gameId
+                readCompleteProfileProperties(legacyProfile)?.get("gameId")?.let(::decodeProfileGameId) == gameId
             }.getOrDefault(false)
             if (ownsLegacyDirectory) legacy.renameTo(target)
         }
@@ -254,7 +264,7 @@ class ExperienceMemoryStore(val rootDir: File) {
         val dir = gameDir(mem.gameId)
         val file = File(dir, "profile.properties")
         val text = buildString {
-            appendLine("gameId=${sanitizeField(mem.gameId)}")
+            appendLine("gameId=${encodeProfileGameId(mem.gameId)}")
             appendLine("episodesPlayed=${mem.episodesPlayed}")
             appendLine("bestReward=${if (mem.bestReward.isFinite()) mem.bestReward else "NONE"}")
             appendLine("avgReward=${if (mem.avgReward.isFinite()) mem.avgReward else 0.0}")
