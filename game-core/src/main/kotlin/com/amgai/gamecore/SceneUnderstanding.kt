@@ -313,7 +313,7 @@ class SceneEntityTracker(
                 }
                 val semanticRegion = if (
                     candidate.detectionLabel == "blue_actor_candidate" &&
-                    candidate.motionEvidence >= 3
+                    candidate.motionEvidence >= 2
                 ) {
                     // Repeated screen-space motion can be caused by camera panning.
                     // Keep this as a moving-actor hypothesis; color + motion alone
