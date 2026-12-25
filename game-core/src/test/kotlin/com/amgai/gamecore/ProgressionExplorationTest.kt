@@ -1224,7 +1224,7 @@ class ProgressionExplorationTest {
         assertNull(tracker.observe(first))
         assertEquals(QuestProgressSnapshot(2, 5), tracker.observe(first))
         assertEquals(QuestProgressSnapshot(2, 5), tracker.observe(emptyList()))
-        assertNull(tracker.observe(updated))
+        assertEquals(QuestProgressSnapshot(2, 5), tracker.observe(updated))
         assertEquals(QuestProgressSnapshot(3, 5), tracker.observe(updated))
     }
 
