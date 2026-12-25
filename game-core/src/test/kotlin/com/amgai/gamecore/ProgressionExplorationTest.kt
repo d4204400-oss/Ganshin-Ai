@@ -1042,6 +1042,39 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun routeSequenceEvidenceCounterSaturatesInsteadOfOverflowing() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val restoredSequence = "amgai:world:path_sequence:620:" +
+            "${ActionType.MOVE_EAST.index}:621:${ActionType.MOVE_NORTH.index}:622:8000:${Int.MAX_VALUE}:v1"
+        coordinator.restore(emptyList(), listOf(restoredSequence))
+
+        coordinator.observe(emptyList(), 0L, null, 620L)
+        coordinator.observe(
+            emptyList(), 0L, null, 621L,
+            lastAction = ActionType.MOVE_EAST,
+            actionDispatched = true,
+            outcomeMeasured = true,
+            stateChanged = true,
+            routeOutcome = 0.8f
+        )
+        coordinator.observe(
+            emptyList(), 0L, null, 622L,
+            lastAction = ActionType.MOVE_NORTH,
+            actionDispatched = true,
+            outcomeMeasured = true,
+            stateChanged = true,
+            routeOutcome = 0.8f
+        )
+
+        assertTrue(
+            coordinator.drainNewWorldMarkers().any {
+                it.startsWith("amgai:world:path_sequence:620:") &&
+                    it.endsWith(":${Int.MAX_VALUE}:v1")
+            }
+        )
+    }
+
+    @Test
     fun unmeasuredGapBreaksTwoStepRouteSequence() {
         val coordinator = ProgressionExplorationCoordinator()
         coordinator.observe(emptyList(), 0L, null, 630L)
