@@ -730,7 +730,7 @@ class ProgressionExplorationCoordinator(
             .coerceIn(-1f, 1f)
         val adjustedReward = (normalizedReward + if (stateChanged) ROUTE_STATE_CHANGE_BONUS else 0f)
             .coerceIn(-1f, 1f)
-        evidence.samples += 1
+        if (evidence.samples < Int.MAX_VALUE) evidence.samples += 1
         evidence.rewardSum += adjustedReward.toDouble()
         val cumulativeBucket = (evidence.rewardSum * ROUTE_REWARD_SCALE).toInt()
         val marker = WORLD_PREFIX + "path_edge:" + from + ":" + action.index + ":" +
