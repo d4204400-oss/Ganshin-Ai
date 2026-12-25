@@ -1179,4 +1179,53 @@ class ExperienceMemoryStoreTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `episode reward averages stay finite for extreme finite rewards and saturated counts`() {
+        val root = Files.createTempDirectory("amgai-extreme-episode-average").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            fun record(id: String, reward: Double, index: Int) = EpisodeRecord(
+                timestampMs = 1_735_000_000_100L + index,
+                gameId = "genshin_impact",
+                episodeIndex = index,
+                totalReward = reward,
+                extrinsicReward = reward,
+                intrinsicReward = 0.0,
+                explorationCoverage = 0.5f,
+                enemiesDefeated = 0,
+                itemsCollected = 0,
+                puzzlesSolved = 0,
+                stuckEvents = 0,
+                steps = 1,
+                loss = 0.0,
+                weightDelta = 0.0,
+                learningType = LearningEventType.EXPERIENCE_STORAGE,
+                episodeId = id
+            )
+
+            val positive = record("extreme_positive", Double.MAX_VALUE, 1)
+            val negative = record("extreme_negative", -Double.MAX_VALUE, 2)
+            assertEquals(true, store.recordEpisode(positive))
+            assertEquals(true, store.recordEpisode(negative))
+            // An idempotent retry rebuilds the derived average from the durable ledger.
+            assertEquals(true, store.recordEpisode(positive))
+
+            val reconciled = ExperienceMemoryStore(root).loadOrCreateProfile("genshin_impact")
+            assertEquals(true, reconciled.avgReward.isFinite())
+            assertEquals(0.0, reconciled.avgReward, 1e292)
+
+            reconciled.episodesPlayed = Int.MAX_VALUE
+            reconciled.avgReward = Double.MAX_VALUE
+            store.saveProfile(reconciled)
+            assertEquals(true, store.recordEpisode(record("after_counter_saturation", -Double.MAX_VALUE, 3)))
+
+            val saturated = ExperienceMemoryStore(root).loadOrCreateProfile("genshin_impact")
+            assertEquals(Int.MAX_VALUE, saturated.episodesPlayed)
+            assertEquals(true, saturated.avgReward.isFinite())
+            assertEquals(true, saturated.avgReward >= -Double.MAX_VALUE && saturated.avgReward <= Double.MAX_VALUE)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
