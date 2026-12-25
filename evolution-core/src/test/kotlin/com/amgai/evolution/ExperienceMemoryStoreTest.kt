@@ -811,8 +811,8 @@ class ExperienceMemoryStoreTest {
             val store = ExperienceMemoryStore(root)
             val profile = store.loadOrCreateProfile("genshin_impact")
             profile.learnedStrategies.add("route|north;雪")
-            profile.recordedMistakes.add("jump\\tfailed|again")
-            profile.discoveredRoutes.add("cave\\nwest|upper")
+            profile.recordedMistakes.add("jump\tfailed|again")
+            profile.discoveredRoutes.add("cave\nwest|upper")
             store.saveProfile(profile)
 
             val reloaded = ExperienceMemoryStore(root).loadOrCreateProfile("genshin_impact")
