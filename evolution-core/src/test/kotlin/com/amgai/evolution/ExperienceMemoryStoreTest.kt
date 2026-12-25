@@ -475,6 +475,7 @@ class ExperienceMemoryStoreTest {
             assertEquals(listOf("slash_game_strategy"), reloaded.loadOrCreateProfile(slashId).learnedStrategies)
             assertEquals(listOf("underscore_game_strategy"), reloaded.loadOrCreateProfile(underscoreId).learnedStrategies)
             assertEquals(false, reloaded.gameDir(slashId).canonicalPath == reloaded.gameDir(underscoreId).canonicalPath)
+            assertEquals(setOf(slashId, underscoreId), reloaded.listKnownGames().toSet())
         } finally {
             root.deleteRecursively()
         }
