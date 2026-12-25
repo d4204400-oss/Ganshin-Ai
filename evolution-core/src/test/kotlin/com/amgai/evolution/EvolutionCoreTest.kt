@@ -175,7 +175,10 @@ class EvolutionCoreTest {
             assertEquals(1, restored.size)
             assertEquals(original.skillId, restored.single().skillId)
             assertEquals(original.accumulatedOutcome, restored.single().accumulatedOutcome, 1e-6)
-            assertTrue(primary.readText(Charsets.UTF_8).contains(original.skillId))
+            assertTrue(primary.readText(Charsets.UTF_8).contains(
+                java.util.Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(original.skillId.toByteArray(Charsets.UTF_8))
+            ))
         } finally {
             tmp.deleteRecursively()
         }
