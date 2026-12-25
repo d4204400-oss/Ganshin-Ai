@@ -168,6 +168,43 @@ class ExperienceMemoryStoreTest {
     }
 
     @Test
+    fun `learned skill and source identifiers preserve delimiters and unicode`() {
+        val root = Files.createTempDirectory("amgai-skill-identifiers").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val original = LearnedSkillProgram(
+                skillId = "skill/one\tمرحلة",
+                gameId = "game/one;雪",
+                triggerSignature = 301L,
+                steps = listOf(LearnedSkillStep(
+                    action = ActionType.JUMP,
+                    expectedStateSignature = 301L,
+                    nextStateSignature = 302L
+                )),
+                accumulatedOutcome = 0.0,
+                sourceSkillId = "source;skill\t雪",
+                sourceGameId = "source/game\n世界",
+                derivedFromComposition = true,
+                derivedFromSkillId = "parent/one;雪",
+                secondaryDerivedFromSkillId = "parent\ttwo/雪",
+                contributingSkillIds = setOf("parent/one;雪")
+            )
+
+            store.saveLearnedSkillPrograms(listOf(original))
+            val restored = ExperienceMemoryStore(root).loadLearnedSkillPrograms().single()
+
+            assertEquals(original.skillId, restored.skillId)
+            assertEquals(original.gameId, restored.gameId)
+            assertEquals(original.sourceSkillId, restored.sourceSkillId)
+            assertEquals(original.sourceGameId, restored.sourceGameId)
+            assertEquals(original.derivedFromSkillId, restored.derivedFromSkillId)
+            assertEquals(original.secondaryDerivedFromSkillId, restored.secondaryDerivedFromSkillId)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `all fragment contributor identities survive snapshots beyond 64 entries`() {
         val root = Files.createTempDirectory("amgai-large-skill-memory").toFile()
         try {
