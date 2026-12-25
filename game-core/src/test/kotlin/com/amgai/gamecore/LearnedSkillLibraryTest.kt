@@ -2079,7 +2079,7 @@ class LearnedSkillLibraryTest {
         restored.restore(firstSnapshot)
         val recoveredSnapshot = restored.snapshot()
         val pending = recoveredSnapshot.single {
-            it.skillId.startsWith(LearnedSkillLibrary.PENDING_SNAPSHOT_PREFIX)
+            it.skillId.startsWith("__pending_route__")
         }
 
         assertEquals(3, pending.steps.size)
@@ -2094,7 +2094,7 @@ class LearnedSkillLibraryTest {
         val restoredAgain = LearnedSkillLibrary()
         restoredAgain.restore(recoveredSnapshot)
         val secondRecovery = restoredAgain.snapshot().single {
-            it.skillId.startsWith(LearnedSkillLibrary.PENDING_SNAPSHOT_PREFIX)
+            it.skillId.startsWith("__pending_route__")
         }
         assertEquals(pending.accumulatedOutcome, secondRecovery.accumulatedOutcome, 1e-6)
         assertEquals(pending.steps.map { it.measuredOutcomeSamples },
