@@ -255,7 +255,10 @@ class ExperienceMemoryStore(val rootDir: File) {
         val profileFile = File(gameDir(gameId), "profile.properties")
         val backupFile = File(profileFile.parentFile, profileBackupName)
         val primaryProps = readCompleteProfileProperties(profileFile)
-        val backupProps = if (primaryProps == null) readCompleteProfileProperties(backupFile) else null
+            ?.takeIf { decodeProfileGameId(it) == gameId }
+        val backupProps = if (primaryProps == null) {
+            readCompleteProfileProperties(backupFile)?.takeIf { decodeProfileGameId(it) == gameId }
+        } else null
         val props = primaryProps ?: backupProps
         if (backupProps != null) {
             runCatching { atomicWriteText(profileFile, backupFile.readText(Charsets.UTF_8)) }
@@ -356,7 +359,9 @@ class ExperienceMemoryStore(val rootDir: File) {
         val backup = File(dir, profileBackupName)
         if (file.exists()) {
             val previous = runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
-            if (previous != null && readCompleteProfileProperties(file) != null) {
+            if (previous != null && readCompleteProfileProperties(file)
+                    ?.let(::decodeProfileGameId) == mem.gameId
+            ) {
                 atomicWriteText(backup, previous)
             }
         }
@@ -374,6 +379,13 @@ class ExperienceMemoryStore(val rootDir: File) {
             "actionBias", "strategies", "mistakes", "routes"
         )
         if (!props.keys.containsAll(required)) return null
+        when (props["gameIdEncoding"]) {
+            null -> Unit // Legacy profiles store the raw game identifier.
+            "base64url-v1" -> if (runCatching {
+                    decodeBase64UrlUtf8(props["gameId"].orEmpty())
+                }.isFailure) return null
+            else -> return null
+        }
         when (props["profileTextListsEncoding"]) {
             null -> Unit // Legacy pipe-delimited profile lists remain readable.
             "base64url-list-v1" -> {
