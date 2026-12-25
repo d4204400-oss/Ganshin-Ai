@@ -154,12 +154,13 @@ internal fun combatEngagementBias(hostiles: List<EntityTrack>): FloatArray {
         .coerceIn(0f, 1f)
     val verticalAlignment = (1f - (kotlin.math.abs(verticalOffset) / 0.34f))
         .coerceIn(0f, 1f)
-    val aimAlignment = (0.35f + 0.65f * horizontalAlignment * verticalAlignment)
+    // Keep alignment as a modest modifier rather than letting an off-center
+    // distant target lose all attack preference before the policy can correct aim.
+    val aimAlignment = (0.80f + 0.20f * horizontalAlignment * verticalAlignment)
     val attackEvidence = evidenceStrength * combatMotionConfidence * aimAlignment
-    // Increase attack preference as the tracked target becomes more actionable
-    // at close range; keep approach preference strongest while it is still small.
-    // This remains a soft bias and does not remove any policy action.
-    val engagementReadiness = approach
+    // Small targets are still being approached; attack preference is strongest
+    // while a corroborated target remains at range and tapers as it fills the view.
+    val engagementReadiness = 1f - approach
     bias[ActionType.ATTACK_NORMAL.index] += (0.08f + 0.62f * engagementReadiness) * attackEvidence
     bias[ActionType.ATTACK_SKILL.index] += (0.03f + 0.28f * engagementReadiness) * attackEvidence
     return bias
