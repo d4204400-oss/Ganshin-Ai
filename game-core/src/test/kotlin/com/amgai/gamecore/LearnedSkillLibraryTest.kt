@@ -2017,6 +2017,31 @@ class LearnedSkillLibraryTest {
     }
 
     @Test
+    fun `active replay cursor larger than int range does not wrap to first action`() {
+        val program = LearnedSkillProgram(
+            skillId = "long_cursor_route",
+            gameId = "game_long_cursor",
+            triggerSignature = 10L,
+            steps = listOf(
+                LearnedSkillStep(ActionType.MOVE_EAST, expectedStateSignature = 10L),
+                LearnedSkillStep(ActionType.JUMP, expectedStateSignature = 20L)
+            ),
+            accumulatedOutcome = 0.0,
+            uses = 0L
+        )
+        val marker = program.copy(
+            skillId = "__active_replay__long_cursor_route",
+            steps = emptyList(),
+            uses = Long.MAX_VALUE,
+            sourceSkillId = program.skillId
+        )
+        val restored = LearnedSkillLibrary()
+        restored.restore(listOf(program, marker))
+
+        assertNull(restored.nextStep("game_long_cursor", 10L))
+    }
+
+    @Test
     fun `active replay recovery retries only the unmeasured dispatched step`() {
         val source = LearnedSkillLibrary()
         source.restore(listOf(LearnedSkillProgram(
