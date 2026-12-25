@@ -536,7 +536,6 @@ class ProgressionExplorationCoordinator(
         val reliable = trackedEntities.filter {
             it.missedFrames == 0 && it.ageFrames >= 2 && it.box.confidence >= 0.54f
         }
-        val cameraMotionLikely = scene?.cameraMotionLikely == true
         val hostileEntities = reliable.filter {
             // Ignore apparent actor motion on frames classified as camera movement.
             !cameraMotionLikely && it.motionEvidence > 0 &&
@@ -731,7 +730,7 @@ class ProgressionExplorationCoordinator(
         val bucket = (evidence.rewardSum * ROUTE_REWARD_SCALE).toInt()
         val marker = WORLD_PREFIX + "path_sequence:" + key.from + ":" +
             key.firstAction.index + ":" + key.middle + ":" + key.secondAction.index + ":" +
-            key.to + ":" + bucket + ":" + evidence.samples + ":v1
+            key.to + ":" + bucket + ":" + evidence.samples + ":v1"
         if (landmarkMarkers.add(marker)) pendingWorldMarkers.add(marker)
         trimSequenceEvidence()
     }
