@@ -198,7 +198,19 @@ class ProgressionExplorationCoordinator(
             activeObjective = latestQuestEvent.third
             activeObjectiveKey = null
             objectiveProgressTracker.reset()
-            objectiveProgress = null
+            val restoredProgress = questHistory.asSequence()
+                .mapNotNull { marker ->
+                    val parts = marker.removePrefix(QUEST_PREFIX).split(':')
+                    if (parts.size != 4 || parts[0] != "progress") return@mapNotNull null
+                    val epoch = parts[1].toIntOrNull() ?: return@mapNotNull null
+                    val current = parts[2].toIntOrNull() ?: return@mapNotNull null
+                    val target = parts[3].toIntOrNull() ?: return@mapNotNull null
+                    if (epoch != latestQuestEvent.first) return@mapNotNull null
+                    runCatching { QuestProgressSnapshot(current, target) }.getOrNull()
+                }
+                .lastOrNull()
+            objectiveProgress = restoredProgress
+            objectiveProgressTracker.restore(restoredProgress)
             objectiveConfidence = 0.68f
             objectiveStableFrames = REQUIRED_TEXT_FRAMES
         } else {
@@ -471,7 +483,13 @@ class ProgressionExplorationCoordinator(
         }
 
         if (activeObjective != null) {
+            val previousProgress = objectiveProgress
             objectiveProgress = objectiveProgressTracker.observe(lines)
+            if (objectiveProgress != null && objectiveProgress != previousProgress) {
+                val marker = QUEST_PREFIX + "progress:" + objectiveEpoch + ":" +
+                    objectiveProgress!!.current + ":" + objectiveProgress!!.target
+                if (questMarkers.add(marker)) pendingQuestMarkers.add(marker)
+            }
         }
 
         val completed = lines.any { line ->
