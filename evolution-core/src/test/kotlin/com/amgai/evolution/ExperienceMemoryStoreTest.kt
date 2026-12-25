@@ -454,4 +454,29 @@ class ExperienceMemoryStoreTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `game identifiers that sanitize identically keep isolated memory folders`() {
+        val root = Files.createTempDirectory("amgai-game-id-isolation").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val slashId = "game/one"
+            val underscoreId = "game_one"
+
+            val slashProfile = store.loadOrCreateProfile(slashId)
+            slashProfile.learnedStrategies.add("slash_game_strategy")
+            store.saveProfile(slashProfile)
+
+            val underscoreProfile = store.loadOrCreateProfile(underscoreId)
+            underscoreProfile.learnedStrategies.add("underscore_game_strategy")
+            store.saveProfile(underscoreProfile)
+
+            val reloaded = ExperienceMemoryStore(root)
+            assertEquals(listOf("slash_game_strategy"), reloaded.loadOrCreateProfile(slashId).learnedStrategies)
+            assertEquals(listOf("underscore_game_strategy"), reloaded.loadOrCreateProfile(underscoreId).learnedStrategies)
+            assertEquals(false, reloaded.gameDir(slashId).canonicalPath == reloaded.gameDir(underscoreId).canonicalPath)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
