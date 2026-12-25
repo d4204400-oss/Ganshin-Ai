@@ -439,6 +439,7 @@ class LearnedSkillLibrary {
             completedByTrigger.remove(TriggerKey(gameId, previous))
         }
 
+        var activeReplayDiverged = false
         val active = activeSkillByGame[gameId]?.let(programs::get)
         if (active != null) {
             val index = activeStepByGame[gameId] ?: 0
@@ -459,6 +460,10 @@ class LearnedSkillLibrary {
                 pendingReplayDispatchByGame[gameId] = true
                 return next
             }
+            // Do not let the just-diverged state fuzzy-match the same route's old
+            // trigger below. It is a new observation point from which exploration
+            // can learn an alternative, not permission to restart the stale sequence.
+            activeReplayDiverged = true
             val trigger = activeTriggerByGame[gameId] ?: active.triggerSignature
             finishMeasuredReplay(gameId, active.skillId)
             completedByTrigger.getOrPut(TriggerKey(gameId, trigger)) { mutableSetOf() }.add(active.skillId)
@@ -470,7 +475,7 @@ class LearnedSkillLibrary {
         val candidate = programs.values.asSequence().filter {
             it.gameId == gameId &&
                 (it.triggerSignature == legacyStateSignature ||
-                    (!leftCompletedTrigger &&
+                    (!activeReplayDiverged && !leftCompletedTrigger &&
                         visualSignatureDistance(it.triggerSignature, stateSignature) <= MAX_FUZZY_SIGNATURE_DISTANCE)) &&
                 it.steps.isNotEmpty() && it.skillId !in completed &&
                 (it.sourceSkillId == null || it.targetCalibrationSamples > 0L) &&
