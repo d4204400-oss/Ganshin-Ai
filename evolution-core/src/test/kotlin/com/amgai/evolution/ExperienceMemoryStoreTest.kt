@@ -862,6 +862,25 @@ class ExperienceMemoryStoreTest {
 
 
     @Test
+    fun `game discovery tolerates malformed encoded profile IDs`() {
+        val root = Files.createTempDirectory("amgai-malformed-profile-id").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val profile = store.loadOrCreateProfile("game/with/slashes")
+            store.saveProfile(profile)
+            val directory = store.gameDir(profile.gameId)
+            val profileFile = directory.resolve("profile.properties")
+            profileFile.writeText(
+                profileFile.readText().replaceFirst(Regex("(?m)^gameId=.*$"), "gameId=%%%")
+            )
+
+            assertEquals(listOf(directory.name), store.listKnownGames())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `encoded profile ownership survives legacy folder migration`() {
         val root = Files.createTempDirectory("amgai-profile-owner-migration").toFile()
         try {
