@@ -401,4 +401,31 @@ class AmgaiCoreTest {
             tmp.delete()
         }
     }
+
+    @Test
+    fun `optional engine memory budget rejects allocations beyond the exact limit`() {
+        val firstId = "test-budget-engine-first"
+        val secondId = "test-budget-engine-second"
+        ModelEngineRegistry.unloadOptionalEngine(firstId)
+        ModelEngineRegistry.unloadOptionalEngine(secondId)
+        try {
+            ModelEngineRegistry.acquireOptionalEngine(firstId, estimatedRamMb = 1024, maxBudgetMb = 1024) {
+                "first"
+            }
+            var secondFactoryCalled = false
+            val rejected = runCatching {
+                ModelEngineRegistry.acquireOptionalEngine(secondId, estimatedRamMb = 1, maxBudgetMb = 1024) {
+                    secondFactoryCalled = true
+                    "second"
+                }
+            }.isFailure
+
+            assertEquals(true, rejected)
+            assertEquals(false, secondFactoryCalled)
+            assertEquals(1024, ModelEngineRegistry.totalEstimatedRamMb())
+        } finally {
+            ModelEngineRegistry.unloadOptionalEngine(secondId)
+            ModelEngineRegistry.unloadOptionalEngine(firstId)
+        }
+    }
 }
