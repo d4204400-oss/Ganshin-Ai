@@ -154,7 +154,9 @@ class LearnedSkillLibrary {
                 // buildProgram copies measured step sums/counts without recounting them.
                 val history = restoredSteps.mapIndexed { index, observed ->
                     if (index == restoredSteps.lastIndex) {
-                        val precedingOutcome = restoredSteps.dropLast(1).sumOf { it.outcome }
+                        val precedingOutcome = restoredSteps.dropLast(1).fold(0.0) { total, observed ->
+                    addFinite(total, observed.outcome)
+                }
                         observed.copy(
                             outcome = (item.accumulatedOutcome.takeIf { it.isFinite() } ?: 0.0) -
                                 precedingOutcome
@@ -1133,8 +1135,7 @@ class LearnedSkillLibrary {
                 )
                 programs[fragmentId] = existing.copy(
                     steps = listOf(mergedExistingStep),
-                    inheritedPriorOutcome = (existing.inheritedPriorOutcome + inherited)
-                        .takeIf { it.isFinite() } ?: existing.inheritedPriorOutcome,
+                    inheritedPriorOutcome = addFinite(existing.inheritedPriorOutcome, inherited),
                     contributingSkillIds = contributors,
                     updatedAtMs = System.currentTimeMillis()
                 )
