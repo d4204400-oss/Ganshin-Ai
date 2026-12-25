@@ -42,6 +42,9 @@ class GameAccessibilityService : AccessibilityService() {
             private set
 
         @Volatile
+        private var gestureGeneration: Long = 0L
+
+        @Volatile
         var lastGestureCompleted: Boolean = true
             private set
 
@@ -58,6 +61,8 @@ class GameAccessibilityService : AccessibilityService() {
             val elapsed = SystemClock.elapsedRealtime() - gestureStartedElapsedMs
             if (elapsed > GESTURE_WATCHDOG_MS) {
                 isGestureInFlight = false
+                gestureGeneration++
+                lastGestureCompleted = false
                 lastGestureError = "تعذر استلام رد الإيماءة خلال ${elapsed}ms — تم التحرير التلقائي"
                 return false
             }
@@ -119,6 +124,7 @@ class GameAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
+        gestureGeneration++
         isGestureInFlight = false
         lastGestureError = "تمت مقاطعة خدمة إمكانية الوصول من النظام"
         AmgaiRuntime.accessibilityConnected = false
@@ -129,6 +135,7 @@ class GameAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
+        gestureGeneration++
         isGestureInFlight = false
         AmgaiRuntime.accessibilityConnected = false
         super.onDestroy()
@@ -253,8 +260,10 @@ class GameAccessibilityService : AccessibilityService() {
         isGestureInFlight = true
         lastGestureCompleted = false
         gestureStartedElapsedMs = SystemClock.elapsedRealtime()
+        val gestureToken = ++gestureGeneration
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
+                if (gestureToken != gestureGeneration) return
                 isGestureInFlight = false
                 lastGestureCompleted = true
                 lastGestureError = null
@@ -262,14 +271,16 @@ class GameAccessibilityService : AccessibilityService() {
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
+                if (gestureToken != gestureGeneration) return
                 isGestureInFlight = false
                 lastGestureCompleted = false
                 lastGestureError = "تم إلغاء الإيماءة (${action.labelAr}) من نظام Android أو اللعبة"
             }
         }, callbackHandler)
 
-        if (!accepted) {
+        if (!accepted && gestureToken == gestureGeneration) {
             isGestureInFlight = false
+            lastGestureCompleted = false
             lastGestureError = "رفض النظام إرسال الإيماءة (${action.labelAr})"
         }
         return accepted
