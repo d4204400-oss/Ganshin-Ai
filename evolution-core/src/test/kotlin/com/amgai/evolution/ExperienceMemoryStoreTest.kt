@@ -702,6 +702,44 @@ class ExperienceMemoryStoreTest {
     }
 
     @Test
+    fun `episode audit recovery ignores unknown and extra-column rows`() {
+        val root = Files.createTempDirectory("amgai-episode-audit-schema").toFile()
+        try {
+            val shared = root.resolve("shared")
+            shared.mkdirs()
+            val header = "ts\\ttype\\tgameId\\tstep\\twDelta\\tloss\\treward\\tnote\\tgameIdEncoding"
+            val note = "episode_7_b64:c3RhYmxlX2VwaXNvZGVfcmV0cnlfNw"
+            val unknown = "100\\tEXPERIENCE_STORAGE\\tZ2Vuc2hpbl9pbXBhY3Q\\t7\\t0.0\\t0.0\\t2.5\\t$note\\taudit-game-id-base64url-v99"
+            val extra = "101\\tEXPERIENCE_STORAGE\\tZ2Vuc2hpbl9pbXBhY3Q\\t7\\t0.0\\t0.0\\t2.5\\t$note\\taudit-game-id-base64url-v1\\textra"
+            root.resolve("shared/learning_audit.tsv").writeText("$header\\n$unknown\\n$extra\\n")
+
+            val record = EpisodeRecord(
+                timestampMs = 1_735_000_000_000L,
+                gameId = "genshin_impact",
+                episodeIndex = 7,
+                totalReward = 2.5,
+                extrinsicReward = 1.5,
+                intrinsicReward = 1.0,
+                explorationCoverage = 0.4f,
+                enemiesDefeated = 2,
+                itemsCollected = 3,
+                puzzlesSolved = 1,
+                stuckEvents = 0,
+                steps = 12,
+                loss = 0.02,
+                weightDelta = 0.001,
+                learningType = LearningEventType.EXPERIENCE_STORAGE,
+                episodeId = "stable_episode_retry_7"
+            )
+
+            assertEquals(true, ExperienceMemoryStore(root).recordEpisode(record))
+            assertEquals(4, root.resolve("shared/learning_audit.tsv").readLines().size)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `audit game identifiers preserve delimiters and unicode while reading legacy rows`() {
         val root = Files.createTempDirectory("amgai-audit-game-identifiers").toFile()
         try {
