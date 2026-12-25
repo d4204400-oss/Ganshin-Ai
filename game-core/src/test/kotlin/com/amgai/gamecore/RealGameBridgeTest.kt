@@ -14,6 +14,32 @@ import kotlin.random.Random
 class RealGameBridgeTest {
 
     @Test
+    fun `novelty requires the same new scene across two fresh observations`() {
+        val tracker = NoveltyConfirmationTracker()
+        assertFalse(tracker.observe(101L, true, 0.08f, alreadyVisited = false))
+        assertTrue(tracker.observe(101L, true, 0.004f, alreadyVisited = false))
+        assertFalse(tracker.observe(101L, true, 0.08f, alreadyVisited = true))
+    }
+
+    @Test
+    fun `stale frames and changing signatures cannot confirm novelty`() {
+        val tracker = NoveltyConfirmationTracker()
+        assertFalse(tracker.observe(201L, true, 0.08f, alreadyVisited = false))
+        assertFalse(tracker.observe(201L, false, 0.08f, alreadyVisited = false))
+        assertFalse(tracker.observe(202L, true, 0.08f, alreadyVisited = false))
+        assertFalse(tracker.observe(203L, true, 0.08f, alreadyVisited = false))
+        assertTrue(tracker.observe(203L, true, 0.001f, alreadyVisited = false))
+    }
+
+    @Test
+    fun `small first frame changes do not start a novelty candidate`() {
+        val tracker = NoveltyConfirmationTracker()
+        assertFalse(tracker.observe(301L, true, 0.020f, alreadyVisited = false))
+        assertFalse(tracker.observe(301L, true, Float.NaN, alreadyVisited = false))
+        assertFalse(tracker.observe(301L, true, 0.08f, alreadyVisited = true))
+    }
+
+    @Test
     fun `context discourages combat without a confirmed target and favors interaction cues softly`() {
         val frame = FrameBuffer(24, 16, IntArray(24 * 16))
         val scene = SceneAnalyzer().analyze(frame)
