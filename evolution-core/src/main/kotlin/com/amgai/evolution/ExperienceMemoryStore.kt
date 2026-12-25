@@ -882,6 +882,16 @@ class ExperienceMemoryStore(val rootDir: File) {
     }
 
     /** Crash-recovery journal for the currently accumulating real-game episode. */
+    private fun encodeSessionField(value: String): String =
+        "b64:" + Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(value.toByteArray(Charsets.UTF_8))
+
+    /** Accepts pre-encoding journal fields for backward compatibility. */
+    private fun decodeSessionField(value: String): String =
+        if (value.startsWith("b64:")) {
+            String(Base64.getUrlDecoder().decode(value.removePrefix("b64:")), Charsets.UTF_8)
+        } else value
+
     @Synchronized
     fun saveActiveSession(snapshot: ActiveGameSessionSnapshot?) {
         if (snapshot == null || snapshot.pendingSteps <= 0) {
@@ -894,13 +904,13 @@ class ExperienceMemoryStore(val rootDir: File) {
         atomicWriteText(
             activeSessionFile,
             listOf(
-                sanitizeField(snapshot.gameId),
+                encodeSessionField(snapshot.gameId),
                 snapshot.pendingExtrinsicReward.toString(),
                 snapshot.pendingIntrinsicReward.toString(),
                 snapshot.pendingSteps.toString(),
                 snapshot.pendingStuckEvents.toString(),
                 snapshot.savedAtMs.toString(),
-                sanitizeField(snapshot.sessionId)
+                encodeSessionField(snapshot.sessionId)
             ).joinToString("\t") + "\n"
         )
     }
@@ -917,7 +927,11 @@ class ExperienceMemoryStore(val rootDir: File) {
             val stuck = fields[4].toInt()
             val savedAt = fields[5].toLong()
             if (!ext.isFinite() || !intr.isFinite() || steps <= 0 || stuck < 0) return@runCatching null
-            ActiveGameSessionSnapshot(fields[0], ext, intr, steps, stuck, savedAt, fields.getOrNull(6)?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString())
+            ActiveGameSessionSnapshot(
+                decodeSessionField(fields[0]), ext, intr, steps, stuck, savedAt,
+                fields.getOrNull(6)?.takeIf { it.isNotBlank() }?.let(::decodeSessionField)
+                    ?: java.util.UUID.randomUUID().toString()
+            )
         }.getOrNull()
     }
 
