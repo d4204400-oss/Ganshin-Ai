@@ -1,8 +1,10 @@
 name: Build Android APK
 
 on:
-  # APK generation stays manual until the Genshin-AI project is complete
-  # and the user explicitly approves an APK build.
+  # Build a downloadable APK from the completed feature branch.
+  push:
+    branches:
+      - feature/open-ended-skill-learning
   workflow_dispatch:
 
 permissions:
