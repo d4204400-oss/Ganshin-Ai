@@ -904,6 +904,7 @@ class ExperienceMemoryStore(val rootDir: File) {
         atomicWriteText(
             activeSessionFile,
             listOf(
+                "v2",
                 encodeSessionField(snapshot.gameId),
                 snapshot.pendingExtrinsicReward.toString(),
                 snapshot.pendingIntrinsicReward.toString(),
@@ -919,19 +920,21 @@ class ExperienceMemoryStore(val rootDir: File) {
     fun loadActiveSession(): ActiveGameSessionSnapshot? {
         if (!activeSessionFile.exists()) return null
         val fields = activeSessionFile.readText().trim().split('\t')
-        if (fields.size !in 6..7 || fields[0].isBlank()) return null
+        val version2 = fields.firstOrNull() == "v2"
+        val offset = if (version2) 1 else 0
+        if (fields.size - offset !in 6..7 || fields[offset].isBlank()) return null
         return runCatching {
-            val ext = fields[1].toDouble()
-            val intr = fields[2].toDouble()
-            val steps = fields[3].toInt()
-            val stuck = fields[4].toInt()
-            val savedAt = fields[5].toLong()
-            if (!ext.isFinite() || !intr.isFinite() || steps <= 0 || stuck < 0) return@runCatching null
-            ActiveGameSessionSnapshot(
-                decodeSessionField(fields[0]), ext, intr, steps, stuck, savedAt,
-                fields.getOrNull(6)?.takeIf { it.isNotBlank() }?.let(::decodeSessionField)
-                    ?: java.util.UUID.randomUUID().toString()
-            )
+            val gameId = if (version2) decodeSessionField(fields[offset]) else fields[offset]
+            val ext = fields[offset + 1].toDouble()
+            val intr = fields[offset + 2].toDouble()
+            val steps = fields[offset + 3].toInt()
+            val stuck = fields[offset + 4].toInt()
+            val savedAt = fields[offset + 5].toLong()
+            if (gameId.isBlank() || !ext.isFinite() || !intr.isFinite() || steps <= 0 || stuck < 0) return@runCatching null
+            val sessionId = fields.getOrNull(offset + 6)?.takeIf { it.isNotBlank() }?.let {
+                if (version2) decodeSessionField(it) else it
+            } ?: java.util.UUID.randomUUID().toString()
+            ActiveGameSessionSnapshot(gameId, ext, intr, steps, stuck, savedAt, sessionId)
         }.getOrNull()
     }
 
