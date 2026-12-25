@@ -944,6 +944,40 @@ class ExperienceMemoryStoreTest {
     }
 
     @Test
+    fun `profile snapshots cannot be loaded or backed up under another game ID`() {
+        val root = Files.createTempDirectory("amgai-profile-identity").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val source = store.loadOrCreateProfile("game_b")
+            source.learnedStrategies.add("belongs_to_game_b")
+            store.saveProfile(source)
+
+            val targetDirectory = root.resolve("games/game_a")
+            targetDirectory.mkdirs()
+            targetDirectory.resolve("profile.properties").writeText(
+                root.resolve("games/game_b/profile.properties").readText()
+            )
+
+            val isolatedStore = ExperienceMemoryStore(root)
+            val target = isolatedStore.loadOrCreateProfile("game_a")
+            assertEquals(emptyList<String>(), target.learnedStrategies)
+            target.learnedStrategies.add("belongs_to_game_a")
+            isolatedStore.saveProfile(target)
+
+            assertEquals(
+                false,
+                targetDirectory.resolve("profile.properties.bak").exists()
+            )
+            assertEquals(
+                listOf("belongs_to_game_a"),
+                ExperienceMemoryStore(root).loadOrCreateProfile("game_a").learnedStrategies
+            )
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `partially corrupt profile restores the previous complete profile snapshot`() {
         val root = Files.createTempDirectory("amgai-profile-backup").toFile()
         try {
