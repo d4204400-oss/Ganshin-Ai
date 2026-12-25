@@ -41,8 +41,8 @@ class ExperienceMemoryStoreTest {
             shared.mkdirs()
             val file = shared.resolve("skills.tsv")
             file.writeText(
-                "legacy_skill\\tمهارة قديمة\\tlegacy_game\\t0.5\\t100\\n" +
-                    "unknown_skill\\tمهارة مجهولة\\tunknown_game\\t0.6\\t101\\tshared-skill-ids-base64url-v99\\n"
+                "legacy_skill\tمهارة قديمة\tlegacy_game\t0.5\t100\n" +
+                    "unknown_skill\tمهارة مجهولة\tunknown_game\t0.6\t101\tshared-skill-ids-base64url-v99\n"
             )
 
             val restored = ExperienceMemoryStore(root).loadSharedSkills()
@@ -71,7 +71,7 @@ class ExperienceMemoryStoreTest {
             )
             store.saveControlBindings("genshin_impact", mapOf(ActionType.JUMP to binding))
             val file = root.resolve("games/genshin_impact/controls.tsv")
-            file.appendText("JUMP\\t0.4\\t0.5\\t0.0\\t0.0\\t120\\t0.2\\t4\\tunknown-column\\n")
+            file.appendText("JUMP\t0.4\t0.5\t0.0\t0.0\t120\t0.2\t4\tunknown-column\n")
 
             val restored = ExperienceMemoryStore(root).loadControlBindings("genshin_impact")
 
