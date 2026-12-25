@@ -1142,4 +1142,41 @@ class ExperienceMemoryStoreTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun `episode counters saturate instead of wrapping during recording and recovery`() {
+        val root = Files.createTempDirectory("amgai-episode-counter-saturation").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            fun record(id: String, index: Int, count: Int) = EpisodeRecord(
+                timestampMs = 1_735_000_000_000L + index,
+                gameId = "genshin_impact",
+                episodeIndex = index,
+                totalReward = 1.0,
+                extrinsicReward = 1.0,
+                intrinsicReward = 0.0,
+                explorationCoverage = 0.5f,
+                enemiesDefeated = count,
+                itemsCollected = count,
+                puzzlesSolved = count,
+                stuckEvents = 0,
+                steps = 1,
+                loss = 0.0,
+                weightDelta = 0.0,
+                learningType = LearningEventType.EXPERIENCE_STORAGE,
+                episodeId = id
+            )
+
+            assertEquals(true, store.recordEpisode(record("counter-max", 1, Int.MAX_VALUE)))
+            assertEquals(true, store.recordEpisode(record("counter-next", 2, 1)))
+
+            val restored = ExperienceMemoryStore(root).loadOrCreateProfile("genshin_impact")
+            assertEquals(2, restored.episodesPlayed)
+            assertEquals(Int.MAX_VALUE, restored.totalEnemiesDefeated)
+            assertEquals(Int.MAX_VALUE, restored.totalItemsCollected)
+            assertEquals(Int.MAX_VALUE, restored.totalPuzzlesSolved)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
