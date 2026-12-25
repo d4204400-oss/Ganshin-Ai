@@ -767,6 +767,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                 out.writeLong(baseTrainSteps)
                 out.writeInt(transitions.size)
                 transitions.forEach { t ->
+                    validatePendingTransition(t)
                     writeFloatArray(out, t.obs.visualGrid)
                     writeFloatArray(out, t.obs.telemetry)
                     out.writeInt(t.actionIndex)
@@ -818,10 +819,25 @@ class ExperienceMemoryStore(val rootDir: File) {
                 val temperature = input.readFloat()
                 val continuousActive = input.readBoolean()
                 Transition(obs, action, logProb, continuous, value, extrinsic, intrinsic,
-                    done, nextObs, hidden, probs, temperature, continuousActive)
+                    done, nextObs, hidden, probs, temperature, continuousActive).also(::validatePendingTransition)
             }
             require(input.read() == -1) { "Unexpected trailing data in pending trajectory journal." }
             PendingPolicyBatch(baseTrainSteps, rows)
+        }
+    }
+
+    private fun validatePendingTransition(transition: Transition) {
+        require(transition.actionIndex in 0 until ActionType.COUNT) { "Invalid pending policy action index." }
+        require(
+            transition.logProb.isFinite() &&
+                transition.value.isFinite() &&
+                transition.extrinsicReward.isFinite() &&
+                transition.intrinsicReward.isFinite() &&
+                transition.policyTemperature.isFinite()
+        ) { "Pending policy transition contains a non-finite scalar." }
+        require(transition.policyTemperature > 0f) { "Pending policy temperature must be positive." }
+        require(transition.behaviorProbs.size == ActionType.COUNT) {
+            "Pending policy behavior distribution does not match the current action space."
         }
     }
 
