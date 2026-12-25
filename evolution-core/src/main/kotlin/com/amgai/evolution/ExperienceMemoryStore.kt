@@ -202,6 +202,15 @@ class ExperienceMemoryStore(val rootDir: File) {
         } else value
     }
 
+    private fun encodeAuditGameId(gameId: String): String =
+        Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(gameId.toByteArray(Charsets.UTF_8))
+
+    private fun decodeAuditGameId(value: String, marker: String?): String =
+        if (marker == "audit-game-id-base64url-v1") {
+            String(Base64.getUrlDecoder().decode(value), Charsets.UTF_8)
+        } else value
+
     private fun incrementSampleCount(value: Long): Long =
         if (value >= Long.MAX_VALUE) Long.MAX_VALUE else (value + 1L).coerceAtLeast(0L)
 
@@ -511,7 +520,9 @@ class ExperienceMemoryStore(val rootDir: File) {
         val lines = if (auditLog.exists()) auditLog.readLines() else emptyList()
         val exists = lines.drop(1).any { line ->
             val fields = line.split('\t')
-            fields.size >= 8 && fields[2] == sanitizeField(record.gameId) &&
+            fields.size >= 8 && runCatching {
+                decodeAuditGameId(fields[2], fields.getOrNull(8)) == record.gameId
+            }.getOrDefault(false) &&
                 (fields[7] == note || fields[7] == legacyNote)
         }
         if (exists) return
@@ -521,9 +532,10 @@ class ExperienceMemoryStore(val rootDir: File) {
         val safeReward = if (record.totalReward.isFinite()) record.totalReward else 0.0
         val row = String.format(
             Locale.US,
-            "%d\t%s\t%s\t%d\t%.6f\t%.5f\t%.4f\t%s\n",
-            record.timestampMs, record.learningType.name, sanitizeField(record.gameId),
-            record.episodeIndex.toLong(), safeDelta, safeLoss, safeReward, note
+            "%d\t%s\t%s\t%d\t%.6f\t%.5f\t%.4f\t%s\t%s\n",
+            record.timestampMs, record.learningType.name, encodeAuditGameId(record.gameId),
+            record.episodeIndex.toLong(), safeDelta, safeLoss, safeReward, note,
+            "audit-game-id-base64url-v1"
         )
         val content = if (lines.isEmpty()) header else auditLog.readText()
         atomicWriteText(auditLog, content + row)
@@ -627,10 +639,10 @@ class ExperienceMemoryStore(val rootDir: File) {
         auditLog.appendText(
             String.format(
                 Locale.US,
-                "%d\t%s\t%s\t%d\t%.6f\t%.5f\t%.4f\t%s\n",
-                event.timestampMs, event.type.name, sanitizeField(event.gameId), event.step,
+                "%d\t%s\t%s\t%d\t%.6f\t%.5f\t%.4f\t%s\t%s\n",
+                event.timestampMs, event.type.name, encodeAuditGameId(event.gameId), event.step,
                 safeDelta, safeLoss, safeReward,
-                sanitizeField(event.note)
+                sanitizeField(event.note), "audit-game-id-base64url-v1"
             )
         )
     }
@@ -648,7 +660,7 @@ class ExperienceMemoryStore(val rootDir: File) {
                     LearningAuditRecord(
                         timestampMs = p[0].toLong(),
                         type = LearningEventType.valueOf(p[1]),
-                        gameId = p[2],
+                        gameId = decodeAuditGameId(p[2], p.getOrNull(8)),
                         step = p[3].toLong(),
                         weightL2Delta = p[4].toDouble(),
                         loss = p[5].toDouble(),
