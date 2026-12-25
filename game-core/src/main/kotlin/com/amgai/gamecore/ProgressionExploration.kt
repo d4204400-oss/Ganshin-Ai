@@ -102,7 +102,8 @@ data class GameplayGuidance(
     val actionBias: FloatArray = FloatArray(ActionType.COUNT),
     val activeObjective: QuestObjectiveKind? = null,
     val objectiveConfidence: Float = 0f,
-    val explorationEnabled: Boolean = true
+    val explorationEnabled: Boolean = true,
+    val objectiveProgress: QuestProgressSnapshot? = null
 )
 
 /**
@@ -136,6 +137,8 @@ class ProgressionExplorationCoordinator(
     private var repeatedWorldFrames = 0
     private var activeObjective: QuestObjectiveKind? = null
     private var activeObjectiveKey: String? = null
+    private val objectiveProgressTracker = QuestProgressTracker()
+    private var objectiveProgress: QuestProgressSnapshot? = null
     private var objectiveEpoch = 0
     private var objectiveConfidence = 0f
     private var targetHorizontalOffset: Float? = null
@@ -194,11 +197,15 @@ class ProgressionExplorationCoordinator(
         if (latestQuestEvent != null && !latestQuestEvent.second) {
             activeObjective = latestQuestEvent.third
             activeObjectiveKey = null
+            objectiveProgressTracker.reset()
+            objectiveProgress = null
             objectiveConfidence = 0.68f
             objectiveStableFrames = REQUIRED_TEXT_FRAMES
         } else {
             activeObjective = null
             activeObjectiveKey = null
+            objectiveProgressTracker.reset()
+            objectiveProgress = null
             objectiveConfidence = 0f
             objectiveStableFrames = 0
         }
@@ -385,7 +392,8 @@ class ProgressionExplorationCoordinator(
             actionBias = bias,
             activeObjective = activeObjective,
             objectiveConfidence = objectiveConfidence.coerceIn(0f, 1f),
-            explorationEnabled = true
+            explorationEnabled = true,
+            objectiveProgress = objectiveProgress
         )
     }
 
@@ -433,6 +441,8 @@ class ProgressionExplorationCoordinator(
             if (activeObjectiveMissingFrames >= OBJECTIVE_MISSING_FRAMES_TO_CLEAR) {
                 activeObjective = null
                 activeObjectiveKey = null
+                objectiveProgressTracker.reset()
+                objectiveProgress = null
                 objectiveConfidence = 0f
                 objectiveStableFrames = 0
                 activeObjectiveMissingFrames = 0
@@ -450,12 +460,18 @@ class ProgressionExplorationCoordinator(
                 objectiveEpoch++
                 activeObjective = kind
                 activeObjectiveKey = key
+                objectiveProgressTracker.reset()
+                objectiveProgress = null
                 activeObjectiveMissingFrames = 0
                 val marker = QUEST_PREFIX + "active:" + objectiveEpoch + ":" + kind.name.lowercase(Locale.ROOT)
                 if (questMarkers.add(marker)) pendingQuestMarkers.add(marker)
             }
             objectiveStableFrames = count
             objectiveConfidence = (0.58f + count.coerceAtMost(5) * 0.07f).coerceAtMost(0.93f)
+        }
+
+        if (activeObjective != null) {
+            objectiveProgress = objectiveProgressTracker.observe(lines)
         }
 
         val completed = lines.any { line ->
@@ -466,6 +482,8 @@ class ProgressionExplorationCoordinator(
             if (questMarkers.add(marker)) pendingQuestMarkers.add(marker)
             activeObjective = null
             activeObjectiveKey = null
+            objectiveProgressTracker.reset()
+            objectiveProgress = null
             objectiveConfidence = 0f
             objectiveStableFrames = 0
             activeObjectiveMissingFrames = 0
