@@ -1,10 +1,7 @@
 name: Build Android APK
 
 on:
-  # Build a downloadable APK from the completed feature branch.
-  push:
-    branches:
-      - feature/open-ended-skill-learning
+  # APK builds are intentionally manual until the project is complete and approved.
   workflow_dispatch:
 
 permissions:
