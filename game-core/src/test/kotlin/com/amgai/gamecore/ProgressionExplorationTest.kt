@@ -1199,4 +1199,48 @@ class ProgressionExplorationTest {
         assertTrue(guidance.actionBias[ActionType.MOVE_WEST.index] > -0.08f)
     }
 
+    @Test
+    fun questProgressParserReadsSlashAndOfCounters() {
+        assertEquals(QuestProgressSnapshot(2, 5), QuestProgressParser.parse("Collect items 2/5"))
+        assertEquals(QuestProgressSnapshot(3, 7), QuestProgressParser.parse("Collect items 3 of 7"))
+    }
+
+    @Test
+    fun questProgressParserNormalizesArabicIndicDigitsAndRejectsInvalidCounters() {
+        assertEquals(QuestProgressSnapshot(2, 5), QuestProgressParser.parse("اجمع العناصر ٢/٥"))
+        assertEquals(QuestProgressSnapshot(4, 8), QuestProgressParser.parse("اجمع العناصر ۴/۸"))
+        assertNull(QuestProgressParser.parse("Collect items 6/5"))
+        assertNull(QuestProgressParser.parse("Adventure Rank 35"))
+        assertNull(QuestProgressParser.parse("Collect items 1/0"))
+    }
+
+    @Test
+    fun questProgressTrackerRequiresRepeatedFramesAndSurvivesBriefOcrDropout() {
+        val tracker = QuestProgressTracker()
+        val box = NormalizedBox(0f, 0f, 1f, 1f, "quest_text", 0.95f)
+        val first = listOf(RecognizedText("Collect 2/5", box, 0.95f))
+        val updated = listOf(RecognizedText("Collect 3/5", box, 0.95f))
+
+        assertNull(tracker.observe(first))
+        assertEquals(QuestProgressSnapshot(2, 5), tracker.observe(first))
+        assertEquals(QuestProgressSnapshot(2, 5), tracker.observe(emptyList()))
+        assertNull(tracker.observe(updated))
+        assertEquals(QuestProgressSnapshot(3, 5), tracker.observe(updated))
+    }
+
+    @Test
+    fun coordinatorExposesStableObjectiveProgressToGameplayGuidance() {
+        val coordinator = ProgressionExplorationCoordinator()
+        val box = NormalizedBox(0f, 0f, 1f, 1f, "quest_text", 0.95f)
+        val frame = listOf(RecognizedText("Collect 3 apples 1/3", box, 0.95f))
+
+        coordinator.observe(frame, 100L, null, null)
+        coordinator.observe(frame, 200L, null, null)
+        assertNull(coordinator.guidance().objectiveProgress)
+        coordinator.observe(frame, 300L, null, null)
+
+        assertEquals(QuestObjectiveKind.COLLECT, coordinator.guidance().activeObjective)
+        assertEquals(QuestProgressSnapshot(1, 3), coordinator.guidance().objectiveProgress)
+    }
+
 }
