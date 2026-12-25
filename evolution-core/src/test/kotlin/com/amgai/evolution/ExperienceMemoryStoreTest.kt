@@ -34,6 +34,29 @@ class ExperienceMemoryStoreTest {
     }
 
     @Test
+    fun `shared skill loader accepts legacy rows and rejects unknown format markers`() {
+        val root = Files.createTempDirectory("amgai-shared-skill-format").toFile()
+        try {
+            val shared = root.resolve("shared")
+            shared.mkdirs()
+            val file = shared.resolve("skills.tsv")
+            file.writeText(
+                "legacy_skill\\tمهارة قديمة\\tlegacy_game\\t0.5\\t100\\n" +
+                    "unknown_skill\\tمهارة مجهولة\\tunknown_game\\t0.6\\t101\\tshared-skill-ids-base64url-v99\\n"
+            )
+
+            val restored = ExperienceMemoryStore(root).loadSharedSkills()
+
+            assertEquals(
+                listOf(SharedSkillDescriptor("legacy_skill", "مهارة قديمة", "legacy_game", 0.5, 100L)),
+                restored
+            )
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `pending policy journal round trips a complete batch and checkpoint marker`() {
         val root = Files.createTempDirectory("amgai-pending-policy-batch").toFile()
         try {
