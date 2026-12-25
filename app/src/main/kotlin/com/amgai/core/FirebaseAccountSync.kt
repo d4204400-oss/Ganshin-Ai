@@ -144,6 +144,7 @@ class FirebaseAccountSync(private val context: Context) {
         val pending = File(context.filesDir, PENDING_RESTORE_FILE)
         val temporary = File(context.filesDir, "$PENDING_RESTORE_FILE.download")
         val previous = File(context.filesDir, "$PENDING_RESTORE_FILE.previous")
+        val hadPendingRestore = pending.exists()
         var previousMoved = false
         try {
             FileOutputStream(temporary).use { output ->
@@ -185,6 +186,10 @@ class FirebaseAccountSync(private val context: Context) {
             if (previousMoved) {
                 pending.delete()
                 previous.renameTo(pending)
+            } else if (!hadPendingRestore) {
+                // A failed copy fallback may have left a partial new pending archive.
+                // Remove it so startup cannot repeatedly attempt to restore corrupt data.
+                pending.delete()
             }
             throw error
         }
