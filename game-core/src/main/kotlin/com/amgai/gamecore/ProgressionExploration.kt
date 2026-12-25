@@ -565,7 +565,11 @@ class ProgressionExplorationCoordinator(
             QuestObjectiveKind.INVESTIGATE -> setOf("salient_object", "chest_or_reward", "energy_or_portal")
             else -> KNOWN_LANDMARK_LABELS + setOf("resource_candidate", "collectible_candidate")
         }
-        val targetCandidates = reliable.filter { it.box.label in desiredLabels }
+        val targetCandidates = if (activeObjective == QuestObjectiveKind.DEFEAT) {
+            hostileEntities
+        } else {
+            reliable.filter { it.box.label in desiredLabels }
+        }
         // Resource discovery is a background world-learning signal, not something
         // that should depend on the current quest text. Keep it independent from
         // target selection so exploration can remember harvestables before a
