@@ -53,6 +53,60 @@ internal fun recoveryProgressReward(
     return (obstacleRelief * 4.0f).coerceIn(0.0f, 0.8f)
 }
 
+/**
+ * Confirms a newly reached visual state across consecutive fresh observations before
+ * granting novelty credit. A single changed frame can be an animation or camera effect;
+ * a repeated coarse signature is stronger evidence that the scene actually settled.
+ */
+internal class NoveltyConfirmationTracker(
+    private val requiredObservations: Int = 2,
+    private val minimumInitialVisualDelta: Float = 0.020f
+) {
+    private var candidateSignature: Long? = null
+    private var candidateObservations = 0
+
+    init {
+        require(requiredObservations >= 2) { "Novelty confirmation requires at least two observations." }
+        require(minimumInitialVisualDelta.isFinite() && minimumInitialVisualDelta >= 0f) {
+            "Minimum novelty visual delta must be finite and non-negative."
+        }
+    }
+
+    @Synchronized
+    fun reset() {
+        candidateSignature = null
+        candidateObservations = 0
+    }
+
+    @Synchronized
+    fun observe(
+        signature: Long,
+        frameFresh: Boolean,
+        visualDelta: Float,
+        alreadyVisited: Boolean
+    ): Boolean {
+        if (!frameFresh || alreadyVisited) {
+            reset()
+            return false
+        }
+
+        if (candidateSignature == signature) {
+            candidateObservations++
+        } else {
+            if (!visualDelta.isFinite() || visualDelta <= minimumInitialVisualDelta) {
+                reset()
+                return false
+            }
+            candidateSignature = signature
+            candidateObservations = 1
+        }
+
+        if (candidateObservations < requiredObservations) return false
+        reset()
+        return true
+    }
+}
+
 internal fun hudSemanticSignal(recognizedText: List<RecognizedText>): Float {
     val categoryWeights = mapOf(
         "interaction_prompt" to 0.25f,
@@ -358,6 +412,7 @@ class RealGameController(
 
     private val trajectoryBuffer = mutableListOf<Transition>()
     private val visitedSignatures = LinkedHashSet<Long>()
+    private val noveltyConfirmationTracker = NoveltyConfirmationTracker()
     private val fallbackControls = GenshinImpactPlugin().defaultControls
 
     var totalTicks: Long = 0L
@@ -385,6 +440,7 @@ class RealGameController(
         lastUnproductiveAction = null
         sameActionNoProgressCount = 0
         recentVisualDeltaAvg = 0f
+        noveltyConfirmationTracker.reset()
         trajectoryBuffer.clear()
         if (!preserveDiscoveredStates) {
             visitedSignatures.clear()
@@ -833,7 +889,13 @@ class RealGameController(
 
         // Track stable RGB structural state novelty (only reward genuinely new screens after real motion)
         val sig = sceneAnalyzer.visualStateSignature(obsAfter.visualGrid)
-        val isNovel = outcomeFrameFresh && visualDelta > 0.020f && visitedSignatures.add(sig)
+        val isNovel = noveltyConfirmationTracker.observe(
+            signature = sig,
+            frameFresh = outcomeFrameFresh,
+            visualDelta = visualDelta,
+            alreadyVisited = sig in visitedSignatures
+        )
+        if (isNovel) visitedSignatures.add(sig)
         val noveltyScore = if (isNovel) 1.0f else 0.0f
 
         // Only let a candidate HUD bar influence reward when its visual confidence is
