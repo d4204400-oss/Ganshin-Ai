@@ -746,7 +746,7 @@ class ProgressionExplorationCoordinator(
 
     private fun recordSequenceEvidence(key: SequenceKey, reward: Float) {
         val evidence = sequenceEvidence.getOrPut(key) { RouteEvidence() }
-        evidence.samples += 1
+        if (evidence.samples < Int.MAX_VALUE) evidence.samples += 1
         evidence.rewardSum += reward.toDouble()
         val bucket = (evidence.rewardSum * ROUTE_REWARD_SCALE).toInt()
         val marker = WORLD_PREFIX + "path_sequence:" + key.from + ":" +
