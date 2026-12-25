@@ -1,20 +1,9 @@
 name: Build Android APK
 
 on:
+  # APK generation stays manual until the Genshin-AI project is complete
+  # and the user explicitly approves an APK build.
   workflow_dispatch:
-  push:
-    branches:
-      - feature/open-ended-skill-learning
-    paths:
-      - 'app/**'
-      - 'ai-core/**'
-      - 'game-core/**'
-      - 'evolution-core/**'
-      - 'dev-engine/**'
-      - 'gradle/**'
-      - '*.gradle.kts'
-      - 'gradle.properties'
-      - '.github/workflows/build-apk.yml'
 
 permissions:
   contents: read
