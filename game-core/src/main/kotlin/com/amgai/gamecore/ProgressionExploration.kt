@@ -264,9 +264,11 @@ class ProgressionExplorationCoordinator(
                 bias[ActionType.CAM_UP.index] += 0.04f
             }
             QuestObjectiveKind.DEFEAT -> {
-                // A confirmed objective is a weak task hint, not proof of a visible enemy.
-                // Contextual combat logic still strongly discourages attacks in empty scenes.
-                bias[ActionType.ATTACK_NORMAL.index] += 0.04f
+                // The objective guides search, but attack preference is added only
+                // after a tracked hostile is independently confirmed in the live scene.
+                if (combatTargetVisible) {
+                    bias[ActionType.ATTACK_NORMAL.index] += 0.04f
+                }
                 bias[ActionType.EXPLORE_BURST.index] += 0.10f
                 bias[ActionType.MOVE_NORTH.index] += 0.06f
                 if (combatTargetVisible && targetApparentArea < COMBAT_APPROACH_AREA) {
@@ -280,9 +282,8 @@ class ProgressionExplorationCoordinator(
                 }
             }
             QuestObjectiveKind.INTERACT, QuestObjectiveKind.UNLOCK -> {
-                // A confirmed prompt supplies only a small interaction hint;
-                // visible alignment strengthens it in the scene-observation pipeline.
-                bias[ActionType.INTERACT.index] += 0.03f
+                // Text alone must not trigger interaction. The live scene adds
+                // an interaction preference only after a reliable target is aligned.
                 bias[ActionType.MOVE_NORTH.index] += 0.08f
                 bias[ActionType.EXPLORE_BURST.index] += 0.08f
             }
