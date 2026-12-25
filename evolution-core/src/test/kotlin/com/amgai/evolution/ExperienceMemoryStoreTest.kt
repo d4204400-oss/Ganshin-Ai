@@ -512,4 +512,4 @@ class ExperienceMemoryStoreTest {
             root.deleteRecursively()
         }
     }
-}\n
+}
