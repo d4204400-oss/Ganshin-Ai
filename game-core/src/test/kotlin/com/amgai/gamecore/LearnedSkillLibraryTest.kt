@@ -2309,4 +2309,53 @@ class LearnedSkillLibraryTest {
         assertEquals(inheritedBeforeRepeat, fragmentAfterRepeat.inheritedPriorOutcome, 1e-9)
     }
 
+
+    @Test
+    fun `replay does not credit an action when its observed transition diverges`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(LearnedSkillProgram(
+            skillId = "transition_guard",
+            gameId = "transition_guard_game",
+            triggerSignature = 10L,
+            steps = listOf(
+                LearnedSkillStep(ActionType.MOVE_EAST, expectedStateSignature = 10L, nextStateSignature = 20L),
+                LearnedSkillStep(ActionType.JUMP, expectedStateSignature = 20L, nextStateSignature = 30L)
+            ),
+            accumulatedOutcome = 0.0
+        )))
+
+        assertEquals(ActionType.MOVE_EAST, library.nextStep("transition_guard_game", 10L)?.action)
+        library.recordReplayOutcome("transition_guard_game", 2.0, nextStateSignature = 99L)
+
+        // The next observation detects divergence and closes the partial replay.
+        assertNull(library.nextStep("transition_guard_game", 99L))
+        val saved = library.snapshot().first { it.skillId == "transition_guard" }
+        assertEquals(0L, saved.steps[0].measuredOutcomeSamples)
+        assertEquals(20L, saved.steps[0].nextStateSignature)
+        assertEquals(0.0, saved.accumulatedOutcome, 1e-9)
+        assertEquals(0L, saved.uses)
+    }
+
+    @Test
+    fun `final replay action with a divergent destination is not rewarded`() {
+        val library = LearnedSkillLibrary()
+        library.restore(listOf(LearnedSkillProgram(
+            skillId = "final_transition_guard",
+            gameId = "final_transition_guard_game",
+            triggerSignature = 40L,
+            steps = listOf(
+                LearnedSkillStep(ActionType.INTERACT, expectedStateSignature = 40L, nextStateSignature = 41L)
+            ),
+            accumulatedOutcome = 0.0
+        )))
+
+        assertEquals(ActionType.INTERACT, library.nextStep("final_transition_guard_game", 40L)?.action)
+        library.recordReplayOutcome("final_transition_guard_game", 3.0, nextStateSignature = 99L)
+
+        val saved = library.snapshot().first { it.skillId == "final_transition_guard" }
+        assertEquals(0L, saved.steps.single().measuredOutcomeSamples)
+        assertEquals(41L, saved.steps.single().nextStateSignature)
+        assertEquals(0.0, saved.accumulatedOutcome, 1e-9)
+        assertEquals(0L, saved.uses)
+    }
 }
