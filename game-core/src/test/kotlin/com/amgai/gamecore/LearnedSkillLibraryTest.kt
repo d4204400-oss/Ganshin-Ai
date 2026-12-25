@@ -499,9 +499,13 @@ class LearnedSkillLibraryTest {
             evidenceCount = Long.MAX_VALUE
         )))
 
-        library.observe("game_saturated_repeat", 10L, ActionType.MOVE_EAST,
-            floatArrayOf(0.1f), 1.0, false, nextStateSignature = 20L)
-        library.flushPending("game_saturated_repeat")
+        assertEquals(
+            ActionType.MOVE_EAST,
+            library.nextStep("game_saturated_repeat", 10L)?.action
+        )
+        library.recordReplayOutcome(
+            "game_saturated_repeat", 1.0, nextStateSignature = 20L
+        )
 
         val saved = library.snapshot().single {
             it.skillId == "saturated_repeat_route"
