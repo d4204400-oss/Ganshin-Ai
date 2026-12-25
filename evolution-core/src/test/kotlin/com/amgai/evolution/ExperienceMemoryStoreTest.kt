@@ -63,7 +63,7 @@ class ExperienceMemoryStoreTest {
             val shared = root.resolve("shared")
             shared.mkdirs()
             val file = shared.resolve("skills.tsv")
-            val unknownRow = "future_skill\\tfuture\\tfuture_game\\t0.7\\t102\\tshared-skill-ids-base64url-v99"
+            val unknownRow = "future_skill\tfuture\tfuture_game\t0.7\t102\tshared-skill-ids-base64url-v99"
             file.writeText(unknownRow + "\n")
 
             ExperienceMemoryStore(root).saveSharedSkill(
