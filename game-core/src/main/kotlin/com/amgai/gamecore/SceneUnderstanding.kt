@@ -846,9 +846,14 @@ class ControlEffectTracker(initialBindings: Map<ActionType, ControlBinding> = em
         val safeMag = effectMagnitude.coerceAtLeast(0f)
         val current = bindings[action] ?: ControlBinding(action, 0.5f, 0.5f)
         val signal = if (stateChanged) safeMag.coerceAtLeast(0.05f) else safeMag
-        val n = current.trials + 1
-        val newScore = (current.observedEffectScore * current.trials + signal) / n
-        bindings[action] = current.copy(observedEffectScore = newScore, trials = n)
+        // Persisted counters may be malformed, and a long-running session must not
+        // wrap Int.MAX_VALUE back to a negative trial count.
+        val previousTrials = current.trials.coerceAtLeast(0)
+        val nextTrials = if (previousTrials == Int.MAX_VALUE) Int.MAX_VALUE else previousTrials + 1
+        val previousScore = current.observedEffectScore.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
+        // Incremental-mean form avoids multiplying a Float score by a large Int counter.
+        val newScore = previousScore + (signal - previousScore) / nextTrials.toFloat()
+        bindings[action] = current.copy(observedEffectScore = newScore, trials = nextTrials)
     }
 
     @Synchronized
