@@ -134,6 +134,40 @@ class ExperienceMemoryStoreTest {
         }
     }
     @Test
+    fun `contributor identifiers with delimiters and unicode survive persistence`() {
+        val root = Files.createTempDirectory("amgai-delimited-contributors").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val contributors = linkedSetOf(
+                "route;with;semicolons",
+                "route.with.periods",
+                "route\twith\ttabs",
+                "مسار-تعلم-雪"
+            )
+            val original = LearnedSkillProgram(
+                skillId = "fragment_delimited_contributors",
+                gameId = "genshin_impact",
+                triggerSignature = 300L,
+                steps = listOf(LearnedSkillStep(
+                    action = ActionType.JUMP,
+                    expectedStateSignature = 300L,
+                    nextStateSignature = 301L
+                )),
+                accumulatedOutcome = 0.0,
+                derivedFromComposition = true,
+                contributingSkillIds = contributors
+            )
+
+            store.saveLearnedSkillPrograms(listOf(original))
+            val restored = ExperienceMemoryStore(root).loadLearnedSkillPrograms().single()
+
+            assertEquals(contributors, restored.contributingSkillIds)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `all fragment contributor identities survive snapshots beyond 64 entries`() {
         val root = Files.createTempDirectory("amgai-large-skill-memory").toFile()
         try {
