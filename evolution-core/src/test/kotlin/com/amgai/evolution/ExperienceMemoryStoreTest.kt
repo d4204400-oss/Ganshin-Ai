@@ -1,7 +1,6 @@
 package com.amgai.evolution
 
 import com.amgai.aicore.ActionType
-import com.amgai.aicore.LearningAuditRecord
 import com.amgai.aicore.LearningEventType
 import com.amgai.aicore.NetworkObservation
 import com.amgai.aicore.Transition
@@ -9,6 +8,7 @@ import com.amgai.gamecore.LearnedSkillProgram
 import com.amgai.gamecore.LearnedSkillStep
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExperienceMemoryStoreTest {
@@ -696,7 +696,7 @@ class ExperienceMemoryStoreTest {
             val extra = "101\tEXPERIENCE_STORAGE\tZ2FtZQ\t1\t0.0\t0.0\t0.0\tnote\textra\tignored"
             root.resolve("shared/learning_audit.tsv").writeText("$header\n$unknown\n$extra\n")
 
-            assertEquals(emptyList<LearningAuditRecord>(), ExperienceMemoryStore(root).readRecentAudit())
+            assertTrue(ExperienceMemoryStore(root).readRecentAudit().isEmpty())
         } finally {
             root.deleteRecursively()
         }
@@ -773,18 +773,24 @@ class ExperienceMemoryStoreTest {
         try {
             val store = ExperienceMemoryStore(root)
             val gameId = "game/one;\t雪"
-            store.recordAudit(
-                LearningAuditRecord(
-                    timestampMs = 123L,
-                    type = LearningEventType.EXPERIENCE_STORAGE,
-                    gameId = gameId,
-                    step = 4L,
-                    weightL2Delta = 0.25,
-                    loss = 0.5,
-                    reward = 1.5,
-                    note = "saved"
-                )
-            )
+            assertTrue(store.recordEpisode(EpisodeRecord(
+                timestampMs = 123L,
+                gameId = gameId,
+                episodeIndex = 4,
+                totalReward = 1.5,
+                extrinsicReward = 1.0,
+                intrinsicReward = 0.5,
+                explorationCoverage = 0.25f,
+                enemiesDefeated = 0,
+                itemsCollected = 0,
+                puzzlesSolved = 0,
+                stuckEvents = 0,
+                steps = 1,
+                loss = 0.5,
+                weightDelta = 0.25,
+                learningType = LearningEventType.EXPERIENCE_STORAGE,
+                episodeId = "audit-game-id-roundtrip"
+            )))
             val restored = store.readRecentAudit().single()
             assertEquals(gameId, restored.gameId)
             assertEquals("audit-game-id-base64url-v1", root.resolve("shared/learning_audit.tsv").readLines().last().split('\t').last())
@@ -868,7 +874,7 @@ class ExperienceMemoryStoreTest {
                 "ts\ttype\tgameId\tstep\twDelta\tloss\treward\tnote\tgameIdEncoding\n" +
                     "1\tEXPERIENCE_STORAGE\t$invalidUtf8\t1\t0.0\t0.0\t0.0\tbad\taudit-game-id-base64url-v1\n"
             )
-            assertEquals(emptyList<LearningAuditRecord>(), ExperienceMemoryStore(root).readRecentAudit())
+            assertTrue(ExperienceMemoryStore(root).readRecentAudit().isEmpty())
 
             // Shared-skill rows remain opaque rather than being decoded with replacement chars.
             root.resolve("shared/skills.tsv").writeText(
