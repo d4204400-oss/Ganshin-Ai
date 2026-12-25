@@ -477,7 +477,12 @@ class LearnedSkillLibrary {
                 (it.triggerSignature == legacyStateSignature ||
                     (!activeReplayDiverged && !leftCompletedTrigger &&
                         visualSignatureDistance(it.triggerSignature, stateSignature) <= MAX_FUZZY_SIGNATURE_DISTANCE)) &&
-                it.steps.isNotEmpty() && it.skillId !in completed &&
+                it.steps.isNotEmpty() &&
+                // A partially measured visual trace cannot safely be replayed as a
+                // complete sequence. Legacy action-only skills remain replayable.
+                (it.steps.none { step -> step.expectedStateSignature != null } ||
+                    it.steps.all { step -> step.nextStateSignature != null }) &&
+                it.skillId !in completed &&
                 (it.sourceSkillId == null || it.targetCalibrationSamples > 0L) &&
                 // Negative or uncertain outcomes remain informative hypotheses.
                 // Explore them when they have fewer trials instead of permanently
@@ -699,26 +704,28 @@ class LearnedSkillLibrary {
         // A later visual result can be caused by several preceding controls. Keep
         // a short, decaying eligibility trace so downstream progress informs earlier
         // actions without replacing their own immediate measured outcome.
-        val traceDepth = 4
-        val traceDecay = 0.55
-        val traceStart = (history.size - traceDepth).coerceAtLeast(0)
-        var expectedFollowingState = stateSignature
-        for (index in history.lastIndex downTo traceStart) {
-            val prior = history[index]
-            // Never propagate credit across a broken or ambiguous visual transition.
-            if (prior.step.nextStateSignature == null ||
-                prior.step.nextStateSignature != expectedFollowingState
-            ) break
-            val distance = history.lastIndex - index + 1
-            val credit = measuredOutcome * Math.pow(traceDecay, distance.toDouble())
-            val oldSum = prior.step.delayedOutcomeSum.takeIf { it.isFinite() } ?: 0.0
-            val combined = oldSum + credit
-            val samples = prior.step.delayedOutcomeSamples.coerceAtLeast(0L)
-            history[index] = prior.copy(step = prior.step.copy(
-                delayedOutcomeSum = combined.takeIf { it.isFinite() } ?: oldSum,
-                delayedOutcomeSamples = if (samples < Long.MAX_VALUE) samples + 1L else samples
-            ))
-            expectedFollowingState = prior.stateSignature
+        if (measuredOutcome != 0.0) {
+            val traceDepth = 4
+            val traceDecay = 0.55
+            val traceStart = (history.size - traceDepth).coerceAtLeast(0)
+            var expectedFollowingState = stateSignature
+            for (index in history.lastIndex downTo traceStart) {
+                val prior = history[index]
+                // Never propagate credit across a broken or ambiguous visual transition.
+                if (prior.step.nextStateSignature == null ||
+                    prior.step.nextStateSignature != expectedFollowingState
+                ) break
+                val distance = history.lastIndex - index + 1
+                val credit = measuredOutcome * Math.pow(traceDecay, distance.toDouble())
+                val oldSum = prior.step.delayedOutcomeSum.takeIf { it.isFinite() } ?: 0.0
+                val combined = oldSum + credit
+                val samples = prior.step.delayedOutcomeSamples.coerceAtLeast(0L)
+                history[index] = prior.copy(step = prior.step.copy(
+                    delayedOutcomeSum = combined.takeIf { it.isFinite() } ?: oldSum,
+                    delayedOutcomeSamples = if (samples < Long.MAX_VALUE) samples + 1L else samples
+                ))
+                expectedFollowingState = prior.stateSignature
+            }
         }
         history += ObservedStep(
             stateSignature,
