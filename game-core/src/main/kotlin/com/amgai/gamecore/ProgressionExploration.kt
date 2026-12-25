@@ -300,9 +300,14 @@ class ProgressionExplorationCoordinator(
                 bias[ActionType.EXPLORE_BURST.index] += 0.22f
                 bias[ActionType.MOVE_WEST.index] += 0.05f
             }
-            QuestObjectiveKind.EXPLORE, null -> {
+            QuestObjectiveKind.EXPLORE -> {
                 bias[ActionType.EXPLORE_BURST.index] += 0.14f
                 bias[ActionType.MOVE_NORTH.index] += 0.05f
+            }
+            null -> {
+                // With no active objective or selected target, explore without
+                // repeatedly biasing forward movement as a default response.
+                bias[ActionType.EXPLORE_BURST.index] += 0.14f
             }
         }
         targetHorizontalOffset?.let { offset ->
@@ -642,9 +647,15 @@ class ProgressionExplorationCoordinator(
         val normalizedTargetScale = target?.let {
             normalizedApparentTargetScale(targetApparentArea, landmarkReferenceAreas)
         }
-        if (target != null && normalizedTargetScale != null && !cameraMotionLikely) {
+        // Prefer landmark-normalized scale when available to discount camera zoom.
+        // If the scene has too few landmarks, use the same target's raw apparent area
+        // as a conservative fallback so approach progress is still learnable.
+        val measuredTargetScale = normalizedTargetScale ?: targetApparentArea
+        if (target != null && measuredTargetScale.isFinite() &&
+            measuredTargetScale > 0f && !cameraMotionLikely
+        ) {
             if (previousTargetId == target.id && previousTargetArea > 0f) {
-                val relativeScaleChange = (normalizedTargetScale - previousTargetArea) /
+                val relativeScaleChange = (measuredTargetScale - previousTargetArea) /
                     previousTargetArea.coerceAtLeast(MIN_TARGET_AREA)
                 targetApproachTrend = (
                     targetApproachTrend * 0.35f +
@@ -661,10 +672,10 @@ class ProgressionExplorationCoordinator(
                 targetStallFrames = 0
             }
             previousTargetId = target.id
-            previousTargetArea = normalizedTargetScale
+            previousTargetArea = measuredTargetScale
         } else {
             previousTargetId = target?.id
-            previousTargetArea = normalizedTargetScale ?: 0f
+            previousTargetArea = if (target == null) 0f else measuredTargetScale
             targetApproachTrend = 0f
             targetStallFrames = 0
         }
