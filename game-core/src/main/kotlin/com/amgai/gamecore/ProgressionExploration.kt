@@ -502,10 +502,16 @@ class ProgressionExplorationCoordinator(
         targetApproachTrend *= 0.65f
         if (stateSignature != null && routeObservationReliable) {
             val previous = lastWorldSignature
+            val wasKnownScene = stateSignature in seenSignatures
             if (seenSignatures.add(stateSignature)) {
                 val marker = WORLD_PREFIX + "scene:" + stateSignature
                 if (landmarkMarkers.add(marker)) pendingWorldMarkers.add(marker)
                 trimSignatures()
+            }
+            if (previous == null && wasKnownScene) {
+                // A restored landmark is already a revisit even though this process
+                // has no previous in-memory frame to compare against.
+                repeatedWorldFrames = 1
             }
             if (previous != null && previous != stateSignature) {
                 val edge = WORLD_PREFIX + "edge:" + previous + ">" + stateSignature
@@ -552,7 +558,7 @@ class ProgressionExplorationCoordinator(
             QuestObjectiveKind.UNLOCK -> setOf("energy_or_portal", "salient_object", "chest_or_reward")
             QuestObjectiveKind.NAVIGATE -> setOf("energy_or_portal", "salient_object")
             QuestObjectiveKind.INVESTIGATE -> setOf("salient_object", "chest_or_reward", "energy_or_portal")
-            else -> KNOWN_LANDMARK_LABELS
+            else -> KNOWN_LANDMARK_LABELS + setOf("resource_candidate", "collectible_candidate")
         }
         val targetCandidates = reliable.filter { it.box.label in desiredLabels }
         // Resource discovery is a background world-learning signal, not something
@@ -665,12 +671,12 @@ class ProgressionExplorationCoordinator(
         previousTargetResourceMarker = target?.takeIf {
             it.box.label == "resource_candidate" || it.box.label == "collectible_candidate"
         }?.let { resourceMarkerFor(it, stateSignature) }
-        if (target != null && (
-                activeObjective == QuestObjectiveKind.COLLECT ||
-                    activeObjective == QuestObjectiveKind.INTERACT ||
-                    activeObjective == QuestObjectiveKind.UNLOCK ||
-                    activeObjective == QuestObjectiveKind.INVESTIGATE
-            ) && kotlin.math.abs(targetHorizontalOffset ?: 1f) <= 0.12f &&
+        if (target != null &&
+            target.box.label in setOf(
+                "resource_candidate", "collectible_candidate", "chest_or_reward",
+                "energy_or_portal", "salient_object"
+            ) &&
+            kotlin.math.abs(targetHorizontalOffset ?: 1f) <= 0.12f &&
             kotlin.math.abs(targetVerticalOffset ?: 1f) <= 0.16f
         ) {
             // Do not spam interact while the objective is only textual or off-target.
