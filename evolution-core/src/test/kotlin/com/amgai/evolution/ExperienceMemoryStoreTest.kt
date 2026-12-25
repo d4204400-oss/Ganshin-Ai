@@ -702,6 +702,33 @@ class ExperienceMemoryStoreTest {
     }
 
     @Test
+    fun `audit summary counts only rows accepted by the strict reader`() {
+        val root = Files.createTempDirectory("amgai-audit-summary-schema").toFile()
+        try {
+            val shared = root.resolve("shared")
+            shared.mkdirs()
+            val header = "ts\\ttype\\tgameId\\tstep\\twDelta\\tloss\\treward\\tnote\\tgameIdEncoding"
+            val validLegacy = "100\\tEXPERIENCE_STORAGE\\tlegacy_game\\t1\\t0.0\\t0.0\\t1.0\\tlegacy"
+            val validVersioned = "101\\tPOLICY_ADAPTATION\\tZ2FtZQ\\t2\\t0.0\\t0.0\\t2.0\\tversioned\\taudit-game-id-base64url-v1"
+            val unknownMarker = "102\\tWEIGHT_TRAINING\\tZ2FtZQ\\t3\\t0.0\\t0.0\\t3.0\\tunknown\\taudit-game-id-base64url-v99"
+            val extraColumn = "103\\tWEIGHT_TRAINING\\tZ2FtZQ\\t4\\t0.0\\t0.0\\t4.0\\textra\\textra\\tignored"
+            root.resolve("shared/learning_audit.tsv").writeText(
+                listOf(header, validLegacy, validVersioned, unknownMarker, extraColumn).joinToString("\\n", postfix = "\\n")
+            )
+
+            assertEquals(
+                mapOf(
+                    LearningEventType.EXPERIENCE_STORAGE to 1,
+                    LearningEventType.POLICY_ADAPTATION to 1
+                ),
+                ExperienceMemoryStore(root).summaryCount()
+            )
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `episode audit recovery ignores unknown and extra-column rows`() {
         val root = Files.createTempDirectory("amgai-episode-audit-schema").toFile()
         try {
