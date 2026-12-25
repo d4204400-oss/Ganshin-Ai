@@ -707,11 +707,11 @@ class ExperienceMemoryStoreTest {
         try {
             val shared = root.resolve("shared")
             shared.mkdirs()
-            val header = "ts\\ttype\\tgameId\\tstep\\twDelta\\tloss\\treward\\tnote\\tgameIdEncoding"
+            val header = "ts\ttype\tgameId\tstep\twDelta\tloss\treward\tnote\tgameIdEncoding"
             val note = "episode_7_b64:c3RhYmxlX2VwaXNvZGVfcmV0cnlfNw"
-            val unknown = "100\\tEXPERIENCE_STORAGE\\tZ2Vuc2hpbl9pbXBhY3Q\\t7\\t0.0\\t0.0\\t2.5\\t$note\\taudit-game-id-base64url-v99"
-            val extra = "101\\tEXPERIENCE_STORAGE\\tZ2Vuc2hpbl9pbXBhY3Q\\t7\\t0.0\\t0.0\\t2.5\\t$note\\taudit-game-id-base64url-v1\\textra"
-            root.resolve("shared/learning_audit.tsv").writeText("$header\\n$unknown\\n$extra\\n")
+            val unknown = "100\tEXPERIENCE_STORAGE\tZ2Vuc2hpbl9pbXBhY3Q\t7\t0.0\t0.0\t2.5\t$note\taudit-game-id-base64url-v99"
+            val extra = "101\tEXPERIENCE_STORAGE\tZ2Vuc2hpbl9pbXBhY3Q\t7\t0.0\t0.0\t2.5\t$note\taudit-game-id-base64url-v1\textra"
+            root.resolve("shared/learning_audit.tsv").writeText("$header\n$unknown\n$extra\n")
 
             val record = EpisodeRecord(
                 timestampMs = 1_735_000_000_000L,
