@@ -78,6 +78,15 @@ class QuestProgressTracker(
         stable = null
     }
 
+    /** Restores a previously confirmed counter from the durable quest journal. */
+    @Synchronized
+    fun restore(snapshot: QuestProgressSnapshot?) {
+        candidate = snapshot
+        candidateFrames = if (snapshot == null) 0 else requiredFrames
+        missingFrames = 0
+        stable = snapshot
+    }
+
     @Synchronized
     fun observe(lines: List<RecognizedText>): QuestProgressSnapshot? {
         val parsed = lines.asSequence()
