@@ -655,7 +655,9 @@ class ExperienceMemoryStore(val rootDir: File) {
             .takeLast(limit)
             .mapNotNull { line ->
                 val p = line.split('\t')
-                if (p.size < 8) return@mapNotNull null
+                val legacySchema = p.size == 8
+                val versionedSchema = p.size == 9 && p[8] == "audit-game-id-base64url-v1"
+                if (!legacySchema && !versionedSchema) return@mapNotNull null
                 runCatching {
                     LearningAuditRecord(
                         timestampMs = p[0].toLong(),
