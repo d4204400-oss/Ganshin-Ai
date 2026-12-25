@@ -166,6 +166,13 @@ class ExperienceMemoryStore(val rootDir: File) {
      * Contributor IDs are arbitrary identifiers, not display text. Keep the historical
      * semicolon format readable while writing a versioned delimiter-safe representation.
      */
+    private fun encodeSkillProgramId(value: String): String =
+        Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(value.toByteArray(Charsets.UTF_8))
+
+    private fun decodeSkillProgramId(value: String): String =
+        String(Base64.getUrlDecoder().decode(value), Charsets.UTF_8)
+
     private fun encodeContributorSkillIds(ids: Set<String>): String =
         "b64set-v1:" + ids.sorted().joinToString(".") { id ->
             Base64.getUrlEncoder().withoutPadding()
@@ -645,24 +652,25 @@ class ExperienceMemoryStore(val rootDir: File) {
                 "${step.action.name}:$vector:${step.expectedStateSignature ?: ""}:${step.nextStateSignature ?: ""}:${if (step.measuredOutcomeSum.isFinite()) step.measuredOutcomeSum else 0.0}:${step.measuredOutcomeSamples.coerceAtLeast(0L)}:${if (step.delayedOutcomeSum.isFinite()) step.delayedOutcomeSum else 0.0}:${step.delayedOutcomeSamples.coerceAtLeast(0L)}"
             }
             listOf(
-                sanitizeField(program.skillId),
-                sanitizeField(program.gameId),
+                encodeSkillProgramId(program.skillId),
+                encodeSkillProgramId(program.gameId),
                 program.triggerSignature.toString(),
                 encodedSteps,
                 (if (program.accumulatedOutcome.isFinite()) program.accumulatedOutcome else 0.0).toString(),
                 program.uses.toString(),
                 program.updatedAtMs.toString(),
-                sanitizeField(program.sourceSkillId.orEmpty()),
-                sanitizeField(program.sourceGameId.orEmpty()),
+                encodeSkillProgramId(program.sourceSkillId.orEmpty()),
+                encodeSkillProgramId(program.sourceGameId.orEmpty()),
                 (if (program.inheritedPriorOutcome.isFinite()) program.inheritedPriorOutcome else 0.0).toString(),
                 program.localOutcomeSamples.toString(),
                 (if (program.derivedFromComposition) program.evidenceCount.coerceAtLeast(0L)
                     else program.evidenceCount.coerceAtLeast(1L)).toString(),
                 program.targetCalibrationSamples.coerceAtLeast(0L).toString(),
                 program.derivedFromComposition.toString(),
-                sanitizeField(program.derivedFromSkillId.orEmpty()),
-                sanitizeField(program.secondaryDerivedFromSkillId.orEmpty()),
-                encodeContributorSkillIds(program.contributingSkillIds)
+                encodeSkillProgramId(program.derivedFromSkillId.orEmpty()),
+                encodeSkillProgramId(program.secondaryDerivedFromSkillId.orEmpty()),
+                encodeContributorSkillIds(program.contributingSkillIds),
+                "skill-program-ids-base64url-v1"
             ).joinToString("\t")
         } + if (programs.isEmpty()) "" else "\n"
 
@@ -743,15 +751,27 @@ class ExperienceMemoryStore(val rootDir: File) {
                     }.getOrNull()
                 }
                 LearnedSkillProgram(
-                    skillId = fields[0],
-                    gameId = fields[1],
+                    skillId = if (fields.getOrNull(17) == "skill-program-ids-base64url-v1") {
+                        decodeSkillProgramId(fields[0])
+                    } else fields[0],
+                    gameId = if (fields.getOrNull(17) == "skill-program-ids-base64url-v1") {
+                        decodeSkillProgramId(fields[1])
+                    } else fields[1],
                     triggerSignature = fields[2].toLong(),
                     steps = steps,
                     accumulatedOutcome = fields[4].toDouble(),
                     uses = fields[5].toLong(),
                     updatedAtMs = fields[6].toLong(),
-                    sourceSkillId = fields.getOrNull(7)?.takeIf { it.isNotBlank() },
-                    sourceGameId = fields.getOrNull(8)?.takeIf { it.isNotBlank() },
+                    sourceSkillId = fields.getOrNull(7)?.let { value ->
+                        if (value.isBlank()) null
+                        else if (fields.getOrNull(17) == "skill-program-ids-base64url-v1") decodeSkillProgramId(value)
+                        else value
+                    },
+                    sourceGameId = fields.getOrNull(8)?.let { value ->
+                        if (value.isBlank()) null
+                        else if (fields.getOrNull(17) == "skill-program-ids-base64url-v1") decodeSkillProgramId(value)
+                        else value
+                    },
                     inheritedPriorOutcome = fields.getOrNull(9)?.toDoubleOrNull()
                         ?.takeIf { it.isFinite() } ?: 0.0,
                     localOutcomeSamples = fields.getOrNull(10)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
@@ -761,8 +781,16 @@ class ExperienceMemoryStore(val rootDir: File) {
                     targetCalibrationSamples = fields.getOrNull(12)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
                     // Older TSV rows end at column 12 and remain valid.
                     derivedFromComposition = fields.getOrNull(13)?.toBooleanStrictOrNull() ?: false,
-                    derivedFromSkillId = fields.getOrNull(14)?.takeIf { it.isNotBlank() },
-                    secondaryDerivedFromSkillId = fields.getOrNull(15)?.takeIf { it.isNotBlank() },
+                    derivedFromSkillId = fields.getOrNull(14)?.let { value ->
+                        if (value.isBlank()) null
+                        else if (fields.getOrNull(17) == "skill-program-ids-base64url-v1") decodeSkillProgramId(value)
+                        else value
+                    },
+                    secondaryDerivedFromSkillId = fields.getOrNull(15)?.let { value ->
+                        if (value.isBlank()) null
+                        else if (fields.getOrNull(17) == "skill-program-ids-base64url-v1") decodeSkillProgramId(value)
+                        else value
+                    },
                     contributingSkillIds = decodeContributorSkillIds(fields.getOrNull(16).orEmpty())
                 )
             }.getOrNull()
