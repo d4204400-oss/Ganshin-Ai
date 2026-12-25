@@ -1192,15 +1192,8 @@ class ExperienceMemoryStore(val rootDir: File) {
         }?.distinct()?.sorted() ?: emptyList()
 
     @Synchronized
-    fun summaryCount(): Map<LearningEventType, Int> {
-        if (!auditLog.exists()) return emptyMap()
-        val counts = mutableMapOf<LearningEventType, Int>()
-        auditLog.readLines().drop(1).forEach { line ->
-            val t = line.split('\t').getOrNull(1) ?: return@forEach
-            runCatching { LearningEventType.valueOf(t) }.getOrNull()?.let {
-                counts[it] = (counts[it] ?: 0) + 1
-            }
-        }
-        return counts
-    }
+    fun summaryCount(): Map<LearningEventType, Int> =
+        readRecentAudit(Int.MAX_VALUE)
+            .groupingBy { it.type }
+            .eachCount()
 }
