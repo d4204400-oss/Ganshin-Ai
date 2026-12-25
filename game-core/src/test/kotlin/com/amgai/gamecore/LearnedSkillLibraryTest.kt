@@ -510,10 +510,10 @@ class LearnedSkillLibraryTest {
         assertEquals(Long.MAX_VALUE, saved.evidenceCount)
         assertEquals(Long.MAX_VALUE, step.measuredOutcomeSamples)
         assertEquals(Long.MAX_VALUE, step.delayedOutcomeSamples)
-        assertEquals(Double.MAX_VALUE, saved.accumulatedOutcome)
+        assertEquals(Double.MAX_VALUE, saved.accumulatedOutcome, 0.0)
         assertTrue(saved.accumulatedOutcome.isFinite())
-        assertEquals(Double.MAX_VALUE, step.measuredOutcomeSum)
-        assertEquals(Double.MAX_VALUE, step.delayedOutcomeSum)
+        assertEquals(Double.MAX_VALUE, step.measuredOutcomeSum, 0.0)
+        assertEquals(Double.MAX_VALUE, step.delayedOutcomeSum, 0.0)
     }
 
     @Test
@@ -543,7 +543,7 @@ class LearnedSkillLibraryTest {
         assertEquals(Long.MAX_VALUE, saved.uses)
         assertEquals(Long.MAX_VALUE, saved.evidenceCount)
         assertTrue(saved.accumulatedOutcome.isFinite())
-        assertEquals(Double.MAX_VALUE, saved.accumulatedOutcome)
+        assertEquals(Double.MAX_VALUE, saved.accumulatedOutcome, 0.0)
     }
 
     @Test
