@@ -199,7 +199,7 @@ class ExperienceMemoryStore(val rootDir: File) {
     }
 
     private fun encodeProfileGameId(gameId: String): String =
-        "b64:" + Base64.getUrlEncoder().withoutPadding()
+        Base64.getUrlEncoder().withoutPadding()
             .encodeToString(gameId.toByteArray(Charsets.UTF_8))
 
     /** Reads the exact-ID profile format while preserving all historical raw identifiers. */
@@ -399,7 +399,9 @@ class ExperienceMemoryStore(val rootDir: File) {
         when (props["gameIdEncoding"]) {
             null -> Unit // Legacy profiles store the raw game identifier.
             "base64url-v1" -> if (runCatching {
-                    decodeBase64UrlUtf8(props["gameId"].orEmpty())
+                    // Accept the earlier prefixed representation while writing the
+                    // canonical unprefixed Base64URL value for all new snapshots.
+                    decodeBase64UrlUtf8(props["gameId"].orEmpty().removePrefix("b64:"))
                 }.isFailure) return null
             else -> return null
         }
