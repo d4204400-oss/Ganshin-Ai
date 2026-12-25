@@ -25,8 +25,8 @@ data class QuestProgressSnapshot(
  * Both Arabic-Indic and Eastern Arabic/Persian digits are normalized.
  */
 object QuestProgressParser {
-    private val slashCounter = Regex("""(?<!\\d)(\\d{1,4})\\s*/\\s*(\\d{1,4})(?!\\d)""")
-    private val ofCounter = Regex("""(?<!\\d)(\\d{1,4})\\s+of\\s+(\\d{1,4})(?!\\d)""", RegexOption.IGNORE_CASE)
+    private val slashCounter = Regex("""(?<!\d)(\d{1,4})\s*/\s*(\d{1,4})(?!\d)""")
+    private val ofCounter = Regex("""(?<!\d)(\d{1,4})\s+of\s+(\d{1,4})(?!\d)""", RegexOption.IGNORE_CASE)
 
     fun parse(rawText: String): QuestProgressSnapshot? {
         val normalized = normalizeDigits(rawText)
