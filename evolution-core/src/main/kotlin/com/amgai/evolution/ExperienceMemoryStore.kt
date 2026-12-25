@@ -230,6 +230,18 @@ class ExperienceMemoryStore(val rootDir: File) {
         (current.toLong().coerceAtLeast(0L) + increment.toLong().coerceAtLeast(0L))
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
+    /** Stable online mean that remains finite for every finite input sample. */
+    private fun updatedRewardMean(currentMean: Double, sample: Double, sampleCountBefore: Int): Double {
+        if (sampleCountBefore <= 0) return sample
+        val priorWeight = sampleCountBefore.toDouble() / (sampleCountBefore.toDouble() + 1.0)
+        val sampleWeight = 1.0 / (sampleCountBefore.toDouble() + 1.0)
+        val scale = maxOf(kotlin.math.abs(currentMean), kotlin.math.abs(sample))
+        if (scale == 0.0) return 0.0
+        val normalizedMean =
+            (currentMean / scale) * priorWeight + (sample / scale) * sampleWeight
+        return normalizedMean.coerceIn(-1.0, 1.0) * scale
+    }
+
     private fun gameFolderName(gameId: String): String =
         if (gameId.matches(Regex("[a-zA-Z0-9_-]{1,120}"))) {
             gameId
@@ -522,7 +534,7 @@ class ExperienceMemoryStore(val rootDir: File) {
 
         val mem = loadOrCreateProfile(record.gameId)
         val n = mem.episodesPlayed
-        mem.avgReward = (mem.avgReward * n + record.totalReward) / (n + 1)
+        mem.avgReward = updatedRewardMean(mem.avgReward, record.totalReward, n)
         mem.episodesPlayed = addEpisodeCount(n, 1)
         if (record.totalReward > mem.bestReward) mem.bestReward = record.totalReward
         val safeExplore = record.explorationCoverage.coerceIn(0f, 1f)
@@ -634,7 +646,7 @@ class ExperienceMemoryStore(val rootDir: File) {
         val mem = loadOrCreateProfile(gameId)
         val rows = if (epFile.exists()) epFile.readLines().drop(1) else emptyList()
         var count = 0
-        var rewardSum = 0.0
+        var rewardMean = 0.0
         var bestReward = Double.NEGATIVE_INFINITY
         var bestExplore = 0f
         var enemies = 0
@@ -645,8 +657,8 @@ class ExperienceMemoryStore(val rootDir: File) {
             val f = line.split('\t')
             val reward = f[2].toDouble()
             val explore = f[5].toFloat()
+            rewardMean = updatedRewardMean(rewardMean, reward, count)
             count = addEpisodeCount(count, 1)
-            rewardSum += reward
             bestReward = maxOf(bestReward, reward)
             bestExplore = maxOf(bestExplore, explore.coerceIn(0f, 1f))
             enemies = addEpisodeCount(enemies, f[6].toInt())
@@ -654,7 +666,7 @@ class ExperienceMemoryStore(val rootDir: File) {
             puzzles = addEpisodeCount(puzzles, f[8].toInt())
         }
         mem.episodesPlayed = count
-        mem.avgReward = if (count > 0) rewardSum / count else 0.0
+        mem.avgReward = if (count > 0) rewardMean else 0.0
         mem.bestReward = if (count > 0) bestReward else Double.NEGATIVE_INFINITY
         mem.bestExploration = bestExplore
         mem.totalEnemiesDefeated = enemies
