@@ -8,6 +8,9 @@ internal fun visualSignatureDistance(first: Long, second: Long): Int =
     java.lang.Long.bitCount(first xor second)
 
 private const val MAX_FUZZY_SIGNATURE_DISTANCE = 8
+// Active route continuations need tighter matching than route discovery:
+// a divergent next scene must stop replay rather than inherit a stale action.
+private const val MAX_ACTIVE_REPLAY_SIGNATURE_DISTANCE = 1
 
 data class LearnedSkillStep(
     val action: ActionType,
@@ -426,11 +429,13 @@ class LearnedSkillLibrary {
         legacyStateSignature: Long? = null
     ): LearnedSkillStep? {
         val previous = lastSignatureByGame.put(gameId, stateSignature)
+        // Remember whether the player has just left a fully-consumed trigger before
+        // retiring its suppression marker. A neighboring visual signature on that
+        // departure frame must not immediately re-enter the same route through fuzzy
+        // matching; returning to the trigger later remains eligible.
+        val leftCompletedTrigger = previous != null && previous != stateSignature &&
+            completedByTrigger.containsKey(TriggerKey(gameId, previous))
         if (previous != null && previous != stateSignature) {
-            // Completed-skill suppression is only needed for the state currently being
-            // replayed. Retire the state we just left; when it is visited again, its
-            // stale suppression entry will already be gone. This preserves revisit
-            // behavior without retaining every historical visual signature forever.
             completedByTrigger.remove(TriggerKey(gameId, previous))
         }
 
@@ -444,7 +449,7 @@ class LearnedSkillLibrary {
             val legacyStepMatch = next?.expectedStateSignature != null &&
                 legacyStateSignature == next.expectedStateSignature
             if (next != null && (next.expectedStateSignature == null || legacyStepMatch ||
-                    expectedDistance == 0 || expectedDistance!! <= MAX_FUZZY_SIGNATURE_DISTANCE)) {
+                    expectedDistance == 0 || expectedDistance!! <= MAX_ACTIVE_REPLAY_SIGNATURE_DISTANCE)) {
                 val steps = active.steps.toMutableList()
                 // Re-anchor this step to the current perceptual signature so
                 // subsequent replay checks follow the observed scene, not an old near-match.
@@ -465,7 +470,8 @@ class LearnedSkillLibrary {
         val candidate = programs.values.asSequence().filter {
             it.gameId == gameId &&
                 (it.triggerSignature == legacyStateSignature ||
-                    visualSignatureDistance(it.triggerSignature, stateSignature) <= MAX_FUZZY_SIGNATURE_DISTANCE) &&
+                    (!leftCompletedTrigger &&
+                        visualSignatureDistance(it.triggerSignature, stateSignature) <= MAX_FUZZY_SIGNATURE_DISTANCE)) &&
                 it.steps.isNotEmpty() && it.skillId !in completed &&
                 (it.sourceSkillId == null || it.targetCalibrationSamples > 0L) &&
                 // Negative or uncertain outcomes remain informative hypotheses.
