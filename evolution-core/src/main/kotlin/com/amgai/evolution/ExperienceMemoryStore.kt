@@ -209,7 +209,7 @@ class ExperienceMemoryStore(val rootDir: File) {
         // A malformed encoded ID must not make game discovery crash. The caller will
         // fail the folder-ownership match and retain the directory's visible name.
         return runCatching {
-            decodeBase64UrlUtf8(value)
+            decodeBase64UrlUtf8(value.removePrefix("b64:"))
         }.getOrDefault(value)
     }
 
