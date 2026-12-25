@@ -1071,11 +1071,12 @@ class ExperienceMemoryStore(val rootDir: File) {
         if (!skillsFile.exists()) return emptyList()
         return skillsFile.readLines().mapNotNull { line ->
             val p = line.split('\t')
-            if (p.size < 5) return@mapNotNull null
+            val legacySchema = p.size == 5
+            val versionedSchema = p.size == 6 && p[5] == "shared-skill-ids-base64url-v1"
+            if (!legacySchema && !versionedSchema) return@mapNotNull null
             runCatching {
-                val versioned = p.getOrNull(5) == "shared-skill-ids-base64url-v1"
-                val skillId = if (versioned) String(Base64.getUrlDecoder().decode(p[0]), Charsets.UTF_8) else p[0]
-                val sourceGameId = if (versioned) String(Base64.getUrlDecoder().decode(p[2]), Charsets.UTF_8) else p[2]
+                val skillId = if (versionedSchema) String(Base64.getUrlDecoder().decode(p[0]), Charsets.UTF_8) else p[0]
+                val sourceGameId = if (versionedSchema) String(Base64.getUrlDecoder().decode(p[2]), Charsets.UTF_8) else p[2]
                 SharedSkillDescriptor(skillId, p[1], sourceGameId, p[3].toDouble(), p[4].toLong())
             }.getOrNull()
         }
