@@ -667,13 +667,15 @@ class ExperienceMemoryStore(val rootDir: File) {
             items = addEpisodeCount(items, f[7].toInt())
             puzzles = addEpisodeCount(puzzles, f[8].toInt())
         }
-        mem.episodesPlayed = count
-        mem.avgReward = if (count > 0) rewardMean else 0.0
-        mem.bestReward = if (count > 0) bestReward else Double.NEGATIVE_INFINITY
-        mem.bestExploration = bestExplore
-        mem.totalEnemiesDefeated = enemies
-        mem.totalItemsCollected = items
-        mem.totalPuzzlesSolved = puzzles
+        // Episode counters are monotonic and saturating. Preserve a previously saturated
+        // profile value if the ledger is shorter (for example after compaction/recovery).
+        mem.episodesPlayed = maxOf(mem.episodesPlayed, count)
+        mem.avgReward = if (count > 0) rewardMean else mem.avgReward
+        mem.bestReward = if (count > 0) maxOf(mem.bestReward, bestReward) else mem.bestReward
+        mem.bestExploration = maxOf(mem.bestExploration, bestExplore)
+        mem.totalEnemiesDefeated = maxOf(mem.totalEnemiesDefeated, enemies)
+        mem.totalItemsCollected = maxOf(mem.totalItemsCollected, items)
+        mem.totalPuzzlesSolved = maxOf(mem.totalPuzzlesSolved, puzzles)
         saveProfile(mem)
     }
 
