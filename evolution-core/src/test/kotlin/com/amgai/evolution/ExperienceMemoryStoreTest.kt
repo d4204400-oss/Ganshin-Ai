@@ -825,6 +825,35 @@ class ExperienceMemoryStoreTest {
     }
 
     @Test
+    fun `malformed encoded profile lists restore the previous complete snapshot`() {
+        val root = Files.createTempDirectory("amgai-profile-list-backup").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val profile = store.loadOrCreateProfile("genshin_impact")
+            profile.learnedStrategies.add("stable|strategy")
+            store.saveProfile(profile)
+
+            profile.learnedStrategies.add("new_strategy")
+            store.saveProfile(profile)
+
+            val primary = root.resolve("games/genshin_impact/profile.properties")
+            val corrupted = primary.readText().replace(
+                Regex("strategies=.*"),
+                "strategies=%%%INVALID%%%"
+            )
+            primary.writeText(corrupted)
+
+            val restored = ExperienceMemoryStore(root).loadOrCreateProfile("genshin_impact")
+            assertEquals(listOf("stable|strategy"), restored.learnedStrategies)
+            assertEquals("stable|strategy", restored.learnedStrategies.single())
+            assertEquals("base64url-list-v1", primary.readLines()
+                .first { it.startsWith("profileTextListsEncoding=") }.substringAfter('='))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `partially corrupt profile restores the previous complete profile snapshot`() {
         val root = Files.createTempDirectory("amgai-profile-backup").toFile()
         try {
