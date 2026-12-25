@@ -142,7 +142,7 @@ class ProgressionExplorationTest {
         val confirmed = coordinator.observe(listOf(line), 2_200L, null, null)
         assertEquals(QuestObjectiveKind.DEFEAT, confirmed.activeObjective)
         assertTrue(confirmed.objectiveConfidence >= 0.68f)
-        assertTrue(confirmed.actionBias[ActionType.ATTACK_NORMAL.index] > 0f)
+        assertTrue(confirmed.actionBias[ActionType.EXPLORE_BURST.index] > 0f)
     }
 
     @Test
