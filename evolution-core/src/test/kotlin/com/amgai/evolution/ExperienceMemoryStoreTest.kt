@@ -13,6 +13,27 @@ import org.junit.Test
 class ExperienceMemoryStoreTest {
 
     @Test
+    fun `shared skill identifiers preserve delimiters and unicode`() {
+        val root = Files.createTempDirectory("amgai-shared-skill-identifiers").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val skill = SharedSkillDescriptor(
+                skillId = "skill/one;\tمرحلة\n雪",
+                nameAr = "مهارة مشتركة",
+                sourceGameId = "game/one;\t世界",
+                successScore = 0.75,
+                updatedAtMs = 1_735_000_000_000L
+            )
+
+            store.saveSharedSkill(skill)
+            val restored = ExperienceMemoryStore(root).loadSharedSkills()
+            assertEquals(listOf(skill), restored)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `pending policy journal round trips a complete batch and checkpoint marker`() {
         val root = Files.createTempDirectory("amgai-pending-policy-batch").toFile()
         try {
