@@ -491,6 +491,33 @@ class LearnedSkillLibrary {
         return candidate.steps.first()
     }
 
+    private fun buildMeasuredAlternativesByTransition(
+        gameId: String
+    ): Map<Pair<Long, Long>, List<Pair<String, LearnedSkillStep>>> =
+        programs.values.asSequence()
+            .filter {
+                it.gameId == gameId && it.sourceSkillId == null &&
+                    !it.derivedFromComposition
+            }
+            .flatMap { candidate -> candidate.steps.asSequence().map { candidate.skillId to it } }
+            .filter { (_, step) ->
+                step.expectedStateSignature != null &&
+                    step.nextStateSignature != null &&
+                    step.measuredOutcomeSamples >= 2L &&
+                    step.measuredOutcomeSum.isFinite() &&
+                    step.measuredOutcomeSum / step.measuredOutcomeSamples.toDouble() > 0.0
+            }
+            .groupBy { (_, step) ->
+                step.expectedStateSignature!! to step.nextStateSignature!!
+            }
+            .mapValues { (_, alternatives) ->
+                // Sort each exact-transition bucket once so replay updates and
+                // route learning share the same measured-only candidate ordering.
+                alternatives.sortedByDescending { (_, step) ->
+                    step.measuredOutcomeSum / step.measuredOutcomeSamples.toDouble()
+                }
+            }
+
     @Synchronized
     fun recordReplayOutcome(
         gameId: String,
@@ -522,7 +549,9 @@ class LearnedSkillLibrary {
         )
         // Re-evaluate weak positions immediately as replay evidence arrives; the
         // alternative is still derived only from a directly measured matching edge.
-        programs[skillId]?.let { deriveMeasuredStepAlternatives(gameId, it) }
+        programs[skillId]?.let {
+            deriveMeasuredStepAlternatives(gameId, it, buildMeasuredAlternativesByTransition(gameId))
+        }
         val previousReplayOutcome = pendingReplayOutcomeByGame[gameId] ?: 0.0
         pendingReplayOutcomeByGame[gameId] =
             (previousReplayOutcome + measuredOutcome).takeIf { it.isFinite() }
@@ -820,29 +849,7 @@ class LearnedSkillLibrary {
         // Build the measured alternative pool once for this observation. Re-scanning
         // and flattening every direct route for each route made this pass quadratic in
         // the number of learned routes before any state matching was attempted.
-        val measuredAlternativesByTransition = programs.values.asSequence()
-            .filter {
-                it.gameId == gameId && it.sourceSkillId == null &&
-                    !it.derivedFromComposition
-            }
-            .flatMap { candidate -> candidate.steps.asSequence().map { candidate.skillId to it } }
-            .filter { (_, step) ->
-                step.expectedStateSignature != null &&
-                    step.nextStateSignature != null &&
-                    step.measuredOutcomeSamples >= 2L &&
-                    step.measuredOutcomeSum.isFinite() &&
-                    step.measuredOutcomeSum / step.measuredOutcomeSamples.toDouble() > 0.0
-            }
-            .groupBy { (_, step) ->
-                step.expectedStateSignature!! to step.nextStateSignature!!
-            }
-            .mapValues { (_, alternatives) ->
-                // Sort each exact-transition bucket once; every weak route can reuse
-                // this order instead of sorting the same candidate set repeatedly.
-                alternatives.sortedByDescending { (_, step) ->
-                    step.measuredOutcomeSum / step.measuredOutcomeSamples.toDouble()
-                }
-            }
+        val measuredAlternativesByTransition = buildMeasuredAlternativesByTransition(gameId)
         programs.values
             .filter { it.gameId == gameId && !it.derivedFromComposition }
             .forEach { route ->
