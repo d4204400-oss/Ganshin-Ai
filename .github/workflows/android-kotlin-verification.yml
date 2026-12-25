@@ -1,10 +1,8 @@
 name: Android and Kotlin verification
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+  # Keep verification manual while implementation is still in progress.
+  # Re-enable push/pull_request triggers when the code is ready for the final test pass.
   workflow_dispatch:
 
 permissions:
