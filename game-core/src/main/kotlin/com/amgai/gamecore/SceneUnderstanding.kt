@@ -858,9 +858,12 @@ class ControlEffectTracker(initialBindings: Map<ActionType, ControlBinding> = em
 
     @Synchronized
     fun overallResponsiveness(): Float {
-        val tested = bindings.values.filter { it.trials > 0 }
-        if (tested.isEmpty()) return 1f
-        return (tested.map { it.observedEffectScore }.average() * 4.0).toFloat().coerceIn(0f, 1f)
+        // Ignore malformed persisted scores rather than allowing NaN to poison the HUD/status.
+        val testedScores = bindings.values
+            .filter { it.trials > 0 && it.observedEffectScore.isFinite() }
+            .map { it.observedEffectScore.coerceAtLeast(0f) }
+        if (testedScores.isEmpty()) return 1f
+        return (testedScores.average() * 4.0).toFloat().coerceIn(0f, 1f)
     }
 
     @Synchronized
