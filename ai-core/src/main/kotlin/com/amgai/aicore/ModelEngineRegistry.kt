@@ -95,10 +95,19 @@ object ModelEngineRegistry {
                 blockedDuplicates.computeIfAbsent(engineId) { AtomicInteger(0) }.incrementAndGet()
                 return existing as T
             }
-            val currentRam = ramEstimates.values.sumOf { it.toLong().coerceAtLeast(0L) }
+            val budgetRam = maxBudgetMb.toLong()
+            // Stop accumulating once the budget is exceeded; this avoids unbounded sums
+            // and keeps the comparison safe even if the registry contains many entries.
+            val currentRam = ramEstimates.values.fold(0L) { total, estimate ->
+                (total + estimate.toLong().coerceAtLeast(0L)).coerceAtMost(budgetRam + 1L)
+            }
             val requestedRam = estimatedRamMb.toLong()
-            if (currentRam + requestedRam > maxBudgetMb.toLong()) {
-                val msg = "Memory budget exceeded for $engineId: ${currentRam + requestedRam}MB > ${maxBudgetMb}MB"
+            val requestedExceedsBudget = requestedRam > budgetRam
+            val combinedExceedsBudget =
+                requestedExceedsBudget || currentRam > budgetRam - requestedRam
+            if (combinedExceedsBudget) {
+                val reportedTotal = currentRam + requestedRam
+                val msg = "Memory budget exceeded for $engineId: ${reportedTotal}MB > ${maxBudgetMb}MB"
                 errors[engineId] = msg
                 states[engineId] = EngineState.ERROR
                 throw IllegalStateException(msg)
