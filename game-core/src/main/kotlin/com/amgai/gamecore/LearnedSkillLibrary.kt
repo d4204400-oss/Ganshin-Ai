@@ -586,14 +586,38 @@ class LearnedSkillLibrary {
         val nextIndex = activeStepByGame[gameId] ?: 0
         val updatedSteps = active.steps.toMutableList()
         val dispatchedIndex = (nextIndex - 1).coerceAtLeast(0)
-        if (dispatchedIndex in updatedSteps.indices) {
-            val dispatched = updatedSteps[dispatchedIndex]
-            updatedSteps[dispatchedIndex] = dispatched.copy(
-                nextStateSignature = nextStateSignature ?: dispatched.nextStateSignature,
-                measuredOutcomeSum = addFinite(dispatched.measuredOutcomeSum, measuredOutcome),
-                measuredOutcomeSamples = incrementSampleCount(dispatched.measuredOutcomeSamples)
-            )
+        if (dispatchedIndex !in updatedSteps.indices) return
+        val dispatched = updatedSteps[dispatchedIndex]
+        // A replay outcome is attributable to this action only when the observed
+        // destination still matches the route's measured transition. Otherwise the
+        // following step would diverge, but crediting this action first would teach
+        // the route that an unrelated scene was a successful continuation.
+        val expectedNextSignature =
+            active.steps.getOrNull(dispatchedIndex + 1)?.expectedStateSignature
+                ?: dispatched.nextStateSignature
+        val transitionDiverged = nextStateSignature != null &&
+            expectedNextSignature != null &&
+            visualSignatureDistance(expectedNextSignature, nextStateSignature) >
+                MAX_ACTIVE_REPLAY_SIGNATURE_DISTANCE
+        if (transitionDiverged) {
+            // Keep earlier measured steps, but discard this unverified transition.
+            // For a final step there will be no nextStep() call to detect divergence,
+            // so close the partial replay here.
+            if (nextIndex >= active.steps.size) {
+                finishMeasuredReplay(gameId, skillId)
+                val trigger = activeTriggerByGame[gameId] ?: active.triggerSignature
+                completedByTrigger.getOrPut(TriggerKey(gameId, trigger)) { mutableSetOf() }.add(skillId)
+                clearActiveReplay(gameId)
+            }
+            return
         }
+        updatedSteps[dispatchedIndex] = dispatched.copy(
+            // Preserve a known route edge; only learn a destination when the route
+            // did not yet contain one.
+            nextStateSignature = dispatched.nextStateSignature ?: nextStateSignature,
+            measuredOutcomeSum = addFinite(dispatched.measuredOutcomeSum, measuredOutcome),
+            measuredOutcomeSamples = incrementSampleCount(dispatched.measuredOutcomeSamples)
+        )
         programs[skillId] = active.copy(
             steps = updatedSteps,
             updatedAtMs = System.currentTimeMillis()
