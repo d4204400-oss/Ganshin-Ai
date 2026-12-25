@@ -1123,7 +1123,7 @@ class ExperienceMemoryStore(val rootDir: File) {
         val out = linkedMapOf<ActionType, com.amgai.gamecore.ControlBinding>()
         file.readLines().drop(1).forEach { line ->
             val p = line.split('\t')
-            if (p.size < 8) return@forEach
+            if (p.size != 8) return@forEach
             val action = runCatching { ActionType.valueOf(p[0]) }.getOrNull() ?: return@forEach
             val b = runCatching {
                 val nx = p[1].toFloat()
