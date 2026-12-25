@@ -652,6 +652,11 @@ class RealGameController(
             null
         } else if (blockedFront && consecutiveStuckCount >= 2) {
             ActionType.MOVE_NORTH
+        } else if (lastUnproductiveAction == ActionType.MOVE_NORTH && consecutiveStuckCount >= 3) {
+            // Repeated forward input with no measured progress is itself evidence of
+            // a possible wall/climbable obstacle, even when pixel obstacle density is weak.
+            // Keep forward pressure available so the game's native climbing can engage.
+            ActionType.MOVE_NORTH
         } else if (consecutiveStuckCount >= 4) {
             if (consecutiveStuckCount % 4 == 3) ActionType.CAM_RIGHT
             else learnedSkillLibrary.chooseRecoveryDirection(gameId, beforeSignature, consecutiveStuckCount)
