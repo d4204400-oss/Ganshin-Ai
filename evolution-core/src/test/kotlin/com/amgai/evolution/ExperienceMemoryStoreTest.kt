@@ -417,6 +417,45 @@ class ExperienceMemoryStoreTest {
     }
 
     @Test
+    fun `episode identifiers with delimiters and unicode remain idempotent`() {
+        val root = Files.createTempDirectory("amgai-episode-special-id").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val episodeId = "episode/one;\tمرحلة\n雪"
+            val record = EpisodeRecord(
+                timestampMs = 1_735_000_000_002L,
+                gameId = "genshin_impact",
+                episodeIndex = 9,
+                totalReward = 3.5,
+                extrinsicReward = 2.0,
+                intrinsicReward = 1.5,
+                explorationCoverage = 0.6f,
+                enemiesDefeated = 1,
+                itemsCollected = 2,
+                puzzlesSolved = 0,
+                stuckEvents = 0,
+                steps = 15,
+                loss = 0.01,
+                weightDelta = 0.002,
+                learningType = LearningEventType.EXPERIENCE_STORAGE,
+                episodeId = episodeId
+            )
+
+            assertEquals(true, store.recordEpisode(record))
+            assertEquals(true, store.recordEpisode(record))
+            assertEquals(true, store.hasRecordedEpisode("genshin_impact", episodeId))
+
+            val ledger = root.resolve("games/genshin_impact/episodes.tsv")
+            assertEquals(2, ledger.readLines().size)
+            val restored = ExperienceMemoryStore(root).loadOrCreateProfile("genshin_impact")
+            assertEquals(1, restored.episodesPlayed)
+            assertEquals(3.5, restored.avgReward, 1e-9)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `malformed episode rows do not block retries or inflate reconciled metrics`() {
         val root = Files.createTempDirectory("amgai-malformed-episode-ledger").toFile()
         try {
