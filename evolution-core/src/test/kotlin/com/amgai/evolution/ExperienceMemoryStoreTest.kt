@@ -805,6 +805,26 @@ class ExperienceMemoryStoreTest {
     }
 
     @Test
+    fun `profile text lists preserve delimiters and unicode across reload`() {
+        val root = Files.createTempDirectory("amgai-profile-text-lists").toFile()
+        try {
+            val store = ExperienceMemoryStore(root)
+            val profile = store.loadOrCreateProfile("genshin_impact")
+            profile.learnedStrategies.add("route|north;雪")
+            profile.recordedMistakes.add("jump\\tfailed|again")
+            profile.discoveredRoutes.add("cave\\nwest|upper")
+            store.saveProfile(profile)
+
+            val reloaded = ExperienceMemoryStore(root).loadOrCreateProfile("genshin_impact")
+            assertEquals(profile.learnedStrategies, reloaded.learnedStrategies)
+            assertEquals(profile.recordedMistakes, reloaded.recordedMistakes)
+            assertEquals(profile.discoveredRoutes, reloaded.discoveredRoutes)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `partially corrupt profile restores the previous complete profile snapshot`() {
         val root = Files.createTempDirectory("amgai-profile-backup").toFile()
         try {
