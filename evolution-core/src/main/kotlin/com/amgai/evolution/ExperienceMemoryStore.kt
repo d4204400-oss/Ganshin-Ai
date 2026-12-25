@@ -221,7 +221,7 @@ class ExperienceMemoryStore(val rootDir: File) {
             }
             props["actionSceneTransitions"]?.split(',')?.forEach { entry ->
                 val fields = entry.split(':')
-                val key = fields.getOrNull(0)?.takeIf { it.matches(Regex("[A-Z0-9_]{1,64}\\.[a-z_]{1,32}\\.[a-z_]{1,32}")) }
+                val key = fields.getOrNull(0)?.takeIf { it.matches(Regex("[A-Z0-9_]{1,64}\\.[a-z0-9_]{1,32}\\.[a-z0-9_]{1,32}")) }
                 val count = fields.getOrNull(1)?.toLongOrNull()?.coerceAtLeast(0L)
                 if (key != null && count != null) mem.actionSceneTransitions[key] = count
             }
@@ -514,6 +514,9 @@ class ExperienceMemoryStore(val rootDir: File) {
         mem.actionBias[action.index] =
             (mem.actionBias[action.index] * POLICY_BIAS_RETENTION + delta).coerceIn(-1.2f, 1.2f)
         mem.learnedStrategies.add("bias(${action.name}${if (delta >= 0) "+" else ""}${"%.2f".format(Locale.US, delta)}): ${sanitizeField(reason)}")
+        if (mem.learnedStrategies.size > 64) {
+            mem.learnedStrategies.subList(0, mem.learnedStrategies.size - 64).clear()
+        }
         saveProfile(mem)
         recordAudit(
             LearningAuditRecord(
