@@ -337,4 +337,56 @@ class AmgaiCoreTest {
         }
     }
 
+
+    @Test
+    fun `legacy sixteen action checkpoint expands without losing learned rows`() {
+        val legacyConfig = AmgaiConfig(actionCount = 16, version = "amgai-v1.0")
+        val legacy = AmgaiNetwork(config = legacyConfig, seed = 91L)
+        legacy.generationTag = "legacy-sixteen-action"
+        val oldActorWeights = legacy.actorDiscrete.weights.data.copyOf()
+        val oldActorBias = legacy.actorDiscrete.bias.data.copyOf()
+        val oldCuriosityWeights = legacy.fwdHidden.weights.data.copyOf()
+        val oldInputWidth = legacy.config.latentDim + legacy.config.actionCount
+
+        val tmp = File.createTempFile("amgai_legacy_actions_", ".bin")
+        try {
+            CheckpointIO.save(legacy, tmp)
+            val expanded = CheckpointIO.load(tmp)
+
+            assertEquals(ActionType.COUNT, expanded.config.actionCount)
+            assertEquals("amgai-v1.0-actions${ActionType.COUNT}", expanded.config.version)
+            assertEquals("legacy-sixteen-action", expanded.generationTag)
+
+            val rowWidth = legacy.config.hiddenDim
+            for (row in 0 until legacy.config.actionCount) {
+                val start = row * rowWidth
+                for (column in 0 until rowWidth) {
+                    assertEquals(
+                        oldActorWeights[start + column],
+                        expanded.actorDiscrete.weights.data[start + column],
+                        0f
+                    )
+                }
+                assertEquals(oldActorBias[row], expanded.actorDiscrete.bias.data[row], 0f)
+            }
+
+            val expandedInputWidth = expanded.config.latentDim + expanded.config.actionCount
+            for (row in 0 until expanded.config.latentDim) {
+                val oldOffset = row * oldInputWidth
+                val newOffset = row * expandedInputWidth
+                for (column in 0 until oldInputWidth) {
+                    assertEquals(
+                        oldCuriosityWeights[oldOffset + column],
+                        expanded.fwdHidden.weights.data[newOffset + column],
+                        0f
+                    )
+                }
+                for (column in oldInputWidth until expandedInputWidth) {
+                    assertEquals(0f, expanded.fwdHidden.weights.data[newOffset + column], 0f)
+                }
+            }
+        } finally {
+            tmp.delete()
+        }
+    }
 }
