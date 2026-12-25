@@ -469,10 +469,10 @@ class LearnedSkillLibrary {
                 pendingReplayDispatchByGame[gameId] = true
                 return next
             }
-            // Do not let the just-diverged state fuzzy-match the same route's old
-            // trigger below. It is a new observation point from which exploration
-            // can learn an alternative, not permission to restart the stale sequence.
-            activeReplayDiverged = true
+            // A missing next step means this route was consumed normally; allow
+            // another distinct skill sharing the same trigger to be selected.
+            // Only a still-present step that mismatches the observation is divergence.
+            activeReplayDiverged = next != null
             val trigger = activeTriggerByGame[gameId] ?: active.triggerSignature
             finishMeasuredReplay(gameId, active.skillId)
             completedByTrigger.getOrPut(TriggerKey(gameId, trigger)) { mutableSetOf() }.add(active.skillId)
