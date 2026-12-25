@@ -168,6 +168,33 @@ class ProgressionExplorationTest {
     }
 
     @Test
+    fun confirmedQuestProgressRestoresFromPersistentMarkers() {
+        val first = ProgressionExplorationCoordinator()
+        val line = RecognizedText(
+            "Collect 2/5 materials",
+            NormalizedBox(0.04f, 0.12f, 0.42f, 0.05f, "recognized_text", 0.96f),
+            0.96f
+        )
+        first.observe(listOf(line), 1_000L, null, null)
+        first.observe(listOf(line), 2_200L, null, null)
+        val confirmed = first.observe(listOf(line), 3_400L, null, null)
+        assertEquals(QuestObjectiveKind.COLLECT, confirmed.activeObjective)
+        assertEquals(QuestProgressSnapshot(2, 5), confirmed.objectiveProgress)
+
+        val persistedMarkers = first.drainNewQuestMarkers()
+        assertTrue(persistedMarkers.any { it.contains(":progress:") })
+
+        val restored = ProgressionExplorationCoordinator()
+        restored.restore(persistedMarkers, emptyList())
+        assertEquals(QuestObjectiveKind.COLLECT, restored.guidance().activeObjective)
+        assertEquals(QuestProgressSnapshot(2, 5), restored.guidance().objectiveProgress)
+
+        // The first post-restart OCR sample must not erase the restored stable value.
+        val resumed = restored.observe(listOf(line), 4_600L, null, null)
+        assertEquals(QuestProgressSnapshot(2, 5), resumed.objectiveProgress)
+    }
+
+    @Test
     fun completionCueClearsPreviouslyConfirmedObjective() {
         val coordinator = ProgressionExplorationCoordinator()
         val objective = RecognizedText(
