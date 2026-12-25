@@ -1029,11 +1029,6 @@ class LearnedSkillLibrary {
                 } else {
                     val contributors = (previous.contributingSkillIds +
                         listOfNotNull(previous.derivedFromSkillId) + route.skillId).toSet()
-                    val isNewContributor = route.skillId !in previous.contributingSkillIds &&
-                        route.skillId != previous.derivedFromSkillId
-                    // Count a parent route once. Re-observing that same route updates its
-                    // own direct evidence, but must not duplicate the fragment's inherited
-                    // evidence. Distinct parent routes can contribute independent samples.
                     // Multi-step fragments retain the original parent prior. Their
                     // component routes remain available separately; merging their full
                     // rewards here would count overlapping downstream outcomes twice.
