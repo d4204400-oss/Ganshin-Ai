@@ -852,6 +852,13 @@ class ExperienceMemoryStore(val rootDir: File) {
         require(transition.behaviorProbs.size == ActionType.COUNT) {
             "Pending policy behavior distribution does not match the current action space."
         }
+        require(transition.behaviorProbs.all { it.isFinite() && it >= 0f }) {
+            "Pending policy behavior distribution contains an invalid probability."
+        }
+        val probabilityMass = transition.behaviorProbs.sum()
+        require(probabilityMass.isFinite() && probabilityMass > 0f) {
+            "Pending policy behavior distribution must have positive finite probability mass."
+        }
     }
 
     private fun pendingTransitionsFile(gameId: String): File =
