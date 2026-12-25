@@ -867,6 +867,7 @@ class LearnedSkillLibrary {
         // Preserve useful continuations as independently replayable skills. This lets
         // later visits start from an intermediate state without replaying the old prefix.
         extractReusableSuffixes(gameId, learned)
+        extractSharedSingleStepFragments(gameId)
         // A newly measured route can provide the missing state-matched alternative
         // for an older weak route. Revisit direct routes, but never recursively derive
         // from hypotheses generated in this same pass.
@@ -1026,40 +1027,108 @@ class LearnedSkillLibrary {
                     // Count a parent route once. Re-observing that same route updates its
                     // own direct evidence, but must not duplicate the fragment's inherited
                     // evidence. Distinct parent routes can contribute independent samples.
-                    val mergedSteps = if (isNewContributor) {
-                        previous.steps.zip(fragmentProgram.steps).map { (oldStep, newStep) ->
-                            val sum = oldStep.measuredOutcomeSum + newStep.measuredOutcomeSum
-                            oldStep.copy(
-                                measuredOutcomeSum = sum.takeIf { it.isFinite() } ?: oldStep.measuredOutcomeSum,
-                                measuredOutcomeSamples = if (
-                                    Long.MAX_VALUE - oldStep.measuredOutcomeSamples.coerceAtLeast(0L) >=
-                                    newStep.measuredOutcomeSamples.coerceAtLeast(0L)
-                                ) {
-                                    oldStep.measuredOutcomeSamples.coerceAtLeast(0L) +
-                                        newStep.measuredOutcomeSamples.coerceAtLeast(0L)
-                                } else Long.MAX_VALUE,
-                                delayedOutcomeSum = (oldStep.delayedOutcomeSum + newStep.delayedOutcomeSum)
-                                    .takeIf { it.isFinite() } ?: oldStep.delayedOutcomeSum,
-                                delayedOutcomeSamples = if (
-                                    Long.MAX_VALUE - oldStep.delayedOutcomeSamples.coerceAtLeast(0L) >=
-                                    newStep.delayedOutcomeSamples.coerceAtLeast(0L)
-                                ) {
-                                    oldStep.delayedOutcomeSamples.coerceAtLeast(0L) +
-                                        newStep.delayedOutcomeSamples.coerceAtLeast(0L)
-                                } else Long.MAX_VALUE
-                            )
-                        }
-                    } else previous.steps
+                    // Multi-step fragments retain the original parent prior. Their
+                    // component routes remain available separately; merging their full
+                    // rewards here would count overlapping downstream outcomes twice.
                     programs[fragmentProgram.skillId] = previous.copy(
-                        steps = mergedSteps,
-                        inheritedPriorOutcome = if (isNewContributor) {
-                            (previous.inheritedPriorOutcome + fragmentProgram.inheritedPriorOutcome)
-                                .takeIf { it.isFinite() } ?: previous.inheritedPriorOutcome
-                        } else previous.inheritedPriorOutcome,
                         contributingSkillIds = contributors,
                         updatedAtMs = fragmentProgram.updatedAtMs
                     )
                 }
+            }
+        }
+    }
+
+    /**
+     * A single measured transition becomes a reusable fragment only after two
+     * distinct directly observed parent routes contain the same exact edge.
+     * Repeated observations of one parent update that parent's route evidence,
+     * but are never counted as a second source of fragment evidence.
+     */
+    private fun extractSharedSingleStepFragments(gameId: String) {
+        val parents = programs.values.filter { parent ->
+            parent.gameId == gameId && parent.sourceSkillId == null &&
+                !parent.derivedFromComposition && parent.steps.isNotEmpty() &&
+                skillScore(parent).isFinite() && skillScore(parent) > 0.0
+        }
+        val grouped = linkedMapOf<String, MutableList<Pair<LearnedSkillProgram, LearnedSkillStep>>>()
+        for (parent in parents) {
+            for (step in parent.steps) {
+                if (step.expectedStateSignature == null || step.nextStateSignature == null) continue
+                val generated = buildProgram(
+                    gameId,
+                    listOf(ObservedStep(step.expectedStateSignature, step, 0.0))
+                )
+                val fragmentId = "fragment_" + generated.skillId
+                grouped.getOrPut(fragmentId) { mutableListOf() }.add(parent to step)
+            }
+        }
+
+        for ((fragmentId, entries) in grouped) {
+            val distinctParents = entries.distinctBy { it.first.skillId }
+            if (distinctParents.size < 2) continue
+            val existing = programs[fragmentId]
+            val knownParents = existing?.contributingSkillIds.orEmpty()
+            val newParents = distinctParents.filter { it.first.skillId !in knownParents }
+            if (existing != null && newParents.isEmpty()) continue
+            val evidenceEntries = if (existing == null) distinctParents else newParents
+            val seedStep = evidenceEntries.first().second
+            val measuredSum = evidenceEntries.sumOf { (_, step) ->
+                step.measuredOutcomeSum.takeIf { it.isFinite() } ?: 0.0
+            }
+            val delayedSum = evidenceEntries.sumOf { (_, step) ->
+                step.delayedOutcomeSum.takeIf { it.isFinite() } ?: 0.0
+            }
+            fun saturatedTotal(values: List<Long>): Long = values.fold(0L) { total, value ->
+                incrementSampleCount(total, value.coerceAtLeast(0L))
+            }
+            val mergedStep = seedStep.copy(
+                measuredOutcomeSum = measuredSum.takeIf { it.isFinite() } ?: 0.0,
+                measuredOutcomeSamples = saturatedTotal(evidenceEntries.map { it.second.measuredOutcomeSamples }),
+                delayedOutcomeSum = delayedSum.takeIf { it.isFinite() } ?: 0.0,
+                delayedOutcomeSamples = saturatedTotal(evidenceEntries.map { it.second.delayedOutcomeSamples })
+            )
+            val inherited = evidenceEntries.sumOf { (parent, _) ->
+                skillScore(parent) / parent.steps.size.coerceAtLeast(1).toDouble()
+            }
+            val contributors = (knownParents + distinctParents.map { it.first.skillId }).toSet()
+            if (existing == null) {
+                val generated = buildProgram(
+                    gameId,
+                    listOf(ObservedStep(mergedStep.expectedStateSignature!!, mergedStep, 0.0))
+                )
+                programs[fragmentId] = generated.copy(
+                    skillId = fragmentId,
+                    accumulatedOutcome = 0.0,
+                    evidenceCount = 0L,
+                    inheritedPriorOutcome = inherited,
+                    localOutcomeSamples = 0L,
+                    derivedFromComposition = true,
+                    derivedFromSkillId = distinctParents.first().first.skillId,
+                    contributingSkillIds = contributors,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            } else {
+                val oldStep = existing.steps.singleOrNull() ?: continue
+                val combinedMeasured = oldStep.measuredOutcomeSum + mergedStep.measuredOutcomeSum
+                val combinedDelayed = oldStep.delayedOutcomeSum + mergedStep.delayedOutcomeSum
+                val mergedExistingStep = oldStep.copy(
+                    measuredOutcomeSum = combinedMeasured.takeIf { it.isFinite() } ?: oldStep.measuredOutcomeSum,
+                    measuredOutcomeSamples = incrementSampleCount(
+                        oldStep.measuredOutcomeSamples, mergedStep.measuredOutcomeSamples
+                    ),
+                    delayedOutcomeSum = combinedDelayed.takeIf { it.isFinite() } ?: oldStep.delayedOutcomeSum,
+                    delayedOutcomeSamples = incrementSampleCount(
+                        oldStep.delayedOutcomeSamples, mergedStep.delayedOutcomeSamples
+                    )
+                )
+                programs[fragmentId] = existing.copy(
+                    steps = listOf(mergedExistingStep),
+                    inheritedPriorOutcome = (existing.inheritedPriorOutcome + inherited)
+                        .takeIf { it.isFinite() } ?: existing.inheritedPriorOutcome,
+                    contributingSkillIds = contributors,
+                    updatedAtMs = System.currentTimeMillis()
+                )
             }
         }
     }
