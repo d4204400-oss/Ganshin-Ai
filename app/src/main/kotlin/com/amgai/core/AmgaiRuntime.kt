@@ -1369,11 +1369,13 @@ object AmgaiRuntime {
                 if (net != null && ::realGameController.isInitialized &&
                     realGameController.pendingTransitionsCount() > 0
                 ) {
-                    // Persist non-empty in-memory experience before checkpointing.
+                    // Pending transitions belong to the session that produced them,
+                    // not necessarily the game currently selected in the foreground.
                     // Never write an empty journal here: a prior optimizer update may
                     // already have cleared RAM while its new checkpoint is still pending.
+                    val transitionGameId = pendingSessionGameId.ifBlank { gameId }
                     memoryStore.savePendingTransitions(
-                        gameId,
+                        transitionGameId,
                         net.totalTrainSteps,
                         realGameController.exportPendingTransitions()
                     )
@@ -1467,11 +1469,13 @@ object AmgaiRuntime {
                 if (net != null && ::realGameController.isInitialized &&
                     realGameController.pendingTransitionsCount() > 0
                 ) {
-                    // A manual memory save must include any untrained policy batch.
+                    // A manual memory save must include any untrained policy batch
+                    // under the game id that produced the pending session.
                     // Preserve an existing journal when RAM is empty; it may represent
                     // an optimizer update whose checkpoint has not yet been committed.
+                    val transitionGameId = pendingSessionGameId.ifBlank { gameId }
                     memoryStore.savePendingTransitions(
-                        gameId,
+                        transitionGameId,
                         net.totalTrainSteps,
                         realGameController.exportPendingTransitions()
                     )
