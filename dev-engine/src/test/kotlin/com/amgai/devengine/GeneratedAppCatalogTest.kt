@@ -1,0 +1,77 @@
+package com.amgai.devengine
+
+import java.io.File
+import java.nio.file.Files
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GeneratedAppCatalogTest {
+    @Test
+    fun registersAndReloadsGeneratedAppMetadata() {
+        val workspace = Files.createTempDirectory("amgai-catalog").toFile()
+        try {
+            val project = project(workspace)
+            val catalog = GeneratedAppCatalog(workspace)
+            val saved = catalog.register(project, "com.example.notes", "ملاحظاتي", now = 100L)
+            val reloaded = GeneratedAppCatalog(workspace).find("com.example.notes")
+            assertEquals(saved, reloaded)
+            assertEquals(project.canonicalFile, catalog.resolveProject(saved).canonicalFile)
+        } finally { workspace.deleteRecursively() }
+    }
+
+    @Test
+    fun updatesExistingRecordWithoutResettingCreationTime() {
+        val workspace = Files.createTempDirectory("amgai-catalog-update").toFile()
+        try {
+            val project = project(workspace)
+            val catalog = GeneratedAppCatalog(workspace)
+            catalog.register(project, "com.example.notes", "Notes", now = 100L)
+            val updated = catalog.register(
+                project, "com.example.notes", "Notes",
+                GeneratedAppVersion(2, "1.0.1"), now = 200L
+            )
+            assertEquals(100L, updated.createdAt)
+            assertEquals(200L, updated.updatedAt)
+            assertEquals(2, updated.versionCode)
+        } finally { workspace.deleteRecursively() }
+    }
+
+    @Test
+    fun rejectsProjectOutsideWorkspace() {
+        val workspace = Files.createTempDirectory("amgai-catalog-boundary").toFile()
+        val outside = Files.createTempDirectory("amgai-outside").toFile()
+        try {
+            project(outside)
+            assertThrows(IllegalArgumentException::class.java) {
+                GeneratedAppCatalog(workspace).register(outside, "com.example.notes", "Notes")
+            }
+        } finally {
+            workspace.deleteRecursively()
+            outside.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun ignoresCorruptCatalogRecords() {
+        val workspace = Files.createTempDirectory("amgai-catalog-corrupt").toFile()
+        try {
+            val catalogDir = File(workspace, ".amgai-catalog").apply { mkdirs() }
+            File(catalogDir, "broken.properties").writeText("versionCode=oops\n")
+            assertTrue(GeneratedAppCatalog(workspace).all().isEmpty())
+        } finally { workspace.deleteRecursively() }
+    }
+
+    private fun project(workspace: File): File {
+        val root = File(workspace, "GeneratedNotes").apply { mkdirs() }
+        File(root, "settings.gradle").writeText("rootProject.name='notes'")
+        File(root, "app/build.gradle").apply {
+            parentFile.mkdirs()
+            writeText("android { defaultConfig {\n versionCode 1\n versionName '1.0'\n} }\n")
+        }
+        return root
+    }
+}
