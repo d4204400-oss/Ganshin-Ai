@@ -30,13 +30,24 @@ data class CapabilityProposal(
  * Evidence returned by the project test runner. Construct this from an actual
  * completed test invocation; a manually fabricated report is not proof.
  */
-data class CapabilityValidationReport(
+class CapabilityValidationReport private constructor(
     val runner: String,
     val completedAt: String,
     val testCount: Int,
     val failureCount: Int,
     val passed: Boolean
-)
+) {
+    companion object {
+        /** Only trusted runner adapters in this module should create validation evidence. */
+        internal fun fromCompletedRunner(
+            runner: String,
+            completedAt: String,
+            testCount: Int,
+            failureCount: Int,
+            passed: Boolean
+        ) = CapabilityValidationReport(runner, completedAt, testCount, failureCount, passed)
+    }
+}
 
 data class CapabilityAuditEvent(
     val timestamp: String,
@@ -87,9 +98,8 @@ class CapabilityEvolutionManager(
     }
 
     /**
-     * Activation requires a structured report from the test-runner integration.
-     * This validates report completeness and outcome; callers must not synthesize
-     * reports and should pass the runner's actual completed result.
+     * Activation requires evidence created by a completed runner adapter.
+     * The report constructor is private; callers cannot instantiate arbitrary evidence.
      */
     @Synchronized
     fun activate(
