@@ -21,6 +21,45 @@ object GeneratedAppVersionManager {
         return GeneratedAppVersion(code, name)
     }
 
+    fun setVersion(projectDir: File, version: GeneratedAppVersion): GeneratedAppVersion {
+        require(version.versionCode > 0) { "versionCode must be positive." }
+        require(version.versionName.matches(Regex("[0-9]+(\\.[0-9]+)*"))) {
+            "versionName must use numeric dot-separated components."
+        }
+        val gradleFile = appGradleFile(projectDir)
+        val original = gradleFile.readText()
+        val codePattern = Regex("""(?m)^(\\s*versionCode\\s+)\\d+(\\s*)$""")
+        val namePattern = Regex("""(?m)^(\\s*versionName\\s+)['"][^'"]+['"](\\s*)$""")
+        require(codePattern.findAll(original).count() == 1 && namePattern.findAll(original).count() == 1) {
+            "Version metadata is ambiguous; project was not changed."
+        }
+        val updatedCode = codePattern.replace(original) {
+            "${it.groupValues[1]}${version.versionCode}${it.groupValues[2]}"
+        }
+        val updated = namePattern.replace(updatedCode) {
+            "${it.groupValues[1]}'${version.versionName}'${it.groupValues[2]}"
+        }
+        val temporary = File.createTempFile("app-build", ".gradle.tmp", gradleFile.parentFile)
+        try {
+            temporary.writeText(updated)
+            try {
+                java.nio.file.Files.move(
+                    temporary.toPath(), gradleFile.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(
+                    temporary.toPath(), gradleFile.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+        } finally {
+            temporary.delete()
+        }
+        return version
+    }
+
     fun incrementPatch(projectDir: File): GeneratedAppVersion {
         val gradleFile = appGradleFile(projectDir)
         val original = gradleFile.readText()
