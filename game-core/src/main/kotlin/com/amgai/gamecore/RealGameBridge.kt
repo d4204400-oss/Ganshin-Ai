@@ -349,6 +349,8 @@ interface RealGameFrameSource {
 interface RealGameActionDispatcher {
     fun isReady(): Boolean
     fun activePackageName(): String?
+    /** True only when the foreground package belongs to the selected game profile. */
+    fun isTargetGameForeground(): Boolean = true
     fun isBusy(): Boolean = false
     /** True only after Android reports completion of the most recently accepted gesture. */
     fun isLastDispatchCompleted(): Boolean = true
@@ -641,6 +643,16 @@ class RealGameController(
                 binding = ControlBinding(ActionType.IDLE, 0.5f, 0.5f),
                 dispatched = false,
                 skippedReason = "موقوف مؤقتاً لأن تطبيق AMGAI نفسه في الواجهة",
+                outcomeMeasured = false
+            )
+        }
+        if (!dispatcher.isTargetGameForeground()) {
+            return RealGameStepResult(
+                gameId = gameId,
+                action = ActionType.IDLE,
+                binding = ControlBinding(ActionType.IDLE, 0.5f, 0.5f),
+                dispatched = false,
+                skippedReason = "موقوف مؤقتاً لأن التطبيق الظاهر لا يطابق ملف اللعبة المحدد",
                 outcomeMeasured = false
             )
         }
