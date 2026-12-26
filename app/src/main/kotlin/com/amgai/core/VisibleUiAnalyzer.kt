@@ -36,6 +36,48 @@ data class VisibleUiSnapshot(
  * Dynamic or potentially personal values are discarded before persistence.
  * Screenshots and raw OCR strings are never written to disk.
  */
+
+data class VisibleUiTransition(
+    val packageId: String,
+    val fromSignature: String,
+    val toSignature: String,
+    val observedAt: Long,
+    val fromElementCount: Int,
+    val toElementCount: Int
+)
+
+/** Stores screen-to-screen observations, not screenshots or interaction payloads. */
+object VisibleUiTransitionStore {
+    private const val MAX_TRANSITIONS = 500
+
+    fun append(
+        filesDir: File,
+        previous: VisibleUiSnapshot,
+        current: VisibleUiSnapshot
+    ): File? = runCatching {
+        require(previous.packageId == current.packageId)
+        require(previous.signature != current.signature)
+        val root = File(filesDir, "app-lab/analysis").canonicalFile
+        val allowedRoot = File(filesDir, "app-lab").canonicalFile
+        require(root.path.startsWith(allowedRoot.path + File.separator))
+        if (!root.exists()) require(root.mkdirs())
+        val safePackage = current.packageId.replace(Regex("[^A-Za-z0-9_.-]"), "_")
+        val target = File(root, "$safePackage-transitions.jsonl").canonicalFile
+        require(target.parentFile == root)
+        val existing = if (target.exists()) target.readLines().takeLast(MAX_TRANSITIONS - 1) else emptyList()
+        val event = JSONObject()
+            .put("package", current.packageId)
+            .put("from", previous.signature)
+            .put("to", current.signature)
+            .put("observedAt", current.observedAt)
+            .put("fromElementCount", previous.elements.size)
+            .put("toElementCount", current.elements.size)
+            .toString()
+        target.writeText((existing + event).joinToString("\\n", postfix = "\\n"))
+        target
+    }.getOrNull()
+}
+
 object VisibleUiAnalyzer {
     private val sensitivePatterns = listOf(
         Regex("""(?i)\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b"""),
