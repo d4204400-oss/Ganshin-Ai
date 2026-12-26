@@ -61,6 +61,12 @@ class AutonomousDevEngine(
     /** Persistent registry that lets AMGAI propose new internal capabilities as needs emerge. */
     val capabilityEvolution = CapabilityEvolutionManager(workspaceDir, workspacePermissions)
 
+    /** Converts observed build/runtime gaps into reviewable capability proposals. */
+    val capabilityGapDetector = CapabilityGapDetector(this)
+
+    fun detectCapabilityGaps(signals: List<CapabilityGapSignal>): List<CapabilityProposal> =
+        capabilityGapDetector.detectAndPropose(signals)
+
     /**
      * Turn a capability gap discovered during development into a persistent proposal.
      * This records the need; it does not silently grant a permission or claim that
