@@ -153,6 +153,7 @@ class GameAccessibilityService : AccessibilityService() {
         return dm.widthPixels.coerceAtLeast(100) to dm.heightPixels.coerceAtLeast(100)
     }
 
+    @Synchronized
     fun dispatchAction(
         action: ActionType,
         binding: ControlBinding,
