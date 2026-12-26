@@ -28,7 +28,7 @@ class GeneratedPrototypeAndroidCompileTest {
                     appTitle = "Compile check",
                     screens = listOf(
                         FunctionalScreenSpec("a".repeat(64), "Home", "Main screen",
-                            listOf("Visible item"), listOf(FunctionalControlSpec("BUTTON", "Continue"), FunctionalControlSpec("INPUT_FIELD", "Search"), FunctionalControlSpec("CHECKBOX", "Remember me"), FunctionalControlSpec("SWITCH", "Enable notifications"))),
+                            listOf("Visible item"), listOf(FunctionalControlSpec("BUTTON", "Continue"), FunctionalControlSpec("INPUT_FIELD", "Search"), FunctionalControlSpec("CHECKBOX", "Remember me"), FunctionalControlSpec("SWITCH", "Enable notifications"), FunctionalControlSpec("SELECT_FIELD", "Choose an option"))),
                         FunctionalScreenSpec("b".repeat(64), "Details", "Details screen")
                     ),
                     transitions = listOf(FunctionalTransitionSpec("a".repeat(64), "b".repeat(64), 2))
