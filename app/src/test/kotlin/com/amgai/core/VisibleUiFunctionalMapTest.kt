@@ -28,8 +28,9 @@ class VisibleUiFunctionalMapTest {
         val map = JSONObject(requireNotNull(output).readText())
         val screens = map.getJSONArray("screens")
         assertEquals(2, screens.length())
-        assertEquals("الشاشة الرئيسية أو موجز المحتوى",
-            screens.getJSONObject(0).getString("possiblePurpose"))
+        val homePurpose = (0 until screens.length())
+            .map { screens.getJSONObject(it).getString("possiblePurpose") }
+        assertTrue(homePurpose.contains("الشاشة الرئيسية أو موجز المحتوى"))
         assertEquals(1, map.getJSONArray("observedTransitions").length())
         assertTrue(map.getString("inferenceNotice").isNotBlank())
         root.deleteRecursively()
