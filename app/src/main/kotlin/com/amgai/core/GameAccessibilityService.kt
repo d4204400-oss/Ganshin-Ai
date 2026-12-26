@@ -248,6 +248,7 @@ class GameAccessibilityService : AccessibilityService() {
                     cameraPlan.durationMs
                 )
             )
+        }
         val gesture = gestureBuilder.build()
 
         isGestureInFlight = true
