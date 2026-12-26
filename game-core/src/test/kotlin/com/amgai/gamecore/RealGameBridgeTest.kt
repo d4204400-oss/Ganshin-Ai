@@ -615,6 +615,44 @@ class RealGameBridgeTest {
     }
 
     @Test
+    fun `controller never dispatches gestures to a foreground app outside the selected game profile`() {
+        val env = OpenWorldArenaSim(maxSteps = 20)
+        val frame = env.reset(731L).frame
+        var dispatchCount = 0
+        val frameSource = object : RealGameFrameSource {
+            override fun isActive(): Boolean = true
+            override fun latestFrame(): FrameBuffer? = frame
+            override fun latestFrameTimestampMs(): Long = 1_000L
+        }
+        val dispatcher = object : RealGameActionDispatcher {
+            override fun isReady(): Boolean = true
+            override fun activePackageName(): String? = "com.android.permissioncontroller"
+            override fun isTargetGameForeground(): Boolean = false
+            override fun dispatch(action: ActionType, binding: ControlBinding, continuousAction: FloatArray): Boolean {
+                dispatchCount++
+                return true
+            }
+        }
+        val controller = RealGameController()
+        val network = AmgaiNetwork(seed = 732L)
+        controller.resetSession(network)
+
+        val result = controller.stepOnce(
+            gameId = "genshin_impact",
+            selfPackageName = "com.amgai.core",
+            network = network,
+            frameSource = frameSource,
+            dispatcher = dispatcher,
+            rng = Random(733L)
+        )
+
+        assertFalse(result.dispatched)
+        assertFalse(result.outcomeMeasured)
+        assertEquals(0, dispatchCount)
+        assertTrue(result.skippedReason!!.contains("لا يطابق ملف اللعبة"))
+    }
+
+    @Test
     fun `fresh ambient frames are not credited as outcomes when no gesture was dispatched`() {
         assertFalse(hasMeasuredActionOutcome(dispatched = false, frameAdvanced = false))
         assertFalse(hasMeasuredActionOutcome(dispatched = false, frameAdvanced = true))
