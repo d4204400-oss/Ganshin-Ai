@@ -118,6 +118,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                     $transitionRows
                 };
                 private android.widget.EditText lastInput;
+                private final ArrayList<android.widget.EditText> inputFields = new ArrayList<>();
                 private LinearLayout localItems;
                 private final ArrayList<String> savedItems = new ArrayList<>();
                 @Override public void onCreate(Bundle state) {
@@ -129,6 +130,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                 }
                 private void showScreen(int index) {
                     lastInput = null;
+                    inputFields.clear();
                     Screen screen = screens[index];
                     ScrollView scroll = new ScrollView(this);
                     LinearLayout page = new LinearLayout(this);
@@ -161,6 +163,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                             field.setHintTextColor(Color.LTGRAY);
                             field.setTag(control.label);
                             lastInput = field;
+                            inputFields.add(field);
                             page.addView(field);
                         } else {
                             Button observed = new Button(this);
@@ -207,9 +210,20 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                     scroll.addView(page);
                     setContentView(scroll);
                 }
+                private String readInputValues() {
+                    StringBuilder values = new StringBuilder();
+                    for (android.widget.EditText field : inputFields) {
+                        String value = field.getText().toString().trim();
+                        if (!value.isEmpty()) {
+                            if (values.length() > 0) values.append(" | ");
+                            values.append(value);
+                        }
+                    }
+                    return values.toString();
+                }
                 private void runLocalAction(String label) {
                     String normalized = label.toLowerCase(java.util.Locale.ROOT);
-                    String entered = lastInput == null ? "" : lastInput.getText().toString().trim();
+                    String entered = readInputValues();
                     if (normalized.contains("إضافة") || normalized.contains("اضافة") ||
                         normalized.contains("add") || normalized.contains("حفظ") ||
                         normalized.contains("save")) {
@@ -219,7 +233,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                         }
                         savedItems.add(entered);
                         persistSavedItems();
-                        if (lastInput != null) lastInput.setText("");
+                        for (android.widget.EditText field : inputFields) field.setText("");
                         renderLocalItems("");
                         Toast.makeText(this, "أُضيف العنصر إلى بيانات التطبيق المستقل.", Toast.LENGTH_SHORT).show();
                     } else if (normalized.contains("بحث") || normalized.contains("search")) {
