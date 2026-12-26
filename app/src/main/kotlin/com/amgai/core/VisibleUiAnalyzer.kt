@@ -92,7 +92,17 @@ object VisibleUiAnalyzer {
         "cancel", "submit", "search", "settings", "play", "start", "open",
         "تسجيل الدخول", "متابعة", "التالي", "رجوع", "حفظ", "إلغاء", "بحث", "إعدادات"
     )
-    private val inputHints = setOf("search...", "search here", "type to search", "enter text", "type here", "ابحث هنا", "اكتب هنا", "بحث...")
+    private val inputHints = setOf(
+        "search...", "search here", "type to search", "enter text", "type here",
+        "search apps", "search items", "search messages", "enter query", "type a message",
+        "ابحث هنا", "ابحث عن", "اكتب هنا", "اكتب للبحث", "اكتب نصاً", "أدخل نصاً", "بحث..."
+    )
+    private val inputHintPatterns = listOf(
+        Regex("""^search(?:\\s+.+)?[.…]*$"""),
+        Regex("""^(?:type|enter)\\s+(?:(?:a|an|your)\\s+)?(?:text|query|message|keyword|keywords)[.…]*$"""),
+        Regex("""^(?:ابحث|اكتب للبحث)(?:\\s+عن)?(?:\\s+.+)?[.…]*$"""),
+        Regex("""^(?:اكتب|أدخل)\\s+(?:نصاً|نصا|كلمات|للبحث)(?:\\s+.+)?[.…]*$""")
+    )
     private val navigationWords = setOf(
         "home", "profile", "menu", "more", "discover", "library",
         "الرئيسية", "الملف الشخصي", "القائمة", "المزيد"
@@ -113,7 +123,7 @@ object VisibleUiAnalyzer {
             }
             val normalized = raw.lowercase()
             val kind = when {
-                normalized in inputHints -> VisibleElementKind.INPUT_FIELD
+                isInputHint(normalized) -> VisibleElementKind.INPUT_FIELD
                 normalized in buttonWords -> VisibleElementKind.BUTTON
                 normalized in navigationWords -> VisibleElementKind.NAVIGATION
                 else -> VisibleElementKind.TEXT_LABEL
