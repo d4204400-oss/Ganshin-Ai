@@ -6,7 +6,13 @@ data class FunctionalScreenSpec(
     val id: String,
     val title: String,
     val possiblePurpose: String,
-    val visibleLabels: List<String> = emptyList()
+    val visibleLabels: List<String> = emptyList(),
+    val controls: List<FunctionalControlSpec> = emptyList()
+)
+
+data class FunctionalControlSpec(
+    val kind: String,
+    val label: String
 )
 
 data class FunctionalTransitionSpec(
@@ -49,6 +55,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
         val ids = spec.screens.map { it.id }.toSet()
         require(spec.screens.all { it.id.matches(Regex("[a-fA-F0-9]{1,64}")) })
         require(spec.screens.all { it.visibleLabels.size <= 20 })
+        require(spec.screens.all { screen -> screen.controls.size <= 20 && screen.controls.all { it.kind in setOf("BUTTON", "NAVIGATION") } })
         require(spec.transitions.size <= 200)
         require(spec.transitions.all { it.fromScreenId in ids && it.toScreenId in ids })
         require(engine.workspacePermissions.isInsideWorkspace(targetDir))
@@ -60,7 +67,8 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
         val screenRows = spec.screens.joinToString(",\n") { screen ->
             "new Screen(${javaString(screen.id)}, ${javaString(cleanText(screen.title, 64))}, " +
                 "${javaString(cleanText(screen.possiblePurpose, 120))}, " +
-                "new String[]{${screen.visibleLabels.take(20).joinToString(",") { javaString(cleanText(it, 64)) }}})"
+                "new String[]{${screen.visibleLabels.take(20).joinToString(",") { javaString(cleanText(it, 64)) }}}, " +
+                "new Control[]{${screen.controls.take(20).joinToString(",") { "new Control(${javaString(it.kind)}, ${javaString(cleanText(it.label, 64))})" }}})"
         }
         val transitionRows = spec.transitions.joinToString(",\n") { transition ->
             "new Transition(${javaString(transition.fromScreenId)}, ${javaString(transition.toScreenId)}, ${transition.observations.coerceIn(1, 10000)})"
@@ -76,14 +84,20 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
             import android.widget.LinearLayout;
             import android.widget.ScrollView;
             import android.widget.TextView;
+            import android.widget.Toast;
 
             public class MainActivity extends Activity {
                 private static class Screen {
                     final String id, title, purpose;
                     final String[] labels;
-                    Screen(String id, String title, String purpose, String[] labels) {
-                        this.id=id; this.title=title; this.purpose=purpose; this.labels=labels;
+                    final Control[] controls;
+                    Screen(String id, String title, String purpose, String[] labels, Control[] controls) {
+                        this.id=id; this.title=title; this.purpose=purpose; this.labels=labels; this.controls=controls;
                     }
+                }
+                private static class Control {
+                    final String kind, label;
+                    Control(String kind, String label) { this.kind=kind; this.label=label; }
                 }
                 private static class Transition {
                     final String from, to; final int observations;
@@ -125,6 +139,14 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                         item.setTextColor(Color.WHITE);
                         item.setPadding(0, 12, 0, 12);
                         page.addView(item);
+                    }
+                    for (Control control : screen.controls) {
+                        Button observed = new Button(this);
+                        observed.setText(control.label);
+                        observed.setOnClickListener(v -> Toast.makeText(this,
+                            "تم رصد هذا العنصر بصرياً؛ وظيفته الأصلية غير مؤكدة ولم يُربط بإجراء غير مرصود.",
+                            Toast.LENGTH_SHORT).show());
+                        page.addView(observed);
                     }
                     TextView navTitle = new TextView(this);
                     navTitle.setText("التنقل بين الشاشات المستنتجة");
