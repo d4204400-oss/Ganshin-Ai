@@ -1,5 +1,6 @@
 package com.amgai.evolution
 
+import com.amgai.aicore.ActionType
 import com.amgai.gamecore.GenshinKnowledgeBase
 import com.amgai.gamecore.GenshinKnowledgeDomain
 import org.junit.Assert.*
@@ -21,6 +22,7 @@ class GenshinKnowledgePersistenceTest {
             "A measured route transition was observed.",
             listOf("route", "exploration"),
             101L,
+            ActionType.MOVE_NORTH,
             0.3,
             0.9
         )
@@ -30,6 +32,7 @@ class GenshinKnowledgePersistenceTest {
             "A measured route transition was observed.",
             listOf("route", "exploration"),
             102L,
+            ActionType.MOVE_NORTH,
             0.2,
             0.9
         )
