@@ -161,10 +161,10 @@ class FirebaseAccountSync(private val context: Context) {
                 // confirming that the latest pointer does not reference this version.
                 // If the pointer read itself fails, preserve the chunks rather than
                 // risk deleting a snapshot whose publish acknowledgement was lost.
-                val publishedVersion = runCatching {
-                    latest.get().await().getString("versionId")
-                }.getOrNull()
-                if (publishedVersion != null && publishedVersion != versionId) {
+                val latestAfterFailure = runCatching { latest.get().await() }.getOrNull()
+                if (latestAfterFailure != null &&
+                    latestAfterFailure.getString("versionId") != versionId
+                ) {
                     runCatching { deleteVersionChunks(chunks, versionId) }
                 }
                 throw error
