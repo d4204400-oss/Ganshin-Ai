@@ -140,11 +140,23 @@ class InstalledAppLabActivity : AppCompatActivity() {
                 setTextColor(android.graphics.Color.WHITE)
             })
             card.addView(Button(this).apply {
+                text = "تحليل البنية العامة وحفظ التقرير"
+                setOnClickListener {
+                    selectedPackage = info.packageName
+                    val report = analyzePublicPackageStructure(info.packageName, label)
+                    status.text = if (report != null) {
+                        "اكتمل تحليل البيانات العامة لـ $label: ${report.optInt("activityCount")} نشاط، ${report.optInt("serviceCount")} خدمة، ${report.optInt("requestedPermissionCount")} صلاحية معلنة. حُفظ التقرير محلياً."
+                    } else {
+                        "تعذر تحليل البيانات العامة لهذا التطبيق."
+                    }
+                }
+            })
+            card.addView(Button(this).apply {
                 text = "اختيار وفتح التطبيق"
                 setOnClickListener {
                     selectedPackage = info.packageName
                     savePublicCatalogEntry(info.packageName, label, version)
-                    status.text = "تم اختيار $label وفتحه. ارجع إلى المختبر لمنح إذن التقاط الشاشة عند الحاجة."
+                    status.text = "تم اختيار $label. افتحه بإرادتك؛ ثم ارجع إلى المختبر إذا أردت متابعة التحليل المرئي."
                     val launch = packageManager.getLaunchIntentForPackage(info.packageName)
                     if (launch != null) startActivity(launch)
                     else status.text = "لا يوجد مدخل تشغيل متاح لهذا التطبيق."
@@ -160,6 +172,51 @@ class InstalledAppLabActivity : AppCompatActivity() {
                 setTextColor(android.graphics.Color.WHITE)
             })
         }
+    }
+
+    /**
+     * Builds a local structural profile from PackageManager metadata only.
+     * This does not inspect another app's private storage, source code or account data.
+     */
+    @Suppress("DEPRECATION")
+    private fun analyzePublicPackageStructure(packageId: String, label: String): JSONObject? {
+        return runCatching {
+            val flags = PackageManager.GET_ACTIVITIES or
+                PackageManager.GET_SERVICES or
+                PackageManager.GET_RECEIVERS or
+                PackageManager.GET_PROVIDERS or
+                PackageManager.GET_PERMISSIONS
+            val info = packageManager.getPackageInfo(packageId, flags)
+            val appInfo = info.applicationInfo
+            val activities = info.activities.orEmpty()
+            val services = info.services.orEmpty()
+            val receivers = info.receivers.orEmpty()
+            val providers = info.providers.orEmpty()
+            val report = JSONObject()
+                .put("package", packageId)
+                .put("label", label)
+                .put("version", info.versionName ?: "unknown")
+                .put("versionCode", info.versionCode)
+                .put("targetSdk", appInfo?.targetSdkVersion ?: 0)
+                .put("minSdk", appInfo?.minSdkVersion ?: 0)
+                .put("activityCount", activities.size)
+                .put("exportedActivityCount", activities.count { it.exported })
+                .put("serviceCount", services.size)
+                .put("exportedServiceCount", services.count { it.exported })
+                .put("receiverCount", receivers.size)
+                .put("exportedReceiverCount", receivers.count { it.exported })
+                .put("providerCount", providers.size)
+                .put("exportedProviderCount", providers.count { it.exported })
+                .put("requestedPermissionCount", info.requestedPermissions?.size ?: 0)
+                .put("firstInstallTime", info.firstInstallTime)
+                .put("lastUpdateTime", info.lastUpdateTime)
+                .put("observedAt", System.currentTimeMillis())
+                .put("source", "Android PackageManager public metadata")
+            val dir = File(filesDir, "app-lab/reports").apply { mkdirs() }
+            val safeId = packageId.replace(Regex("[^A-Za-z0-9_.-]"), "_")
+            File(dir, "$safeId-structure.json").writeText(report.toString(2))
+            report
+        }.getOrNull()
     }
 
     private fun savePublicCatalogEntry(packageId: String, label: String, version: String) {
