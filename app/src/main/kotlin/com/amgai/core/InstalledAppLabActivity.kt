@@ -1,0 +1,175 @@
+package com.amgai.core
+
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Bundle
+import android.view.Gravity
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import java.io.File
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * On-device app study entry point.
+ *
+ * It discovers launchable, user-installed packages only. It records public
+ * package metadata and can launch a selected app after an explicit tap.
+ * It never reads another app's private files, databases, credentials or code.
+ * Visual observation requires the user to grant Android MediaProjection consent.
+ */
+class InstalledAppLabActivity : AppCompatActivity() {
+    private lateinit var list: LinearLayout
+    private lateinit var status: TextView
+    private var selectedPackage: String? = null
+
+    private val captureRequest = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            val service = Intent(this, ScreenCaptureService::class.java).apply {
+                putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(ScreenCaptureService.EXTRA_DATA_INTENT, result.data)
+            }
+            ContextCompat.startForegroundService(this, service)
+            status.text = "موافقة التقاط الشاشة مفعّلة. افتح التطبيق المحدد بنفسك؛ ستُستخدم الإطارات المرئية فقط للتحليل."
+        } else {
+            status.text = "لم تمنح إذن التقاط الشاشة؛ لم يبدأ الرصد."
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        title = "مختبر تطبيقات الهاتف — AMGAI"
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 24, 28, 24)
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+            setBackgroundColor(android.graphics.Color.rgb(11, 18, 32))
+        }
+        root.addView(TextView(this).apply {
+            text = "مختبر التطبيقات المثبتة"
+            textSize = 22f
+            setTextColor(android.graphics.Color.WHITE)
+        })
+        root.addView(TextView(this).apply {
+            text = "يعرض التطبيقات المثبتة القابلة للتشغيل على هذا الهاتف. اختر تطبيقاً لقراءة بياناته العامة، ثم افتحه بنفسك وامنح إذن التقاط الشاشة إذا أردت تحليل واجهته."
+            textSize = 14f
+            setTextColor(0xFFCBD5E1.toInt())
+            setPadding(0, 12, 0, 16)
+        })
+        status = TextView(this).apply {
+            text = "لم يتم اختيار تطبيق."
+            textSize = 13f
+            setTextColor(0xFF38BDF8.toInt())
+        }
+        root.addView(status)
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(Button(this).apply {
+            text = "تحديث القائمة"
+            setOnClickListener { loadApps() }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        actions.addView(Button(this).apply {
+            text = "طلب إذن الرصد"
+            setOnClickListener {
+                if (selectedPackage == null) {
+                    status.text = "اختر تطبيقاً أولاً."
+                } else {
+                    val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                    captureRequest.launch(manager.createScreenCaptureIntent())
+                }
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(actions)
+        val scroll = ScrollView(this)
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(list)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+        loadApps()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun installedApplications(): List<ApplicationInfo> {
+        val pm = packageManager
+        val apps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
+        } else {
+            pm.getInstalledApplications(0)
+        }
+        return apps.filter { info ->
+            info.packageName != packageName &&
+                (info.flags and ApplicationInfo.FLAG_SYSTEM) == 0 &&
+                pm.getLaunchIntentForPackage(info.packageName) != null
+        }.sortedBy { pm.getApplicationLabel(it).toString().lowercase(Locale.ROOT) }
+    }
+
+    private fun loadApps() {
+        list.removeAllViews()
+        val apps = runCatching { installedApplications() }.getOrElse {
+            status.text = "تعذر قراءة قائمة التطبيقات: ${it.message ?: "خطأ غير معروف"}"
+            emptyList()
+        }
+        status.text = "عُثر على ${apps.size} تطبيقاً مثبتاً قابلاً للتشغيل."
+        apps.forEach { info ->
+            val label = packageManager.getApplicationLabel(info).toString()
+            val version = runCatching {
+                val p = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    packageManager.getPackageInfo(info.packageName, PackageManager.PackageInfoFlags.of(0L))
+                } else {
+                    @Suppress("DEPRECATION")
+                    packageManager.getPackageInfo(info.packageName, 0)
+                }
+                p.versionName ?: "غير محدد"
+            }.getOrDefault("غير متاح")
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(18, 14, 18, 14)
+                setBackgroundColor(0xFF172338.toInt())
+            }
+            card.addView(TextView(this).apply {
+                text = "$label\n${info.packageName}\nالإصدار: $version"
+                textSize = 14f
+                setTextColor(android.graphics.Color.WHITE)
+            })
+            card.addView(Button(this).apply {
+                text = "اختيار وفتح التطبيق"
+                setOnClickListener {
+                    selectedPackage = info.packageName
+                    savePublicCatalogEntry(info.packageName, label, version)
+                    status.text = "تم اختيار $label. اضغط فتح التطبيق؛ لن يقرأ المختبر بياناته الخاصة."
+                    val launch = packageManager.getLaunchIntentForPackage(info.packageName)
+                    if (launch != null) startActivity(launch)
+                    else status.text = "لا يوجد مدخل تشغيل متاح لهذا التطبيق."
+                }
+            })
+            list.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = 12
+            })
+        }
+        if (apps.isEmpty()) {
+            list.addView(TextView(this).apply {
+                text = "لم تُكتشف تطبيقات مستخدم قابلة للتشغيل. تحقق من صلاحية رؤية الحزم وإعدادات Android."
+                setTextColor(android.graphics.Color.WHITE)
+            })
+        }
+    }
+
+    private fun savePublicCatalogEntry(packageId: String, label: String, version: String) {
+        runCatching {
+            val dir = File(filesDir, "app-lab/catalog").apply { mkdirs() }
+            val safeId = packageId.replace(Regex("[^A-Za-z0-9_.-]"), "_")
+            val record = """{"package":"$packageId","label":"${label.replace("\"", "'")}","version":"$version","observedAt":${System.currentTimeMillis()},"source":"Android PackageManager public metadata"}"""
+            File(dir, "$safeId.json").writeText(record)
+        }
+    }
+}
