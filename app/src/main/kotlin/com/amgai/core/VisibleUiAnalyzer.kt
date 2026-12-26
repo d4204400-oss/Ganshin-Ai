@@ -12,6 +12,7 @@ enum class VisibleElementKind {
     INPUT_FIELD,
     CHECKBOX,
     SWITCH,
+    SELECT_FIELD,
     LIST_ITEM,
     TEXT_LABEL
 }
@@ -113,6 +114,11 @@ object VisibleUiAnalyzer {
         "enable notifications", "disable notifications", "turn on notifications", "turn off notifications",
         "تفعيل الإشعارات", "تفعيل التنبيهات", "إيقاف الإشعارات", "ايقاف الإشعارات", "تشغيل الإشعارات", "إيقاف التنبيهات"
     )
+    private val selectHints = setOf("select...", "choose...", "select an option", "choose an option", "اختر...", "اختر خياراً", "اختر خيارا", "حدد خياراً", "حدد خيارا")
+    private val selectHintPatterns = listOf(
+        Regex("""^(?:select|choose)\\s+(?:a|an|your)?\\s*(?:option|category|country|language|item)[.…]*$"""),
+        Regex("""^(?:اختر|حدد)\\s+(?:ال)?(?:خيار|فئة|دولة|لغة|عنصر)(?:اً|ا)?[.…]*$""")
+    )
     private val navigationWords = setOf(
         "home", "profile", "menu", "more", "discover", "library",
         "الرئيسية", "الملف الشخصي", "القائمة", "المزيد"
@@ -137,6 +143,7 @@ object VisibleUiAnalyzer {
             val normalized = raw.lowercase()
             val kind = when {
                 isInputHint(normalized) -> VisibleElementKind.INPUT_FIELD
+                normalized in selectHints || selectHintPatterns.any { it.matches(normalized) } -> VisibleElementKind.SELECT_FIELD
                 normalized in switchWords -> VisibleElementKind.SWITCH
                 normalized in checkboxWords -> VisibleElementKind.CHECKBOX
                 normalized in buttonWords -> VisibleElementKind.BUTTON
