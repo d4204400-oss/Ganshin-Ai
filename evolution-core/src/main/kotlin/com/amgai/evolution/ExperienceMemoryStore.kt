@@ -7,6 +7,8 @@ import com.amgai.aicore.Transition
 import com.amgai.aicore.NetworkObservation
 import com.amgai.gamecore.LearnedSkillProgram
 import com.amgai.gamecore.LearnedSkillStep
+import com.amgai.gamecore.GenshinKnowledgeEntry
+import com.amgai.gamecore.GenshinKnowledgeDomain
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.AtomicMoveNotSupportedException
@@ -95,6 +97,8 @@ class ExperienceMemoryStore(val rootDir: File) {
     private val skillsFile = File(sharedDir, "skills.tsv")
     private val learnedProgramsFile = File(sharedDir, "learned_programs.tsv")
     private val learnedProgramsBackupFile = File(sharedDir, "learned_programs.tsv.bak")
+    private val genshinKnowledgeFile = File(sharedDir, "genshin_knowledge.tsv")
+    private val genshinKnowledgeBackupFile = File(sharedDir, "genshin_knowledge.tsv.bak")
     private val activeSessionFile = File(sharedDir, "active_session.tsv")
 
     private val profileCache = linkedMapOf<String, GameProfileMemory>()
@@ -759,6 +763,79 @@ class ExperienceMemoryStore(val rootDir: File) {
      * The programs are interpreted by the game controller; no generated source code is loaded.
      */
     @Synchronized
+    /** Persist source-attributed reference facts and repeated gameplay discoveries. */
+    @Synchronized
+    fun saveGenshinKnowledgeEntries(entries: Collection<GenshinKnowledgeEntry>) {
+        fun encode(value: String): String = encodeSkillProgramId(value)
+        val content = entries.joinToString("\n") { entry ->
+            listOf(
+                encode(entry.id),
+                entry.domain.name,
+                encode(entry.title),
+                encode(entry.summary),
+                encode(entry.tags.joinToString("\u001f")),
+                encode(entry.sourceUrl),
+                encode(entry.sourceLabel),
+                entry.confidence.coerceIn(0.0, 1.0).toString(),
+                entry.observationCount.coerceAtLeast(0L).toString(),
+                (entry.measuredOutcomeSum.takeIf { it.isFinite() } ?: 0.0).toString(),
+                entry.updatedAtMs.coerceAtLeast(0L).toString()
+            ).joinToString("\t")
+        } + if (entries.isEmpty()) "" else "\n"
+        if (genshinKnowledgeFile.exists()) {
+            val previous = runCatching { genshinKnowledgeFile.readText(Charsets.UTF_8) }.getOrNull()
+            if (previous != null && (previous.isBlank() || parseGenshinKnowledge(previous) != null)) {
+                atomicWriteText(genshinKnowledgeBackupFile, previous)
+            }
+        }
+        atomicWriteText(genshinKnowledgeFile, content)
+    }
+
+    @Synchronized
+    fun loadGenshinKnowledgeEntries(): List<GenshinKnowledgeEntry> {
+        val primary = if (genshinKnowledgeFile.exists()) {
+            runCatching { genshinKnowledgeFile.readText(Charsets.UTF_8) }.getOrNull()
+        } else null
+        if (primary != null) {
+            if (primary.isBlank()) return emptyList()
+            parseGenshinKnowledge(primary)?.let { return it }
+        }
+        val backup = if (genshinKnowledgeBackupFile.exists()) {
+            runCatching { genshinKnowledgeBackupFile.readText(Charsets.UTF_8) }.getOrNull()
+        } else null
+        if (backup != null) {
+            if (backup.isBlank()) return emptyList()
+            parseGenshinKnowledge(backup)?.let {
+                runCatching { atomicWriteText(genshinKnowledgeFile, backup) }
+                return it
+            }
+        }
+        return emptyList()
+    }
+
+    private fun parseGenshinKnowledge(content: String): List<GenshinKnowledgeEntry>? =
+        runCatching {
+            val rows = content.lineSequence().filter { it.isNotBlank() }.toList()
+            val parsed = rows.map { row ->
+                val fields = row.split('\t')
+                require(fields.size == 11)
+                GenshinKnowledgeEntry(
+                    id = decodeSkillProgramId(fields[0]),
+                    domain = GenshinKnowledgeDomain.valueOf(fields[1]),
+                    title = decodeSkillProgramId(fields[2]),
+                    summary = decodeSkillProgramId(fields[3]),
+                    tags = decodeSkillProgramId(fields[4]).split("\u001f").filter { it.isNotBlank() },
+                    sourceUrl = decodeSkillProgramId(fields[5]),
+                    sourceLabel = decodeSkillProgramId(fields[6]),
+                    confidence = fields[7].toDouble().also { require(it.isFinite() && it in 0.0..1.0) },
+                    observationCount = fields[8].toLong().also { require(it >= 0L) },
+                    measuredOutcomeSum = fields[9].toDouble().also { require(it.isFinite()) },
+                    updatedAtMs = fields[10].toLong().also { require(it >= 0L) }
+                )
+            }
+            parsed
+        }.getOrNull()
+
     fun saveLearnedSkillPrograms(programs: Collection<LearnedSkillProgram>) {
         val content = programs.joinToString("\n") { program ->
             val encodedSteps = program.steps.joinToString("|") { step ->
