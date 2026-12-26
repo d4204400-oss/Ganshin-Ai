@@ -167,7 +167,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
 
     private fun javaString(value: String): String =
         "\"" + value.replace("\\\\", "\\\\\\\\")
-            .replace("\"", "\\\\"")
+            .replace("\"", "\\\"")
             .replace("\n", " ").replace("\r", " ") + "\""
 
     private fun safeName(value: String): String =
