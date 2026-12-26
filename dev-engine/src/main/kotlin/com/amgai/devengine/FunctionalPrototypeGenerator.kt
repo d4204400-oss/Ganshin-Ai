@@ -235,7 +235,8 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                     if (localItems == null) return;
                     localItems.removeAllViews();
                     int shown = 0;
-                    for (String value : savedItems) {
+                    for (int itemIndex = 0; itemIndex < savedItems.size(); itemIndex++) {
+                        String value = savedItems.get(itemIndex);
                         if (!query.isEmpty() && !value.toLowerCase(java.util.Locale.ROOT)
                             .contains(query.toLowerCase(java.util.Locale.ROOT))) continue;
                         LinearLayout row = new LinearLayout(this);
@@ -245,13 +246,19 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                         itemText.setTextColor(Color.WHITE);
                         itemText.setPadding(0, 8, 8, 8);
                         row.addView(itemText, new LinearLayout.LayoutParams(0, -2, 1f));
+                        final int selectedIndex = itemIndex;
+                        Button edit = new Button(this);
+                        edit.setText("تعديل");
+                        edit.setOnClickListener(v -> showEditDialog(selectedIndex, query));
+                        row.addView(edit);
                         Button remove = new Button(this);
                         remove.setText("حذف");
-                        final String itemToRemove = value;
                         remove.setOnClickListener(v -> {
-                            savedItems.remove(itemToRemove);
-                            persistSavedItems();
-                            renderLocalItems(query);
+                            if (selectedIndex < savedItems.size()) {
+                                savedItems.remove(selectedIndex);
+                                persistSavedItems();
+                                renderLocalItems(query);
+                            }
                         });
                         row.addView(remove);
                         localItems.addView(row);
@@ -263,6 +270,29 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                         empty.setTextColor(Color.LTGRAY);
                         localItems.addView(empty);
                     }
+                }
+                private void showEditDialog(int itemIndex, String query) {
+                    if (itemIndex < 0 || itemIndex >= savedItems.size()) return;
+                    android.widget.EditText editor = new android.widget.EditText(this);
+                    editor.setSingleLine(true);
+                    editor.setText(savedItems.get(itemIndex));
+                    new android.app.AlertDialog.Builder(this)
+                        .setTitle("تعديل العنصر")
+                        .setView(editor)
+                        .setPositiveButton("حفظ", (dialog, which) -> {
+                            String updated = editor.getText().toString().trim();
+                            if (updated.isEmpty()) {
+                                Toast.makeText(this, "لا يمكن حفظ عنصر فارغ.", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            if (itemIndex < savedItems.size()) {
+                                savedItems.set(itemIndex, updated);
+                                persistSavedItems();
+                                renderLocalItems(query);
+                            }
+                        })
+                        .setNegativeButton("إلغاء", null)
+                        .show();
                 }
                 private void persistSavedItems() {
                     StringBuilder serialized = new StringBuilder();
