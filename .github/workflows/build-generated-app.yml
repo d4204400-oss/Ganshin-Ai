@@ -81,32 +81,14 @@ jobs:
         shell: bash
         env:
           SIGNED_RELEASE: ${{ inputs.signed_release }}
-          KEYSTORE_BASE64: ${{ secrets.AMGAI_RELEASE_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.AMGAI_RELEASE_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.AMGAI_RELEASE_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.AMGAI_RELEASE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           PROJECT="${{ steps.project.outputs.path }}"
           if [[ "$SIGNED_RELEASE" == "true" ]]; then
-            [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]] || {
-              echo "Signed release requested, but one or more AMGAI_RELEASE_* repository secrets are missing."
-              exit 1
-            }
-            umask 077
-            KEYSTORE="$RUNNER_TEMP/amgai-release-signing.jks"
-            trap 'rm -f "$KEYSTORE"' EXIT
-            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
-            test -s "$KEYSTORE"
             gradle --no-daemon -p "$PROJECT" assembleRelease --stacktrace
-            UNSIGNED_APK="$PROJECT/app/build/outputs/apk/release/app-release-unsigned.apk"
-            test -s "$UNSIGNED_APK"
-            APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
-            "$APKSIGNER" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
-              --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
-              --out "$PROJECT/app/build/outputs/apk/release/app-release-signed.apk" "$UNSIGNED_APK"
-            "$APKSIGNER" verify --verbose "$PROJECT/app/build/outputs/apk/release/app-release-signed.apk"
-            echo "apk_path=$PROJECT/app/build/outputs/apk/release/app-release-signed.apk" >> "$GITHUB_OUTPUT"
+            APK="$PROJECT/app/build/outputs/apk/release/app-release-unsigned.apk"
+            test -s "$APK"
+            echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
           else
             gradle --no-daemon -p "$PROJECT" assembleDebug --stacktrace
             APK="$PROJECT/app/build/outputs/apk/debug/app-debug.apk"
@@ -114,10 +96,78 @@ jobs:
             echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Upload APK
+      - name: Upload unsigned release for isolated signing
+        if: ${{ inputs.signed_release }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: amgai-unsigned-release
+          path: ${{ steps.build.outputs.apk_path }}
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload debug APK
+        if: ${{ !inputs.signed_release }}
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact_name }}
           path: ${{ steps.build.outputs.apk_path }}
+          if-no-files-found: error
+          retention-days: 30
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: ${{ steps.build.outputs.apk_path }}
+          if-no-files-found: error
+          retention-days: 30
+
+  sign-generated-app:
+    if: ${{ inputs.signed_release }}
+    needs: build-generated-app
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download unsigned APK
+        uses: actions/download-artifact@v4
+        with:
+          name: amgai-unsigned-release
+          path: ${{ runner.temp }}/amgai-unsigned
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: build-tools;34.0.0
+
+      - name: Sign and verify APK
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.AMGAI_RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.AMGAI_RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.AMGAI_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.AMGAI_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]] || {
+            echo "Signed release requested, but one or more AMGAI_RELEASE_* repository secrets are missing."
+            exit 1
+          }
+          umask 077
+          KEYSTORE="$RUNNER_TEMP/amgai-release-signing.jks"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          UNSIGNED_APK="$RUNNER_TEMP/amgai-unsigned/app-release-unsigned.apk"
+          test -s "$UNSIGNED_APK"
+          SIGNED_APK="$RUNNER_TEMP/app-release-signed.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out "$SIGNED_APK" "$UNSIGNED_APK"
+          "$APKSIGNER" verify --verbose "$SIGNED_APK"
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: ${{ runner.temp }}/app-release-signed.apk
           if-no-files-found: error
           retention-days: 30
