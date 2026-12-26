@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
@@ -13,12 +15,14 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.amgai.devengine.AutonomousDevEngine
 import com.amgai.devengine.FunctionalAppSpec
 import com.amgai.devengine.FunctionalScreenSpec
 import com.amgai.devengine.FunctionalControlSpec
 import com.amgai.devengine.FunctionalTransitionSpec
 import com.amgai.devengine.FunctionalPrototypeGenerator
+import com.amgai.devengine.GeneratedProjectArchive
 import com.amgai.devengine.CapabilityProposalState
 import com.amgai.gamecore.RecognizedText
 import java.io.File
@@ -46,6 +50,40 @@ class InstalledAppLabActivity : AppCompatActivity() {
     private lateinit var list: LinearLayout
     private lateinit var status: TextView
     private var selectedPackage: String? = null
+    private var latestGeneratedProject: File? = null
+    private var pendingProjectArchive: File? = null
+
+    private val saveProjectArchive = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")
+    ) { destination ->
+        val source = pendingProjectArchive
+        if (destination != null && source?.isFile == true) {
+            runCatching {
+                contentResolver.openOutputStream(destination)?.use { output -> source.inputStream().use { it.copyTo(output) } }
+                    ?: error("تعذر فتح موقع حفظ الملف.")
+            }.onSuccess { status.text = "تم حفظ حزمة المشروع المصدرية. أضفها إلى مستودع GitHub لتشغيل بناء APK." }
+                .onFailure { status.text = "تعذر حفظ الحزمة: ${it.message}" }
+        } else if (destination == null) {
+            status.text = "أُلغي حفظ حزمة المشروع."
+        }
+        pendingProjectArchive?.delete()
+        pendingProjectArchive = null
+    }
+
+    private val chooseGeneratedApk = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { source ->
+        if (source != null) {
+            runCatching {
+                val directory = File(filesDir, "generated_apks").apply { mkdirs() }
+                val target = File(directory, "imported_${System.currentTimeMillis()}.apk")
+                contentResolver.openInputStream(source)?.use { input -> target.outputStream().use { input.copyTo(it) } }
+                    ?: error("تعذر قراءة ملف APK المحدد.")
+                target
+            }.onSuccess { installGeneratedApk(it) }
+                .onFailure { status.text = "تعذر استيراد APK: ${it.message}" }
+        }
+    }
     private lateinit var visualText: TextView
     private val labScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var visualAnalysisJob: Job? = null
@@ -227,7 +265,10 @@ class InstalledAppLabActivity : AppCompatActivity() {
                             }
                         }
                         status.text = result.fold(
-                            onSuccess = { "تم إنشاء نموذج مستقل داخل مساحة عمل AMGAI: $it. هذا نموذج أولي قابل للتطوير وليس نسخة مطابقة للتطبيق الأصلي." },
+                            onSuccess = {
+                                latestGeneratedProject = File(it)
+                                "تم إنشاء نموذج مستقل داخل مساحة عمل AMGAI: $it. هذا نموذج أولي قابل للتطوير وليس نسخة مطابقة للتطبيق الأصلي."
+                            },
                             onFailure = { "تعذر إنشاء النموذج المستقل: ${it.message ?: "خطأ غير معروف"}" }
                         )
                     }
@@ -235,6 +276,26 @@ class InstalledAppLabActivity : AppCompatActivity() {
             }
         }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(actions)
+        val artifactActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        artifactActions.addView(Button(this).apply {
+            text = "تصدير المشروع ZIP"
+            setOnClickListener { exportLatestGeneratedProject() }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        artifactActions.addView(Button(this).apply {
+            text = "اختيار APK وتثبيته"
+            setOnClickListener { chooseGeneratedApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        artifactActions.addView(Button(this).apply {
+            text = "تثبيت آخر APK محفوظ"
+            setOnClickListener {
+                val latest = File(filesDir, "generated_apks").listFiles()
+                    ?.filter { it.isFile && it.extension.equals("apk", ignoreCase = true) }
+                    ?.maxByOrNull { it.lastModified() }
+                if (latest == null) status.text = "لا يوجد APK محفوظ. اختر ملفاً أولاً."
+                else installGeneratedApk(latest)
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(artifactActions)
         root.addView(buildCapabilityPanel())
         val scroll = ScrollView(this)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -244,6 +305,43 @@ class InstalledAppLabActivity : AppCompatActivity() {
         loadApps()
     }
 
+
+    private fun exportLatestGeneratedProject() {
+        val project = latestGeneratedProject
+        if (project == null || !project.isDirectory) {
+            status.text = "أنشئ تطبيقاً مستقلاً أولاً قبل تصدير ملفاته."
+            return
+        }
+        runCatching {
+            val exportDir = File(cacheDir, "generated_project_exports").apply { mkdirs() }
+            val archive = File(exportDir, "${project.name}.zip")
+            GeneratedProjectArchive.export(project, archive)
+        }.onSuccess { archive ->
+            pendingProjectArchive = archive
+            saveProjectArchive.launch(archive.name)
+        }.onFailure { status.text = "تعذر تصدير المشروع: ${it.message}" }
+    }
+
+    private fun installGeneratedApk(apk: File) {
+        if (!apk.isFile || !apk.extension.equals("apk", ignoreCase = true)) {
+            status.text = "ملف APK غير صالح."
+            return
+        }
+        if (!packageManager.canRequestPackageInstalls()) {
+            status.text = "اسمح لـ AMGAI بتثبيت التطبيقات من هذا المصدر، ثم اضغط تثبيت مرة أخرى."
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        runCatching {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apk)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(intent)
+            status.text = "فُتح مثبت Android؛ أكمل التثبيت من شاشة النظام."
+        }.onFailure { status.text = "تعذر فتح مثبت Android: ${it.message}" }
+    }
 
     /** Read-only visibility into AMGAI's persisted capability proposals and audit trail. */
     private fun buildCapabilityPanel(): LinearLayout {
