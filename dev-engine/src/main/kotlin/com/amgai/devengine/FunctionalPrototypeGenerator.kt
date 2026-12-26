@@ -44,7 +44,12 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
         val activity = File(targetDir, "app/src/main/java/${spec.packageName.replace('.', '/')}/MainActivity.java")
         val (written, message) = engine.writeFileSafely(activity, source, CodeLanguage.JAVA)
         check(written) { "Could not write generated prototype activity: $message" }
-        return scaffold.copy(filesCreated = scaffold.filesCreated + activity)
+        val generated = scaffold.copy(filesCreated = scaffold.filesCreated + activity)
+        val inspection = GeneratedProjectInspector(engine.workspacePermissions).inspect(generated)
+        check(inspection.valid) {
+            "Generated project failed static inspection: ${inspection.errors.joinToString("; ")}"
+        }
+        return generated
     }
 
     private fun validate(spec: FunctionalAppSpec, targetDir: File) {
