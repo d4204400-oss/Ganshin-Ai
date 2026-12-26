@@ -220,8 +220,7 @@ class GameAccessibilityService : AccessibilityService() {
         )
         val cameraX = safeContinuous.getOrElse(2) { 0f }
         val cameraY = safeContinuous.getOrElse(3) { 0f }
-        if (movementAction && kotlin.math.abs(cameraX) + kotlin.math.abs(cameraY) > 0.20f) {
-            val cameraAction = concurrentCameraAction(movementAction, cameraX, cameraY)
+        val cameraAction = concurrentCameraAction(movementAction, cameraX, cameraY)
         val cameraBinding = cameraAction?.let { selectedAction ->
             runCatching { AmgaiRuntime.controlTracker.getBinding(selectedAction) }.getOrNull()
         }
@@ -249,7 +248,6 @@ class GameAccessibilityService : AccessibilityService() {
                     cameraPlan.durationMs
                 )
             )
-        }
         val gesture = gestureBuilder.build()
 
         isGestureInFlight = true
