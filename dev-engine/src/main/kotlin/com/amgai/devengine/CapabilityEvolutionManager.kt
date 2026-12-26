@@ -26,6 +26,18 @@ data class CapabilityProposal(
     val reason: String = ""
 )
 
+/**
+ * Evidence returned by the project test runner. Construct this from an actual
+ * completed test invocation; a manually fabricated report is not proof.
+ */
+data class CapabilityValidationReport(
+    val runner: String,
+    val completedAt: String,
+    val testCount: Int,
+    val failureCount: Int,
+    val passed: Boolean
+)
+
 data class CapabilityAuditEvent(
     val timestamp: String,
     val actor: String,
@@ -75,25 +87,34 @@ class CapabilityEvolutionManager(
     }
 
     /**
-     * The boolean is an assertion supplied by the caller, not cryptographic or
-     * independently verified proof. Production callers should only pass true
-     * after invoking their real test runner and checking its result.
+     * Activation requires a structured report from the test-runner integration.
+     * This validates report completeness and outcome; callers must not synthesize
+     * reports and should pass the runner's actual completed result.
      */
     @Synchronized
     fun activate(
         id: String,
-        implementationTestsPassed: Boolean,
-        userApproved: Boolean = false,
-        validationReason: String = "Implementation tests reported passed"
+        validation: CapabilityValidationReport,
+        userApproved: Boolean = false
     ): CapabilityProposal {
-        require(validationReason.isNotBlank() && validationReason.length <= 500)
+        require(validation.runner.isNotBlank() && validation.runner.length <= 120) {
+            "A named validation runner is required."
+        }
+        require(validation.testCount > 0 && validation.failureCount >= 0) {
+            "A completed test run with at least one test is required."
+        }
+        require(validation.failureCount == 0 && validation.passed) {
+            "Capability implementation tests must pass before activation."
+        }
+        val completed = runCatching { Instant.parse(validation.completedAt) }.getOrNull()
+        require(completed != null && !completed.isAfter(Instant.now())) {
+            "A valid completed-at timestamp is required."
+        }
+        val validationReason = "Validated by ${validation.runner}: ${validation.testCount} tests passed"
         val properties = load()
         val current = readProposal(id, properties)
         require(current.state != CapabilityProposalState.REJECTED) {
             "Rejected capabilities cannot be activated."
-        }
-        require(implementationTestsPassed) {
-            "Capability implementation tests must pass before activation."
         }
         when (current.scope) {
             CapabilityScope.WORKSPACE_INTERNAL -> Unit
