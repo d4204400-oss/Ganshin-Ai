@@ -87,6 +87,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
             import android.view.View;
             import android.widget.Button;
             import android.widget.CheckBox;
+            import android.widget.Switch;
             import android.widget.LinearLayout;
             import android.widget.ScrollView;
             import android.widget.TextView;
@@ -121,6 +122,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                 private android.widget.EditText lastInput;
                 private final ArrayList<android.widget.EditText> inputFields = new ArrayList<>();
                 private final ArrayList<CheckBox> checkBoxes = new ArrayList<>();
+                private final ArrayList<Switch> switches = new ArrayList<>();
                 private LinearLayout localItems;
                 private final ArrayList<String> savedItems = new ArrayList<>();
                 @Override public void onCreate(Bundle state) {
@@ -133,6 +135,8 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                 private void showScreen(int index) {
                     lastInput = null;
                     inputFields.clear();
+                    checkBoxes.clear();
+                    switches.clear();
                     Screen screen = screens[index];
                     ScrollView scroll = new ScrollView(this);
                     LinearLayout page = new LinearLayout(this);
@@ -157,7 +161,13 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                         page.addView(item);
                     }
                     for (Control control : screen.controls) {
-                        if ("CHECKBOX".equals(control.kind)) {
+                        if ("SWITCH".equals(control.kind)) {
+                            Switch toggle = new Switch(this);
+                            toggle.setText(control.label);
+                            toggle.setTextColor(Color.WHITE);
+                            switches.add(toggle);
+                            page.addView(toggle);
+                        } else if ("CHECKBOX".equals(control.kind)) {
                             CheckBox checkBox = new CheckBox(this);
                             checkBox.setText(control.label);
                             checkBox.setTextColor(Color.WHITE);
@@ -232,6 +242,10 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                             if (values.length() > 0) values.append(" | ");
                             values.append(checkBox.getText().toString());
                         }
+                    }
+                    for (Switch toggle : switches) {
+                        if (values.length() > 0) values.append(" | ");
+                        values.append(toggle.getText()).append(": ").append(toggle.isChecked() ? "ON" : "OFF");
                     }
                     return values.toString();
                 }
