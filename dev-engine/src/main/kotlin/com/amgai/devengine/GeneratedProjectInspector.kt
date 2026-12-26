@@ -107,9 +107,9 @@ class GeneratedProjectInspector(
             errors += "Root Gradle file is missing the expected Android Gradle plugin declaration."
         }
         if (!gradleText.contains("id 'com.android.application'") ||
-            !Regex("""compileSdk\\s+34""").containsMatchIn(gradleText) ||
-            !Regex("""minSdk\\s+26""").containsMatchIn(gradleText) ||
-            !Regex("""targetSdk\\s+34""").containsMatchIn(gradleText)
+            !Regex("""compileSdk\s+34""").containsMatchIn(gradleText) ||
+            !Regex("""minSdk\s+26""").containsMatchIn(gradleText) ||
+            !Regex("""targetSdk\s+34""").containsMatchIn(gradleText)
         ) {
             errors += "Android Gradle configuration is missing required plugin or SDK settings."
         }
