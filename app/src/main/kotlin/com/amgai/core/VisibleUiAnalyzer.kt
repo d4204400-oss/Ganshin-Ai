@@ -9,6 +9,8 @@ import java.security.MessageDigest
 enum class VisibleElementKind {
     BUTTON,
     NAVIGATION,
+    INPUT_FIELD,
+    LIST_ITEM,
     TEXT_LABEL
 }
 
@@ -90,6 +92,7 @@ object VisibleUiAnalyzer {
         "cancel", "submit", "search", "settings", "play", "start", "open",
         "تسجيل الدخول", "متابعة", "التالي", "رجوع", "حفظ", "إلغاء", "بحث", "إعدادات"
     )
+    private val inputHints = setOf("search...", "search here", "type to search", "enter text", "type here", "ابحث هنا", "اكتب هنا", "بحث...")
     private val navigationWords = setOf(
         "home", "profile", "menu", "more", "discover", "library",
         "الرئيسية", "الملف الشخصي", "القائمة", "المزيد"
@@ -110,6 +113,7 @@ object VisibleUiAnalyzer {
             }
             val normalized = raw.lowercase()
             val kind = when {
+                normalized in inputHints -> VisibleElementKind.INPUT_FIELD
                 normalized in buttonWords -> VisibleElementKind.BUTTON
                 normalized in navigationWords -> VisibleElementKind.NAVIGATION
                 else -> VisibleElementKind.TEXT_LABEL
@@ -125,6 +129,15 @@ object VisibleUiAnalyzer {
             )
         }.distinctBy { listOf(it.kind, it.safeLabel, it.x, it.y, it.width, it.height) }
             .take(100)
+            .let { initial ->
+                val textRows = initial.filter { it.kind == VisibleElementKind.TEXT_LABEL }
+                val listCandidates = textRows.groupBy { (it.x * 20).toInt() }
+                    .values.filter { group -> group.size >= 3 && group.map { it.y }.distinct().size >= 3 }
+                    .flatten().toSet()
+                initial.map { element ->
+                    if (element in listCandidates) element.copy(kind = VisibleElementKind.LIST_ITEM) else element
+                }
+            }
         val canonical = buildString {
             append(packageId).append('|').append(frameWidth).append('x').append(frameHeight)
             elements.forEach {
