@@ -60,7 +60,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
         val ids = spec.screens.map { it.id }.toSet()
         require(spec.screens.all { it.id.matches(Regex("[a-fA-F0-9]{1,64}")) })
         require(spec.screens.all { it.visibleLabels.size <= 20 })
-        require(spec.screens.all { screen -> screen.controls.size <= 20 && screen.controls.all { it.kind in setOf("BUTTON", "NAVIGATION", "INPUT_FIELD", "CHECKBOX", "SWITCH", "SELECT_FIELD", "LIST_ITEM") } })
+        require(spec.screens.all { screen -> screen.controls.size <= 20 && screen.controls.all { it.kind in setOf("BUTTON", "NAVIGATION", "INPUT_FIELD", "MULTILINE_INPUT", "CHECKBOX", "SWITCH", "SELECT_FIELD", "LIST_ITEM") } })
         require(spec.transitions.size <= 200)
         require(spec.transitions.all { it.fromScreenId in ids && it.toScreenId in ids })
         require(engine.workspacePermissions.isInsideWorkspace(targetDir))
@@ -198,9 +198,14 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                             checkBox.setTextColor(Color.WHITE);
                             checkBoxes.add(checkBox);
                             page.addView(checkBox);
-                        } else if ("INPUT_FIELD".equals(control.kind)) {
+                        } else if ("INPUT_FIELD".equals(control.kind) || "MULTILINE_INPUT".equals(control.kind)) {
                             android.widget.EditText field = new android.widget.EditText(this);
-                            field.setSingleLine(true);
+                            boolean multiline = "MULTILINE_INPUT".equals(control.kind);
+                            field.setSingleLine(!multiline);
+                            if (multiline) {
+                                field.setMinLines(3);
+                                field.setGravity(android.view.Gravity.TOP);
+                            }
                             field.setHint(control.label);
                             field.setTextColor(Color.WHITE);
                             field.setHintTextColor(Color.LTGRAY);
