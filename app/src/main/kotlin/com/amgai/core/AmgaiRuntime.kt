@@ -89,6 +89,10 @@ object AmgaiRuntime {
     private lateinit var appContext: Context
     private val runtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var realGameJob: Job? = null
+    private var evolutionJob: Job? = null
+    @Volatile
+    private var lastEvolutionAtMs: Long = 0L
+    private val evolutionCooldownMs = 6L * 60L * 60L * 1000L
     @Volatile
     private var stoppingRealGameLoop: Boolean = false
     @Volatile
@@ -1187,6 +1191,7 @@ object AmgaiRuntime {
         // Finalize only after the gameplay coroutine has fully exited. This prevents
         // a late step from racing with reward counters being flushed/reset below.
         runtimeScope.launch {
+            var sessionFinalized = false
             try {
                 jobToStop.cancelAndJoin()
                 synchronized(networkLock) {
@@ -1293,6 +1298,7 @@ object AmgaiRuntime {
                     }
 
                     clearPendingSession()
+                    sessionFinalized = true
                 }
                 lastControlStopReason = "أوقفه المستخدم يدوياً"
                 updateStatus {
@@ -1319,6 +1325,51 @@ object AmgaiRuntime {
             } finally {
                 realGameJob = null
                 stoppingRealGameLoop = false
+                if (sessionFinalized) scheduleEvolutionAfterSession()
+            }
+        }
+    }
+
+    /** Run sandbox evolution only after a durable gameplay-session commit. */
+    private fun scheduleEvolutionAfterSession() {
+        val now = System.currentTimeMillis()
+        if (evolutionJob?.isActive == true || now - lastEvolutionAtMs < evolutionCooldownMs) return
+        lastEvolutionAtMs = now
+        evolutionJob = runtimeScope.launch {
+            try {
+                synchronized(networkLock) {
+                    if (realGameJob?.isActive == true || stoppingRealGameLoop) return@synchronized
+                    val net = ModelEngineRegistry.getCoreNetworkIfLoaded() ?: return@synchronized
+                    val factories = listOf<() -> GameEnvironment>(
+                        { OpenWorldArenaSim() },
+                        { PlatformPuzzleSim() },
+                        { TacticalArenaSim() }
+                    )
+                    updateStatus { it.copy(realLoopHint = "تطور ذاتي: تقييم نسخة مرشحة في بيئات محاكاة معزولة…") }
+                    val result = evolutionSystem.evolveOneGeneration(
+                        activeNetwork = net,
+                        envFactories = factories,
+                        evalSeeds = listOf(101L, 202L, 303L),
+                        allowCandidateTraining = true
+                    )
+                    if (result.promoted) {
+                        CheckpointIO.save(net, activeModelFile)
+                    }
+                    updateStatus {
+                        it.copy(
+                            totalTrainSteps = net.totalTrainSteps,
+                            lastLoss = net.lastLoss,
+                            weightGeneration = net.generationTag,
+                            realLoopHint = if (result.promoted)
+                                "اكتمل التطور الذاتي وقُبل التحسن وحُفظ النموذج."
+                            else "اكتمل تقييم التطور؛ احتُفظ بالنموذج السابق لأنه أفضل."
+                        )
+                    }
+                }
+            } catch (t: Throwable) {
+                updateStatus {
+                    it.copy(realLoopHint = "تأجل التطور الذاتي بسبب خطأ آمن: ${t.message ?: t.javaClass.simpleName}")
+                }
             }
         }
     }
