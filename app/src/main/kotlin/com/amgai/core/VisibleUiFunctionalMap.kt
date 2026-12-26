@@ -56,7 +56,7 @@ object VisibleUiFunctionalMap {
                 val kind = element.optString("kind")
                 if (label.isNotEmpty() && label.length <= 80) labels.put(label)
                 if (kind in VisibleElementKind.values().map { it.name }) kinds.add(kind)
-                if (kind == VisibleElementKind.BUTTON.name || kind == VisibleElementKind.NAVIGATION.name || kind == VisibleElementKind.INPUT_FIELD.name || kind == VisibleElementKind.CHECKBOX.name || kind == VisibleElementKind.SWITCH.name || kind == VisibleElementKind.SELECT_FIELD.name || kind == VisibleElementKind.LIST_ITEM.name || kind == VisibleElementKind.MULTILINE_INPUT.name) {
+                if (kind == VisibleElementKind.BUTTON.name || kind == VisibleElementKind.NAVIGATION.name || kind == VisibleElementKind.INPUT_FIELD.name || kind == VisibleElementKind.CHECKBOX.name || kind == VisibleElementKind.SWITCH.name || kind == VisibleElementKind.SELECT_FIELD.name || kind == VisibleElementKind.LIST_ITEM.name || kind == VisibleElementKind.MULTILINE_INPUT.name || kind == VisibleElementKind.RADIO_OPTION.name) {
                     controls.put(JSONObject().put("kind", kind).put("label", label.take(64)))
                 }
             }
