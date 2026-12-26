@@ -14,6 +14,7 @@ enum class VisibleElementKind {
     SWITCH,
     SELECT_FIELD,
     LIST_ITEM,
+    MULTILINE_INPUT,
     TEXT_LABEL
 }
 
@@ -106,6 +107,18 @@ object VisibleUiAnalyzer {
         Regex("""^(?:ابحث|اكتب للبحث)(?:\s+عن)?(?:\s+.+)?[.…]*$"""),
         Regex("""^(?:اكتب|أدخل)\s+(?:نصاً|نصا|كلمات|للبحث)(?:\s+.+)?[.…]*$""")
     )
+    private val multilineInputHints = setOf(
+        "write a comment", "add a comment", "enter description", "write a description",
+        "type your message", "write your message", "add a note", "enter your feedback",
+        "اكتب تعليقاً", "اكتب تعليقا", "أضف تعليقاً", "أضف تعليقا",
+        "أدخل وصفاً", "أدخل وصفا", "اكتب وصفاً", "اكتب وصفا",
+        "اكتب رسالتك", "أدخل ملاحظاتك", "اكتب ملاحظاتك"
+    )
+    private val multilineInputPatterns = listOf(
+        Regex("""^(?:write|add)\s+(?:a\s+)?(?:comment|description|note|feedback)[.…]*$"""),
+        Regex("""^(?:enter|type)\s+(?:your\s+)?(?:description|feedback|message)[.…]*$"""),
+        Regex("""^(?:اكتب|أضف|أدخل)\s+(?:تعليقاً|تعليقا|وصفاً|وصفا|رسالتك|ملاحظاتك)[.…]*$""")
+    )
     private val checkboxWords = setOf(
         "remember me", "keep me signed in", "i agree",
         "تذكرني", "ابقني مسجلاً", "أوافق", "اوافق", "تفعيل الإشعارات", "تفعيل التنبيهات"
@@ -142,6 +155,7 @@ object VisibleUiAnalyzer {
             }
             val normalized = raw.lowercase()
             val kind = when {
+                normalized in multilineInputHints || multilineInputPatterns.any { it.matches(normalized) } -> VisibleElementKind.MULTILINE_INPUT
                 isInputHint(normalized) -> VisibleElementKind.INPUT_FIELD
                 normalized in selectHints || selectHintPatterns.any { it.matches(normalized) } -> VisibleElementKind.SELECT_FIELD
                 normalized in switchWords -> VisibleElementKind.SWITCH
