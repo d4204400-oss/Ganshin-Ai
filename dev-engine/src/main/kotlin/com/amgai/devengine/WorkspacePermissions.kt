@@ -37,7 +37,40 @@ enum class WorkspaceCapability {
     RESTORE_BACKUP,
 
     /** Append operation history for changes made to imported copies. */
-    AUDIT_IMPORTED_CHANGES
+    AUDIT_IMPORTED_CHANGES,
+
+    // Installed-app research: public metadata and user-approved visible UI only.
+    DISCOVER_INSTALLED_APPS,
+    READ_PUBLIC_APP_METADATA,
+    OBSERVE_USER_APPROVED_SCREEN,
+    ANALYZE_VISIBLE_UI,
+    STORE_APP_ANALYSIS,
+
+    // Full authoring control over AMGAI-created projects and their test fixtures.
+    GENERATE_CODE,
+    REFACTOR_GENERATED_CODE,
+    MANAGE_PROJECT_RESOURCES,
+    MANAGE_PROJECT_DEPENDENCIES,
+    CREATE_TEST_FIXTURES,
+    RUN_SANDBOX_TESTS,
+    BUILD_GENERATED_PROJECTS,
+    PACKAGE_GENERATED_PROJECTS,
+    DELETE_GENERATED_PROJECTS,
+
+    // Local learning and model lifecycle inside AMGAI's own storage.
+    READ_LOCAL_MODEL_FILES,
+    WRITE_LOCAL_MODEL_CHECKPOINTS,
+    TRAIN_LOCAL_MODEL,
+    MANAGE_LEARNING_DATA,
+
+    // Network access is limited to public resources and must also be enabled by
+    // the Android manifest/device network state; this flag is not an OS grant.
+    FETCH_PUBLIC_REFERENCE_DATA,
+
+    // Local diagnostics and recovery for AMGAI-owned files.
+    READ_DIAGNOSTICS,
+    EXPORT_DIAGNOSTICS,
+    RESTORE_WORKSPACE_BACKUPS
 }
 
 class WorkspacePermissions(
@@ -59,6 +92,47 @@ class WorkspacePermissions(
 
     @Synchronized
     fun has(capability: WorkspaceCapability): Boolean = capability in granted
+
+    /** Snapshot for a capability/status screen; callers cannot mutate this set. */
+    @Synchronized
+    fun grantedCapabilities(): Set<WorkspaceCapability> = granted.toSet()
+
+    /** Apply a set of grants or revocations atomically. */
+    @Synchronized
+    fun updateCapabilities(grant: Set<WorkspaceCapability>, revoke: Set<WorkspaceCapability>) {
+        granted.removeAll(revoke)
+        granted.addAll(grant)
+    }
+
+    fun canDiscoverInstalledApps(): Boolean =
+        has(WorkspaceCapability.DISCOVER_INSTALLED_APPS)
+
+    fun canReadPublicAppMetadata(): Boolean =
+        has(WorkspaceCapability.READ_PUBLIC_APP_METADATA)
+
+    fun canObserveApprovedScreen(): Boolean =
+        has(WorkspaceCapability.OBSERVE_USER_APPROVED_SCREEN)
+
+    fun canAnalyzeVisibleUi(): Boolean =
+        has(WorkspaceCapability.ANALYZE_VISIBLE_UI)
+
+    fun canGenerateOrRefactorCode(): Boolean =
+        has(WorkspaceCapability.GENERATE_CODE) &&
+            has(WorkspaceCapability.REFACTOR_GENERATED_CODE) &&
+            has(WorkspaceCapability.CREATE)
+
+    fun canBuildGeneratedProjects(): Boolean =
+        has(WorkspaceCapability.BUILD) &&
+            has(WorkspaceCapability.BUILD_GENERATED_PROJECTS)
+
+    fun canRunSandboxTests(): Boolean =
+        has(WorkspaceCapability.TEST) &&
+            has(WorkspaceCapability.RUN_SANDBOX_TESTS)
+
+    fun canManageLocalLearning(): Boolean =
+        has(WorkspaceCapability.READ_LOCAL_MODEL_FILES) &&
+            has(WorkspaceCapability.WRITE_LOCAL_MODEL_CHECKPOINTS) &&
+            has(WorkspaceCapability.MANAGE_LEARNING_DATA)
 
     /**
      * Canonical-path containment prevents ../ traversal and symlink escapes.
