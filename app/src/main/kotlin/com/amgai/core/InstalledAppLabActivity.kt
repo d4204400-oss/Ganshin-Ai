@@ -144,6 +144,23 @@ class InstalledAppLabActivity : AppCompatActivity() {
                 }
             }
         }, LinearLayout.LayoutParams(0, -2, 1f))
+        actions.addView(Button(this).apply {
+            text = "استخلاص الوظائف"
+            setOnClickListener {
+                val target = selectedPackage
+                if (target == null) {
+                    status.text = "اختر تطبيقاً أولاً."
+                } else {
+                    val mapFile = VisibleUiFunctionalMap.build(filesDir, target)
+                    if (mapFile == null) {
+                        status.text = "تعذر استخلاص الوظائف؛ ابنِ مخطط الشاشات بعد جمع ملاحظات مرئية أولاً."
+                    } else {
+                        val map = runCatching { JSONObject(mapFile.readText()) }.getOrNull()
+                        status.text = "أُنشئ وصف وظيفي مبدئي: ${map?.optJSONArray("screens")?.length() ?: 0} شاشة و${map?.optJSONArray("observedTransitions")?.length() ?: 0} انتقال. الاستنتاجات احتمالية ومحفوظة محلياً."
+                    }
+                }
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(actions)
         root.addView(buildCapabilityPanel())
         val scroll = ScrollView(this)
