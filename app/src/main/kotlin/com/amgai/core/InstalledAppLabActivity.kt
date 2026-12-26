@@ -302,6 +302,9 @@ class InstalledAppLabActivity : AppCompatActivity() {
         scroll.addView(list)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        latestGeneratedProject = File(filesDir, "app-lab/workspace").listFiles()
+            ?.filter { it.isDirectory && File(it, "settings.gradle").isFile }
+            ?.maxByOrNull { it.lastModified() }
         loadApps()
     }
 
