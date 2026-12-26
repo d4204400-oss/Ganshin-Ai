@@ -33,6 +33,8 @@ internal object GenshinReferenceSync {
         "characters" to GenshinKnowledgeDomain.CHARACTER,
         "artifacts" to GenshinKnowledgeDomain.ARTIFACT,
         "enemies" to GenshinKnowledgeDomain.ENEMY,
+        "boss" to GenshinKnowledgeDomain.ENEMY,
+        "consumables" to GenshinKnowledgeDomain.RESOURCE,
         "materials" to GenshinKnowledgeDomain.MATERIAL,
         "elements" to GenshinKnowledgeDomain.ELEMENT,
         "nations" to GenshinKnowledgeDomain.EXPLORATION,
@@ -44,7 +46,8 @@ internal object GenshinReferenceSync {
     private val metadataFields = listOf(
         "vision", "element", "nation", "region", "rarity", "affiliation",
         "type", "subType", "category", "location", "domain", "effect",
-        "twoPieceBonus", "fourPieceBonus", "source", "reward"
+        "description", "skillTalents", "passiveTalents", "constellations",
+        "drops", "drop", "resistance", "twoPieceBonus", "fourPieceBonus", "source", "reward"
     )
 
     suspend fun syncIfDue(
@@ -212,7 +215,8 @@ internal object GenshinReferenceSync {
         null, JSONObject.NULL -> null
         is String -> value.takeIf { it.isNotBlank() && !it.startsWith("http") }?.take(120)
         is Number, is Boolean -> value.toString()
-        is JSONObject -> firstText(value, "name", "value", "type").takeIf { it.isNotBlank() }?.take(120)
+        is JSONObject -> firstText(value, "name", "value", "type", "description", "desc", "effect", "unlock")
+            .takeIf { it.isNotBlank() }?.take(120)
         is JSONArray -> (0 until minOf(value.length(), 3))
             .mapNotNull { index -> safeValue(value.opt(index)) }
             .joinToString(", ").takeIf { it.isNotBlank() }?.take(120)
