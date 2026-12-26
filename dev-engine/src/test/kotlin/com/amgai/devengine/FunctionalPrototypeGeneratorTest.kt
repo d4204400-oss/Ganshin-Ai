@@ -55,7 +55,7 @@ class FunctionalPrototypeGeneratorTest {
         assertTrue(source.contains("savedItems.remove(selectedIndex)"));
         assertFalse(source.contains("savedItems.remove(itemToRemove)"));
         assertTrue(source.contains("remove.setText(\"حذف\")"))
-        assertTrue(source.contains("savedItems.remove(itemToRemove)"))
+        assertTrue(source.contains("savedItems.remove(selectedIndex)"))
         assertTrue(source.contains("persistSavedItems();"))
         assertTrue(source.contains("private void persistSavedItems()"))
         assertFalse(source.contains("original.package"))
