@@ -26,7 +26,9 @@ internal object GenshinReferenceSync {
     private const val BASE_URL = "https://genshin.jmp.blue"
     private const val PREFS = "genshin_reference_sync"
     private const val LAST_SUCCESS_MS = "last_success_ms"
+    private const val LAST_ATTEMPT_MS = "last_attempt_ms"
     private const val MIN_SYNC_INTERVAL_MS = 24L * 60L * 60L * 1000L
+    private const val MIN_RETRY_INTERVAL_MS = 60L * 60L * 1000L
     private const val MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 
     private val allowedDomains = mapOf(
@@ -61,6 +63,11 @@ internal object GenshinReferenceSync {
         if (now - preferences.getLong(LAST_SUCCESS_MS, 0L) < MIN_SYNC_INTERVAL_MS) {
             return@withContext 0
         }
+        // Failed/partial syncs retry hourly rather than on every app launch or after a full day.
+        if (now - preferences.getLong(LAST_ATTEMPT_MS, 0L) < MIN_RETRY_INTERVAL_MS) {
+            return@withContext 0
+        }
+        preferences.edit().putLong(LAST_ATTEMPT_MS, now).apply()
 
         val availableTypes = runCatching {
             parseTypeNames(fetchText("$BASE_URL/"))
