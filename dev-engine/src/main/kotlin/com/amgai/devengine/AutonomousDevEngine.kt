@@ -55,6 +55,9 @@ class AutonomousDevEngine(
         backupsDir.mkdirs()
     }
 
+    /** Scoped permissions for AMGAI's private generated-app workspace. */
+    val workspacePermissions = WorkspacePermissions(workspaceDir)
+
     private val dangerousPatterns = listOf(
         Regex("""rm\s+-rf\s+/""") to "محاولة حذف مسارات النظام الجذرية",
         Regex("""/system/(bin|app|priv-app|etc)""") to "محاولة تعديل ملفات نظام Android",
@@ -72,6 +75,9 @@ class AutonomousDevEngine(
     }
 
     fun writeFileSafely(target: File, content: String, language: CodeLanguage): Pair<Boolean, String> {
+        if (!workspacePermissions.canWrite(target)) {
+            return false to "رُفضت الكتابة: الملف خارج مساحة عمل AMGAI أو أن صلاحية التعديل غير متاحة."
+        }
         val analysis = analyzeCode(content, language)
         if (!analysis.safeToExecute) {
             val reasons = analysis.issues.filter { it.severity == "SECURITY" }.joinToString("; ") { it.message }
@@ -270,6 +276,12 @@ class AutonomousDevEngine(
         includeTests: Boolean = true,
         targetDir: File = File(workspaceDir, projectName.replace(Regex("[^A-Za-z0-9_-]"), "_"))
     ): GeneratedProject {
+        require(workspacePermissions.isInsideWorkspace(targetDir)) {
+            "Generated projects must stay inside AMGAI's isolated workspace."
+        }
+        require(workspacePermissions.canCreate(targetDir)) {
+            "AMGAI does not have permission to create projects in this workspace."
+        }
         val pkgPath = packageName.replace('.', '/')
         val srcDir = File(targetDir, "app/src/main/java/$pkgPath").apply { mkdirs() }
         val resValues = File(targetDir, "app/src/main/res/values").apply { mkdirs() }
