@@ -128,33 +128,47 @@ class FirebaseAccountSync(private val context: Context) {
             val chunks = latest.collection("chunks")
             val chunkCount = (bytes.size + CHUNK_BYTES - 1) / CHUNK_BYTES
 
-            repeat(chunkCount) { index ->
-                val part = bytes.copyOfRange(index * CHUNK_BYTES, minOf((index + 1) * CHUNK_BYTES, bytes.size))
-                chunks.document(chunkDocumentId(versionId, index)).set(
+            try {
+                repeat(chunkCount) { index ->
+                    val part = bytes.copyOfRange(index * CHUNK_BYTES, minOf((index + 1) * CHUNK_BYTES, bytes.size))
+                    chunks.document(chunkDocumentId(versionId, index)).set(
+                        mapOf(
+                            "versionId" to versionId,
+                            "index" to index,
+                            "payload" to Base64.encodeToString(part, Base64.NO_WRAP),
+                            "schemaVersion" to SNAPSHOT_SCHEMA_VERSION
+                        )
+                    ).await()
+                }
+
+                val previousVersion = latest.get().await().getString("versionId")
+                latest.set(
                     mapOf(
                         "versionId" to versionId,
-                        "index" to index,
-                        "payload" to Base64.encodeToString(part, Base64.NO_WRAP),
-                        "schemaVersion" to SNAPSHOT_SCHEMA_VERSION
+                        "chunkCount" to chunkCount,
+                        "bytes" to byteCount,
+                        "schemaVersion" to SNAPSHOT_SCHEMA_VERSION,
+                        "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
-            }
 
-            val previousVersion = latest.get().await().getString("versionId")
-            latest.set(
-                mapOf(
-                    "versionId" to versionId,
-                    "chunkCount" to chunkCount,
-                    "bytes" to byteCount,
-                    "schemaVersion" to SNAPSHOT_SCHEMA_VERSION,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-
-            if (!previousVersion.isNullOrBlank() && previousVersion != versionId) {
-                deleteVersionChunks(chunks, previousVersion)
+                if (!previousVersion.isNullOrBlank() && previousVersion != versionId) {
+                    deleteVersionChunks(chunks, previousVersion)
+                }
+                return byteCount
+            } catch (error: Throwable) {
+                // A failed upload can leave partial chunks. Only remove them after
+                // confirming that the latest pointer does not reference this version.
+                // If the pointer read itself fails, preserve the chunks rather than
+                // risk deleting a snapshot whose publish acknowledgement was lost.
+                val publishedVersion = runCatching {
+                    latest.get().await().getString("versionId")
+                }.getOrNull()
+                if (publishedVersion != null && publishedVersion != versionId) {
+                    runCatching { deleteVersionChunks(chunks, versionId) }
+                }
+                throw error
             }
-            return byteCount
         } finally {
             archive.delete()
         }
