@@ -219,8 +219,8 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                         savedItems.add(entered);
                         StringBuilder serialized = new StringBuilder();
                         for (String item : savedItems) {
-                            if (serialized.length() > 0) serialized.append('\\n');
-                            serialized.append(item.replace("\\n", " "));
+                            if (serialized.length() > 0) serialized.append((char) 10);
+                            serialized.append(item.replace(String.valueOf((char) 10), " "));
                         }
                         getSharedPreferences("amgai_prototype_data", MODE_PRIVATE).edit()
                             .putString("items", serialized.toString()).apply();
