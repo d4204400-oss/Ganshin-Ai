@@ -189,6 +189,13 @@ object AmgaiRuntime {
         genshinKnowledgeBase = GenshinKnowledgeBase().apply {
             restore(memoryStore.loadGenshinKnowledgeEntries())
         }
+        // Refresh source-attributed static game references on Wi-Fi, at most once per day.
+        // Gameplay and learned experience remain available offline from the local store.
+        runtimeScope.launch {
+            runCatching {
+                GenshinReferenceSync.syncIfDue(appContext, genshinKnowledgeBase, memoryStore)
+            }
+        }
         evolutionSystem = AutonomousEvolutionSystem(memoryStore, checkpointsDir)
         pluginRegistry = GamePluginRegistry()
         modSandbox = GameModSandbox(pluginRegistry)
