@@ -15,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.amgai.devengine.AutonomousDevEngine
 import com.amgai.devengine.CapabilityProposalState
+import com.amgai.gamecore.RecognizedText
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +44,7 @@ class InstalledAppLabActivity : AppCompatActivity() {
     private val labScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var visualAnalysisJob: Job? = null
     private var lastAnalyzedFrameTimestampMs: Long = 0L
+    private var lastUiSnapshotSignature: String = ""
 
     private val captureRequest = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -210,6 +212,25 @@ class InstalledAppLabActivity : AppCompatActivity() {
                                 } else {
                                     "النص المرئي المكتشف (OCR لاتيني، عرض مؤقت فقط):\n" +
                                         readable.joinToString("\n")
+                                }
+                                val packageId = selectedPackage
+                                if (packageId != null && lines.isNotEmpty()) {
+                                    val snapshot = VisibleUiAnalyzer.analyze(
+                                        packageId = packageId,
+                                        frameWidth = frame.width,
+                                        frameHeight = frame.height,
+                                        recognized = lines
+                                    )
+                                    if (snapshot.signature != lastUiSnapshotSignature) {
+                                        val saved = VisibleUiAnalyzer.save(
+                                            filesDir = filesDir,
+                                            snapshot = snapshot
+                                        )
+                                        lastUiSnapshotSignature = snapshot.signature
+                                        if (saved != null) {
+                                            status.text = "حُفظ وصف بنيوي جديد للواجهة المرئية: ${snapshot.elements.size} عنصراً آمناً."
+                                        }
+                                    }
                                 }
                             }
                         }
