@@ -21,7 +21,7 @@ class CapabilityEvolutionAuditTest {
             )
             manager.activate(
                 "workspace.audit.export",
-                CapabilityValidationReport("unit-test-runner", Instant.now().toString(), 2, 0, true)
+                CapabilityValidationReport.fromCompletedRunner("unit-test-runner", Instant.now().toString(), 2, 0, true)
             )
             val disabled = manager.disable(
                 "workspace.audit.export",
