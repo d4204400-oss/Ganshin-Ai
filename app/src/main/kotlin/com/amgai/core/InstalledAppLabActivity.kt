@@ -39,7 +39,14 @@ class InstalledAppLabActivity : AppCompatActivity() {
                 putExtra(ScreenCaptureService.EXTRA_DATA_INTENT, result.data)
             }
             ContextCompat.startForegroundService(this, service)
-            status.text = "موافقة التقاط الشاشة مفعّلة. افتح التطبيق المحدد بنفسك؛ ستُستخدم الإطارات المرئية فقط للتحليل."
+            val target = selectedPackage
+            val launch = target?.let { packageManager.getLaunchIntentForPackage(it) }
+            if (launch != null) {
+                status.text = "بدأ الرصد بعد موافقتك. يجري فتح التطبيق المحدد لالتقاط واجهته المرئية."
+                startActivity(launch)
+            } else {
+                status.text = "بدأ التقاط الشاشة، لكن تعذر فتح التطبيق المحدد تلقائياً."
+            }
         } else {
             status.text = "لم تمنح إذن التقاط الشاشة؛ لم يبدأ الرصد."
         }
@@ -85,6 +92,13 @@ class InstalledAppLabActivity : AppCompatActivity() {
                     val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                     captureRequest.launch(manager.createScreenCaptureIntent())
                 }
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        actions.addView(Button(this).apply {
+            text = "إيقاف الرصد"
+            setOnClickListener {
+                ScreenCaptureService.stop(this@InstalledAppLabActivity)
+                status.text = "تم طلب إيقاف التقاط الشاشة."
             }
         }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(actions)
