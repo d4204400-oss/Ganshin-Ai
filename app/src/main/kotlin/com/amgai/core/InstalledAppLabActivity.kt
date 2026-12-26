@@ -333,9 +333,14 @@ class InstalledAppLabActivity : AppCompatActivity() {
         scroll.addView(list)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
-        latestGeneratedProject = File(filesDir, "app-lab/workspace").listFiles()
-            ?.filter { it.isDirectory && File(it, "settings.gradle").isFile }
-            ?.maxByOrNull { it.lastModified() }
+        val generatedWorkspace = File(filesDir, "app-lab/workspace")
+        val generatedCatalog = GeneratedAppCatalog(generatedWorkspace)
+        latestGeneratedProject = generatedCatalog.all()
+            .mapNotNull { record -> runCatching { generatedCatalog.resolveProject(record) }.getOrNull() }
+            .firstOrNull()
+            ?: generatedWorkspace.listFiles()
+                ?.filter { it.isDirectory && File(it, "settings.gradle").isFile }
+                ?.maxByOrNull { it.lastModified() }
         loadApps()
     }
 
