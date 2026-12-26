@@ -4,10 +4,20 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
-import java.io.File
+import java.time.Instant
 import java.nio.file.Files
 
 class CapabilityEvolutionManagerTest {
+    private fun passingValidation() = CapabilityValidationReport(
+        runner = "unit-test-runner",
+        completedAt = Instant.now().toString(),
+        testCount = 3,
+        failureCount = 0,
+        passed = true
+    )
+
+    private fun failingValidation() = passingValidation().copy(failureCount = 1, passed = false)
+
     @Test
     fun workspaceCapabilityCanBeProposedTestedActivatedAndPersisted() {
         val root = Files.createTempDirectory("amgai-capabilities").toFile()
@@ -23,7 +33,7 @@ class CapabilityEvolutionManagerTest {
             assertEquals(CapabilityProposalState.PROPOSED, proposal.state)
             assertEquals(
                 CapabilityProposalState.ACTIVE,
-                manager.activate("workspace.report.export", implementationTestsPassed = true).state
+                manager.activate("workspace.report.export", passingValidation()).state
             )
 
             val reloaded = CapabilityEvolutionManager(root, permissions)
@@ -40,7 +50,7 @@ class CapabilityEvolutionManagerTest {
             val manager = CapabilityEvolutionManager(root, WorkspacePermissions(root))
             manager.propose("workspace.test.new", "A test capability", CapabilityScope.WORKSPACE_INTERNAL)
             assertThrows(IllegalArgumentException::class.java) {
-                manager.activate("workspace.test.new", implementationTestsPassed = false)
+                manager.activate("workspace.test.new", failingValidation())
             }
         } finally {
             root.deleteRecursively()
@@ -54,7 +64,7 @@ class CapabilityEvolutionManagerTest {
             val manager = CapabilityEvolutionManager(root, WorkspacePermissions(root))
             manager.propose("android.permission.example", "An Android permission", CapabilityScope.ANDROID_SYSTEM_PERMISSION)
             assertThrows(IllegalStateException::class.java) {
-                manager.activate("android.permission.example", implementationTestsPassed = true, userApproved = true)
+                manager.activate("android.permission.example", passingValidation(), userApproved = true)
             }
             assertNotNull(manager.get("android.permission.example"))
             assertEquals(CapabilityProposalState.PROPOSED, manager.get("android.permission.example")?.state)
