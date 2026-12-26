@@ -107,7 +107,8 @@ object VisibleUiAnalyzer {
     private val checkboxWords = setOf(
         "remember me", "keep me signed in", "i agree", "enable notifications",
         "تذكرني", "ابقني مسجلاً", "أوافق", "اوافق", "تفعيل الإشعارات", "تفعيل التنبيهات"
-    )\n    private val navigationWords = setOf(
+    )
+    private val navigationWords = setOf(
         "home", "profile", "menu", "more", "discover", "library",
         "الرئيسية", "الملف الشخصي", "القائمة", "المزيد"
     )
@@ -131,6 +132,7 @@ object VisibleUiAnalyzer {
             val normalized = raw.lowercase()
             val kind = when {
                 isInputHint(normalized) -> VisibleElementKind.INPUT_FIELD
+                normalized in checkboxWords -> VisibleElementKind.CHECKBOX
                 normalized in buttonWords -> VisibleElementKind.BUTTON
                 normalized in navigationWords -> VisibleElementKind.NAVIGATION
                 else -> VisibleElementKind.TEXT_LABEL
