@@ -116,7 +116,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                 private final Transition[] transitions = new Transition[]{
                     $transitionRows
                 };
-                private LinearLayout content;
+                private android.widget.EditText lastInput;
                 @Override public void onCreate(Bundle state) {
                     super.onCreate(state);
                     showScreen(0);
@@ -152,13 +152,19 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                             field.setHint(control.label);
                             field.setTextColor(Color.WHITE);
                             field.setHintTextColor(Color.LTGRAY);
+                            field.setTag(control.label);
+                            lastInput = field;
                             page.addView(field);
                         } else {
                             Button observed = new Button(this);
                             observed.setText(control.label);
-                            observed.setOnClickListener(v -> Toast.makeText(this,
-                                "تم رصد هذا العنصر بصرياً؛ وظيفته الأصلية غير مؤكدة ولم يُربط بإجراء غير مرصود.",
-                                Toast.LENGTH_SHORT).show());
+                            observed.setOnClickListener(v -> {
+                                String entered = lastInput == null ? "" : lastInput.getText().toString().trim();
+                                String message = entered.isEmpty()
+                                    ? "نموذج مستقل: تم تفعيل العنصر «" + control.label + "». وظيفته الأصلية غير مؤكدة."
+                                    : "نموذج مستقل — " + control.label + ": " + entered;
+                                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                            });
                             page.addView(observed);
                         }
                     }
