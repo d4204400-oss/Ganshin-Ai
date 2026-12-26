@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
-import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -15,9 +14,8 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import java.io.File
-import java.text.DateFormat
-import java.util.Date
 import java.util.Locale
+import org.json.JSONObject
 
 /**
  * On-device app study entry point.
@@ -146,7 +144,7 @@ class InstalledAppLabActivity : AppCompatActivity() {
                 setOnClickListener {
                     selectedPackage = info.packageName
                     savePublicCatalogEntry(info.packageName, label, version)
-                    status.text = "تم اختيار $label. اضغط فتح التطبيق؛ لن يقرأ المختبر بياناته الخاصة."
+                    status.text = "تم اختيار $label وفتحه. ارجع إلى المختبر لمنح إذن التقاط الشاشة عند الحاجة."
                     val launch = packageManager.getLaunchIntentForPackage(info.packageName)
                     if (launch != null) startActivity(launch)
                     else status.text = "لا يوجد مدخل تشغيل متاح لهذا التطبيق."
@@ -168,8 +166,13 @@ class InstalledAppLabActivity : AppCompatActivity() {
         runCatching {
             val dir = File(filesDir, "app-lab/catalog").apply { mkdirs() }
             val safeId = packageId.replace(Regex("[^A-Za-z0-9_.-]"), "_")
-            val record = """{"package":"$packageId","label":"${label.replace("\"", "'")}","version":"$version","observedAt":${System.currentTimeMillis()},"source":"Android PackageManager public metadata"}"""
-            File(dir, "$safeId.json").writeText(record)
+            val record = JSONObject()
+                .put("package", packageId)
+                .put("label", label)
+                .put("version", version)
+                .put("observedAt", System.currentTimeMillis())
+                .put("source", "Android PackageManager public metadata")
+            File(dir, "$safeId.json").writeText(record.toString())
         }
     }
 }
