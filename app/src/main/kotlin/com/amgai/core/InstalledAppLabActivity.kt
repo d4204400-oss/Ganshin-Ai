@@ -127,6 +127,23 @@ class InstalledAppLabActivity : AppCompatActivity() {
                 status.text = "تم طلب إيقاف التقاط الشاشة."
             }
         }, LinearLayout.LayoutParams(0, -2, 1f))
+        actions.addView(Button(this).apply {
+            text = "بناء مخطط الشاشات"
+            setOnClickListener {
+                val target = selectedPackage
+                if (target == null) {
+                    status.text = "اختر تطبيقاً أولاً لبناء مخطط تدفق شاشاته."
+                } else {
+                    val graphFile = VisibleUiFlowGraph.build(filesDir, target)
+                    if (graphFile == null) {
+                        status.text = "تعذر بناء المخطط؛ ابدأ رصد الواجهة واجمع بعض الانتقالات أولاً."
+                    } else {
+                        val graph = runCatching { JSONObject(graphFile.readText()) }.getOrNull()
+                        status.text = "مخطط $target: ${graph?.optJSONArray("nodes")?.length() ?: 0} شاشة و${graph?.optJSONArray("edges")?.length() ?: 0} انتقال. حُفظ محلياً."
+                    }
+                }
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(actions)
         root.addView(buildCapabilityPanel())
         val scroll = ScrollView(this)
