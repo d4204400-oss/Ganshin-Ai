@@ -239,15 +239,8 @@ class ScreenCaptureService : Service() {
                 }
             }, handler)
 
-            virtualDisplay = proj.createVirtualDisplay(
-                "AmgaiVisionCapture",
-                capW, capH, resources.displayMetrics.densityDpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                reader.surface, null, handler
-            )
-            // A VirtualDisplay is only a capture request; it does not prove that a
-            // usable frame has arrived. Keep the runtime inactive until the listener
-            // publishes the first fresh frame below.
+            // Reset status before creating the display: its listener may publish the
+            // first frame immediately, and must not be overwritten by a later reset.
             AmgaiRuntime.screenCaptureActive = false
             AmgaiRuntime.updateStatus { st ->
                 val clearProblem = AmgaiRuntime.lastModelLoadError == null
@@ -258,6 +251,12 @@ class ScreenCaptureService : Service() {
                     problemMessage = if (clearProblem) "" else st.problemMessage
                 )
             }
+            virtualDisplay = proj.createVirtualDisplay(
+                "AmgaiVisionCapture",
+                capW, capH, resources.displayMetrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.surface, null, handler
+            )
         } catch (t: Throwable) {
             lastError = "خطأ أثناء إعداد التقاط الشاشة: ${t.message}"
             AmgaiRuntime.screenCaptureActive = false
