@@ -23,6 +23,8 @@ import com.amgai.gamecore.GameEnvironment
 import com.amgai.gamecore.GameModSandbox
 import com.amgai.gamecore.GamePluginRegistry
 import com.amgai.gamecore.GameProfilePlugin
+import com.amgai.gamecore.GenshinKnowledgeBase
+import com.amgai.gamecore.GenshinKnowledgeDomain
 import com.amgai.gamecore.ProgressionExplorationCoordinator
 import com.amgai.gamecore.HudTextTracker
 import com.amgai.gamecore.LearnedSkillLibrary
@@ -99,6 +101,8 @@ object AmgaiRuntime {
     lateinit var evolutionSystem: AutonomousEvolutionSystem
         private set
     lateinit var learnedSkillLibrary: LearnedSkillLibrary
+        private set
+    lateinit var genshinKnowledgeBase: GenshinKnowledgeBase
         private set
     lateinit var pluginRegistry: GamePluginRegistry
         private set
@@ -181,6 +185,9 @@ object AmgaiRuntime {
         }
         learnedSkillLibrary = LearnedSkillLibrary().apply {
             restore(memoryStore.loadLearnedSkillPrograms())
+        }
+        genshinKnowledgeBase = GenshinKnowledgeBase().apply {
+            restore(memoryStore.loadGenshinKnowledgeEntries())
         }
         evolutionSystem = AutonomousEvolutionSystem(memoryStore, checkpointsDir)
         pluginRegistry = GamePluginRegistry()
@@ -897,6 +904,37 @@ object AmgaiRuntime {
                 // Do not attribute it to a learned-skill or climb-assist override.
                 val measuredSceneEvents = step.analysis?.temporalEvents.orEmpty()
                     .filter { it.confidence >= 0.62f }
+                if (activeGid == "genshin_impact") {
+                    val frameSignature = step.stateSignature
+                    if (frameSignature != null) {
+                        val knowledgeDomain = when (stepCoordinator?.guidance()?.activeObjective) {
+                            com.amgai.gamecore.QuestObjectiveKind.DEFEAT -> GenshinKnowledgeDomain.COMBAT
+                            com.amgai.gamecore.QuestObjectiveKind.COLLECT -> GenshinKnowledgeDomain.MATERIAL
+                            com.amgai.gamecore.QuestObjectiveKind.INVESTIGATE,
+                            com.amgai.gamecore.QuestObjectiveKind.NAVIGATE,
+                            com.amgai.gamecore.QuestObjectiveKind.UNLOCK,
+                            com.amgai.gamecore.QuestObjectiveKind.PREREQUISITE -> GenshinKnowledgeDomain.QUEST
+                            else -> GenshinKnowledgeDomain.EXPLORATION
+                        }
+                        var knowledgeChanged = false
+                        measuredSceneEvents.forEach { event ->
+                            if (genshinKnowledgeBase.observeGameplay(
+                                    domain = knowledgeDomain,
+                                    title = event.label,
+                                    summary = event.transition,
+                                    tags = listOf(event.label, event.transition),
+                                    frameSignature = frameSignature,
+                                    measuredReward = step.extrinsicReward.toDouble() +
+                                        step.intrinsicReward.toDouble(),
+                                    confidence = event.confidence.toDouble()
+                                ) != null
+                            ) knowledgeChanged = true
+                        }
+                        if (knowledgeChanged) {
+                            memoryStore.saveGenshinKnowledgeEntries(genshinKnowledgeBase.snapshot())
+                        }
+                    }
+                }
                 memoryStore.recordActionOutcome(
                     gameId = activeGid,
                     actionName = step.action.name,
