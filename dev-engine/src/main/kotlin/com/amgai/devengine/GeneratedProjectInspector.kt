@@ -1,0 +1,114 @@
+package com.amgai.devengine
+
+import java.io.File
+import javax.xml.XMLConstants
+import javax.xml.parsers.DocumentBuilderFactory
+
+data class GeneratedProjectInspection(
+    val valid: Boolean,
+    val checkedFiles: List<String>,
+    val errors: List<String>
+)
+
+/**
+ * Static pre-build inspection for AMGAI-generated Android projects.
+ * This does not execute code, build an APK, or claim runtime isolation.
+ */
+class GeneratedProjectInspector(
+    private val workspacePermissions: WorkspacePermissions
+) {
+    fun inspect(project: GeneratedProject): GeneratedProjectInspection {
+        val errors = mutableListOf<String>()
+        val checked = mutableListOf<String>()
+        val root = project.rootDir
+
+        if (!workspacePermissions.isInsideWorkspace(root)) {
+            return GeneratedProjectInspection(false, emptyList(), listOf("Project root is outside the AMGAI workspace."))
+        }
+        if (!root.isDirectory) {
+            return GeneratedProjectInspection(false, emptyList(), listOf("Project directory does not exist."))
+        }
+
+        val required = listOf(
+            "settings.gradle",
+            "build.gradle",
+            "gradle.properties",
+            "app/build.gradle",
+            "app/src/main/AndroidManifest.xml",
+            "app/src/main/res/values/strings.xml",
+            "app/src/main/res/layout/activity_main.xml",
+            "app/src/main/java/${project.packageName.replace('.', '/')}/MainActivity.java"
+        )
+
+        val files = required.associateWith { relative -> File(root, relative) }
+        for ((relative, file) in files) {
+            if (!workspacePermissions.isInsideWorkspace(file)) {
+                errors += "Path escapes workspace: $relative"
+            } else if (!file.isFile || !file.canRead()) {
+                errors += "Required project file is missing or unreadable: $relative"
+            } else {
+                checked += relative
+            }
+        }
+        if (errors.isNotEmpty()) return GeneratedProjectInspection(false, checked, errors)
+
+        val manifest = files.getValue("app/src/main/AndroidManifest.xml")
+        val strings = files.getValue("app/src/main/res/values/strings.xml")
+        val layout = files.getValue("app/src/main/res/layout/activity_main.xml")
+        val gradle = files.getValue("app/build.gradle")
+        val activity = files.getValue(required.last())
+
+        val manifestDoc = parseXml(manifest, "AndroidManifest.xml", errors)
+        parseXml(strings, "strings.xml", errors)
+        parseXml(layout, "activity_main.xml", errors)
+
+        if (manifestDoc != null) {
+            val rootElement = manifestDoc.documentElement
+            val manifestPackage = rootElement.getAttribute("package")
+            if (manifestPackage != project.packageName) {
+                errors += "Manifest package does not match the generated project package."
+            }
+            if (manifestDoc.getElementsByTagName("uses-permission").length > 0 ||
+                manifestDoc.getElementsByTagName("uses-permission-sdk-23").length > 0
+            ) {
+                errors += "Generated prototype unexpectedly declares Android permissions."
+            }
+            val activities = manifestDoc.getElementsByTagName("activity")
+            if (activities.length == 0) errors += "Manifest has no launcher activity."
+        }
+
+        val gradleText = gradle.readText()
+        if (!gradleText.contains("namespace '${project.packageName}'") ||
+            !gradleText.contains("applicationId '${project.packageName}'")
+        ) {
+            errors += "Gradle namespace/applicationId does not match the generated package."
+        }
+
+        val source = activity.readText()
+        if (!source.contains("package ${project.packageName};") ||
+            !source.contains("class MainActivity")
+        ) {
+            errors += "MainActivity package or class declaration is invalid."
+        }
+        if (source.contains("original.package", ignoreCase = true)) {
+            errors += "Generated source contains a reference to an original application package."
+        }
+
+        return GeneratedProjectInspection(errors.isEmpty(), checked, errors)
+    }
+
+    private fun parseXml(file: File, label: String, errors: MutableList<String>): org.w3c.dom.Document? =
+        try {
+            val factory = DocumentBuilderFactory.newInstance()
+            factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+            factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
+            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+            factory.setXIncludeAware(false)
+            factory.isExpandEntityReferences = false
+            factory.newDocumentBuilder().parse(file)
+        } catch (_: Exception) {
+            errors += "$label is not valid safe XML."
+            null
+        }
+}
