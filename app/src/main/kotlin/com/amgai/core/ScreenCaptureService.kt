@@ -146,6 +146,7 @@ class ScreenCaptureService : Service() {
         return w to h
     }
 
+    @Synchronized
     private fun startCapture(resultCode: Int, data: Intent) {
         try {
             val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -264,6 +265,7 @@ class ScreenCaptureService : Service() {
         }
     }
 
+    @Synchronized
     private fun stopCaptureResources() {
         // Invalidate the active listener before releasing resources. A callback already
         // converting an image must not republish a frame after capture has stopped.
