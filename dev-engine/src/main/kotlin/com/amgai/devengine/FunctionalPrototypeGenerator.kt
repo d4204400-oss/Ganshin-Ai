@@ -60,7 +60,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
         val ids = spec.screens.map { it.id }.toSet()
         require(spec.screens.all { it.id.matches(Regex("[a-fA-F0-9]{1,64}")) })
         require(spec.screens.all { it.visibleLabels.size <= 20 })
-        require(spec.screens.all { screen -> screen.controls.size <= 20 && screen.controls.all { it.kind in setOf("BUTTON", "NAVIGATION", "INPUT_FIELD", "MULTILINE_INPUT", "CHECKBOX", "SWITCH", "SELECT_FIELD", "LIST_ITEM") } })
+        require(spec.screens.all { screen -> screen.controls.size <= 20 && screen.controls.all { it.kind in setOf("BUTTON", "NAVIGATION", "INPUT_FIELD", "MULTILINE_INPUT", "CHECKBOX", "SWITCH", "SELECT_FIELD", "LIST_ITEM", "RADIO_OPTION") } })
         require(spec.transitions.size <= 200)
         require(spec.transitions.all { it.fromScreenId in ids && it.toScreenId in ids })
         require(engine.workspacePermissions.isInsideWorkspace(targetDir))
@@ -126,6 +126,8 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                 private final ArrayList<CheckBox> checkBoxes = new ArrayList<>();
                 private final ArrayList<Switch> switches = new ArrayList<>();
                 private final ArrayList<Spinner> selectors = new ArrayList<>();
+                private android.widget.RadioGroup radioOptions;
+                private String selectedRadioOption = "";
                 private LinearLayout localItems;
                 private String selectedListItem = "";
                 private final ArrayList<String> savedItems = new ArrayList<>();
@@ -142,6 +144,8 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                     checkBoxes.clear();
                     switches.clear();
                     selectors.clear();
+                    radioOptions = null;
+                    selectedRadioOption = "";
                     selectedListItem = "";
                     Screen screen = screens[index];
                     ScrollView scroll = new ScrollView(this);
@@ -178,6 +182,22 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                                 Toast.makeText(this, "تم اختيار العنصر المرئي: " + control.label, Toast.LENGTH_SHORT).show();
                             });
                             page.addView(observedItem);
+                        } else if ("RADIO_OPTION".equals(control.kind)) {
+                            if (radioOptions == null) {
+                                radioOptions = new android.widget.RadioGroup(this);
+                                radioOptions.setOrientation(android.widget.RadioGroup.VERTICAL);
+                                page.addView(radioOptions);
+                            }
+                            android.widget.RadioButton option = new android.widget.RadioButton(this);
+                            String optionLabel = control.label.replaceFirst("(?i)^radio\\\\s+button\\\\s*[:：-]\\\\s*", "").replaceFirst("^[◯○◉●]\\\\s*", "").replaceFirst("^زر\\\\s+اختيار\\\\s*[:：-]\\\\s*", "");
+                            option.setText(optionLabel);
+                            option.setTextColor(Color.WHITE);
+                            radioOptions.addView(option);
+                            radioOptions.setOnCheckedChangeListener((group, checkedId) -> {
+                                android.view.View checked = group.findViewById(checkedId);
+                                selectedRadioOption = checked instanceof android.widget.RadioButton
+                                    ? ((android.widget.RadioButton) checked).getText().toString() : "";
+                            });
                         } else if ("SELECT_FIELD".equals(control.kind)) {
                             Spinner selector = new Spinner(this);
                             String[] choices = new String[]{control.label, "خيار 1", "خيار 2"};
@@ -275,6 +295,10 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                     }
                     if (!selectedListItem.isEmpty()) {
                         values.append(selectedListItem);
+                    }
+                    if (!selectedRadioOption.isEmpty()) {
+                        if (values.length() > 0) values.append(" | ");
+                        values.append(selectedRadioOption);
                     }
                     for (Spinner selector : selectors) {
                         Object selected = selector.getSelectedItem();
