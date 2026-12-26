@@ -1,5 +1,6 @@
 package com.amgai.gamecore
 
+import com.amgai.aicore.ActionType
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -24,15 +25,15 @@ class GenshinKnowledgeBaseTest {
         val base = GenshinKnowledgeBase()
         assertNull(base.observeGameplay(
             GenshinKnowledgeDomain.EXPLORATION, "Glide transition", "Gliding animation observed.",
-            listOf("glide"), 100L, 0.4, 0.9
+            listOf("glide"), 100L, ActionType.MOVE_NORTH, 0.4, 0.9
         ))
         assertNull(base.observeGameplay(
             GenshinKnowledgeDomain.EXPLORATION, "Glide transition", "Gliding animation observed.",
-            listOf("glide"), 100L, 0.4, 0.9
+            listOf("glide"), 100L, ActionType.MOVE_NORTH, 0.4, 0.9
         ))
         val learned = base.observeGameplay(
             GenshinKnowledgeDomain.EXPLORATION, "Glide transition", "Gliding animation observed.",
-            listOf("glide"), 101L, 0.2, 0.8
+            listOf("glide"), 101L, ActionType.MOVE_NORTH, 0.2, 0.8
         )
         assertNotNull(learned)
         assertEquals(2L, learned!!.observationCount)
@@ -58,15 +59,32 @@ class GenshinKnowledgeBaseTest {
         val base = GenshinKnowledgeBase()
         base.observeGameplay(
             GenshinKnowledgeDomain.COMBAT, "Dodge response", "Enemy attack avoided.",
-            listOf("dodge"), 11L, 0.7, 0.9
+            listOf("dodge"), 11L, ActionType.DODGE_DASH, 0.7, 0.9
         )
         base.observeGameplay(
             GenshinKnowledgeDomain.COMBAT, "Dodge response", "Enemy attack avoided.",
-            listOf("dodge"), 12L, 0.5, 0.9
+            listOf("dodge"), 12L, ActionType.DODGE_DASH, 0.5, 0.9
         )
         val restored = GenshinKnowledgeBase(base.snapshot())
         val result = restored.search("dodge", GenshinKnowledgeDomain.COMBAT).single()
         assertEquals(2L, result.observationCount)
         assertEquals(1.2, result.measuredOutcomeSum, 1e-6)
     }
+    @Test
+    fun `measured gameplay knowledge creates only soft action preferences`() {
+        val base = GenshinKnowledgeBase()
+        base.observeGameplay(
+            GenshinKnowledgeDomain.COMBAT, "Dodge response", "Enemy attack avoided.",
+            listOf("dodge"), 21L, ActionType.DODGE_DASH, 0.7, 0.9
+        )
+        base.observeGameplay(
+            GenshinKnowledgeDomain.COMBAT, "Dodge response", "Enemy attack avoided.",
+            listOf("dodge"), 22L, ActionType.DODGE_DASH, 0.5, 0.9
+        )
+        val combatBias = base.actionBias(GenshinKnowledgeDomain.COMBAT)
+        assertTrue(combatBias[ActionType.DODGE_DASH.index] > 0f)
+        assertTrue(combatBias.all { it in -0.12f..0.12f })
+        assertEquals(0f, base.actionBias(GenshinKnowledgeDomain.EXPLORATION)[ActionType.DODGE_DASH.index], 1e-6f)
+    }
+
 }
