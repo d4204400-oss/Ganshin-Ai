@@ -36,6 +36,10 @@ class FunctionalPrototypeGeneratorTest {
         assertTrue(source.contains("Toast.makeText"))
         assertTrue(source.contains("وظيفته الأصلية غير مؤكدة"))
         assertTrue(source.contains("setHint(control.label)"))
+        assertTrue(source.contains("private android.widget.EditText lastInput"))
+        assertTrue(source.contains("lastInput.getText().toString().trim()"))
+        assertTrue(source.contains("نموذج مستقل — "))
+        assertTrue(source.contains("Toast.LENGTH_LONG"))
         assertFalse(source.contains("original.package"))
         workspace.deleteRecursively()
     }
