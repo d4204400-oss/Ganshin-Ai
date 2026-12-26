@@ -87,4 +87,31 @@ class GenshinKnowledgeBaseTest {
         assertEquals(0f, base.actionBias(GenshinKnowledgeDomain.EXPLORATION)[ActionType.DODGE_DASH.index], 1e-6f)
     }
 
+    @Test
+    fun `non-weapon boss and consumable references remain searchable by domain`() {
+        val base = GenshinKnowledgeBase()
+        assertTrue(base.upsert(GenshinKnowledgeEntry(
+            id = "reference_boss_test_boss",
+            domain = GenshinKnowledgeDomain.ENEMY,
+            title = "Test World Boss",
+            summary = "Reference metadata for a world boss.",
+            tags = listOf("boss", "world_boss"),
+            sourceUrl = "https://genshin.jmp.blue/boss/all?lang=en",
+            sourceLabel = "genshin.dev community static-data API (unofficial)",
+            confidence = 0.82
+        )))
+        assertTrue(base.upsert(GenshinKnowledgeEntry(
+            id = "reference_consumables_test_food",
+            domain = GenshinKnowledgeDomain.RESOURCE,
+            title = "Test Consumable",
+            summary = "Reference metadata for a consumable item.",
+            tags = listOf("consumables", "resource"),
+            sourceUrl = "https://genshin.jmp.blue/consumables/all?lang=en",
+            sourceLabel = "genshin.dev community static-data API (unofficial)",
+            confidence = 0.82
+        )))
+        assertEquals("Test World Boss", base.search("world boss", GenshinKnowledgeDomain.ENEMY).single().title)
+        assertEquals("Test Consumable", base.search("consumable", GenshinKnowledgeDomain.RESOURCE).single().title)
+    }
+
 }
