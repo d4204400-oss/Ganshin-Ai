@@ -40,6 +40,12 @@ class FunctionalPrototypeGeneratorTest {
         assertTrue(source.contains("lastInput.getText().toString().trim()"))
         assertTrue(source.contains("نموذج مستقل — "))
         assertTrue(source.contains("Toast.LENGTH_LONG"))
+        assertTrue(source.contains("getSharedPreferences(\"amgai_prototype_data\", MODE_PRIVATE)"))
+        assertTrue(source.contains("savedItems.add(entered)"))
+        assertTrue(source.contains("renderLocalItems(entered)"))
+        assertTrue(source.contains("بيانات النموذج المحلي"))
+        assertTrue(source.contains("serialized.append((char) 10)"))
+        assertTrue(source.contains("item.replace(String.valueOf((char) 10), \" ")"))
         assertFalse(source.contains("original.package"))
         workspace.deleteRecursively()
     }
