@@ -189,7 +189,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                                 page.addView(radioOptions);
                             }
                             android.widget.RadioButton option = new android.widget.RadioButton(this);
-                            String optionLabel = control.label.replaceFirst("(?i)^radio\\\\s+button\\\\s*[:：-]\\\\s*", "").replaceFirst("^[◯○◉●]\\\\s*", "").replaceFirst("^زر\\\\s+اختيار\\\\s*[:：-]\\\\s*", "");
+                            String optionLabel = control.label.replaceFirst("(?i)^radio\\s+button\\s*[:：-]\\s*", "").replaceFirst("^[◯○◉●]\\s*", "").replaceFirst("^زر\\s+اختيار\\s*[:：-]\\s*", "");
                             option.setText(optionLabel);
                             option.setTextColor(Color.WHITE);
                             radioOptions.addView(option);
