@@ -102,6 +102,22 @@ class GeneratedProjectInspector(
         ) {
             errors += "Gradle namespace/applicationId does not match the generated package."
         }
+        val rootGradle = files.getValue("build.gradle").readText()
+        if (!rootGradle.contains("id 'com.android.application' version '8.5.2' apply false")) {
+            errors += "Root Gradle file is missing the expected Android Gradle plugin declaration."
+        }
+        if (!gradleText.contains("id 'com.android.application'") ||
+            !Regex("""compileSdk\\s+34""").containsMatchIn(gradleText) ||
+            !Regex("""minSdk\\s+26""").containsMatchIn(gradleText) ||
+            !Regex("""targetSdk\\s+34""").containsMatchIn(gradleText)
+        ) {
+            errors += "Android Gradle configuration is missing required plugin or SDK settings."
+        }
+        if (!gradleText.contains("sourceCompatibility JavaVersion.VERSION_17") ||
+            !gradleText.contains("targetCompatibility JavaVersion.VERSION_17")
+        ) {
+            errors += "Generated Android project must target Java 17 for both source and bytecode."
+        }
 
         val source = activity.readText()
         if (!source.contains("package ${project.packageName};") ||
