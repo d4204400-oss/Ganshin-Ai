@@ -245,11 +245,15 @@ class ScreenCaptureService : Service() {
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                 reader.surface, null, handler
             )
-            AmgaiRuntime.screenCaptureActive = true
+            // A VirtualDisplay is only a capture request; it does not prove that a
+            // usable frame has arrived. Keep the runtime inactive until the listener
+            // publishes the first fresh frame below.
+            AmgaiRuntime.screenCaptureActive = false
             AmgaiRuntime.updateStatus { st ->
                 val clearProblem = AmgaiRuntime.lastModelLoadError == null
                 st.copy(
-                    isAnalyzingScene = true,
+                    isAnalyzingScene = false,
+                    realLoopHint = "بانتظار أول إطار صالح من الشاشة…",
                     hasProblem = if (clearProblem) false else st.hasProblem,
                     problemMessage = if (clearProblem) "" else st.problemMessage
                 )
