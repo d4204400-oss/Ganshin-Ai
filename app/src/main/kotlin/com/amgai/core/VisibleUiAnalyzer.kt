@@ -11,6 +11,7 @@ enum class VisibleElementKind {
     NAVIGATION,
     INPUT_FIELD,
     CHECKBOX,
+    SWITCH,
     LIST_ITEM,
     TEXT_LABEL
 }
@@ -105,8 +106,12 @@ object VisibleUiAnalyzer {
         Regex("""^(?:اكتب|أدخل)\s+(?:نصاً|نصا|كلمات|للبحث)(?:\s+.+)?[.…]*$""")
     )
     private val checkboxWords = setOf(
-        "remember me", "keep me signed in", "i agree", "enable notifications",
+        "remember me", "keep me signed in", "i agree",
         "تذكرني", "ابقني مسجلاً", "أوافق", "اوافق", "تفعيل الإشعارات", "تفعيل التنبيهات"
+    )
+    private val switchWords = setOf(
+        "enable notifications", "disable notifications", "turn on notifications", "turn off notifications",
+        "تفعيل الإشعارات", "تفعيل التنبيهات", "إيقاف الإشعارات", "ايقاف الإشعارات", "تشغيل الإشعارات", "إيقاف التنبيهات"
     )
     private val navigationWords = setOf(
         "home", "profile", "menu", "more", "discover", "library",
@@ -132,6 +137,7 @@ object VisibleUiAnalyzer {
             val normalized = raw.lowercase()
             val kind = when {
                 isInputHint(normalized) -> VisibleElementKind.INPUT_FIELD
+                normalized in switchWords -> VisibleElementKind.SWITCH
                 normalized in checkboxWords -> VisibleElementKind.CHECKBOX
                 normalized in buttonWords -> VisibleElementKind.BUTTON
                 normalized in navigationWords -> VisibleElementKind.NAVIGATION
