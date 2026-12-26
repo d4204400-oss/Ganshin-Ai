@@ -307,6 +307,10 @@ class InstalledAppLabActivity : AppCompatActivity() {
             setOnClickListener { showGeneratedAppCatalog() }
         }, LinearLayout.LayoutParams(0, -2, 1f))
         artifactActions.addView(Button(this).apply {
+            text = "تصدير تطبيق محفوظ"
+            setOnClickListener { exportGeneratedAppFromCatalog() }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        artifactActions.addView(Button(this).apply {
             text = "إصدار جديد"
             setOnClickListener {
                 val project = latestGeneratedProject
@@ -371,12 +375,41 @@ class InstalledAppLabActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun exportGeneratedAppFromCatalog() {
+        val workspace = File(filesDir, "app-lab/workspace")
+        val catalog = GeneratedAppCatalog(workspace)
+        val records = catalog.all()
+        if (records.isEmpty()) {
+            status.text = "لا توجد تطبيقات محفوظة لتصديرها."
+            return
+        }
+        val labels = records.map { record ->
+            "${record.appTitle} — ${record.versionName} (build ${record.versionCode})"
+        }.toTypedArray()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("اختر التطبيق المراد تصديره")
+            .setItems(labels) { _, which ->
+                runCatching { catalog.resolveProject(records[which]) }
+                    .onSuccess { project ->
+                        latestGeneratedProject = project
+                        exportProjectArchive(project)
+                    }
+                    .onFailure { status.text = "تعذر فتح المشروع المختار: ${it.message}" }
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
     private fun exportLatestGeneratedProject() {
         val project = latestGeneratedProject
         if (project == null || !project.isDirectory) {
             status.text = "أنشئ تطبيقاً مستقلاً أولاً قبل تصدير ملفاته."
             return
         }
+        exportProjectArchive(project)
+    }
+
+    private fun exportProjectArchive(project: File) {
         runCatching {
             val exportDir = File(cacheDir, "generated_project_exports").apply { mkdirs() }
             val archive = File(exportDir, "${project.name}.zip")
