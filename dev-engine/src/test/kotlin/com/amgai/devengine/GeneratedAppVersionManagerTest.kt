@@ -28,6 +28,19 @@ class GeneratedAppVersionManagerTest {
     }
 
     @Test
+    fun restoresVersionMetadataWithoutChangingOtherGradleContent() {
+        val root = project("2.4.9")
+        try {
+            val file = File(root, "app/build.gradle")
+            val original = file.readText()
+            val restored = GeneratedAppVersionManager.setVersion(root, GeneratedAppVersion(7, "1.2.3"))
+            assertEquals(GeneratedAppVersion(7, "1.2.3"), restored)
+            assertEquals(restored, GeneratedAppVersionManager.read(root))
+            assertEquals(original.replace("versionCode 1", "versionCode 7").replace("versionName '2.4.9'", "versionName '1.2.3'"), file.readText())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test
     fun rejectsNonNumericVersionWithoutChangingFile() {
         val root = project("1.beta")
         try {
