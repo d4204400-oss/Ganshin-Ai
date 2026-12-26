@@ -58,6 +58,30 @@ class CapabilityEvolutionManagerTest {
     }
 
     @Test
+    fun incompleteOrUnsuccessfulValidationCannotActivateCapability() {
+        val root = Files.createTempDirectory("amgai-capabilities").toFile()
+        try {
+            val manager = CapabilityEvolutionManager(root, WorkspacePermissions(root))
+            manager.propose("workspace.validation.guard", "Validation guard test", CapabilityScope.WORKSPACE_INTERNAL)
+            val noTests = passingValidation().copy(testCount = 0)
+            assertThrows(IllegalArgumentException::class.java) {
+                manager.activate("workspace.validation.guard", noTests)
+            }
+            val failures = failingValidation()
+            assertThrows(IllegalArgumentException::class.java) {
+                manager.activate("workspace.validation.guard", failures)
+            }
+            val invalidTime = passingValidation().copy(completedAt = "not-a-timestamp")
+            assertThrows(IllegalArgumentException::class.java) {
+                manager.activate("workspace.validation.guard", invalidTime)
+            }
+            assertEquals(CapabilityProposalState.PROPOSED, manager.get("workspace.validation.guard")?.state)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun androidPermissionCannotBeSelfGranted() {
         val root = Files.createTempDirectory("amgai-capabilities").toFile()
         try {
