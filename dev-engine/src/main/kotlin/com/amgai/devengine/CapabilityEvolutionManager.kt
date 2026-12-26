@@ -41,7 +41,6 @@ class CapabilityEvolutionManager(
         require(permissions.isInsideWorkspace(registryFile)) {
             "Capability registry must remain inside AMGAI's workspace."
         }
-        registryFile.parentFile?.mkdirs()
     }
 
     /**
@@ -171,10 +170,19 @@ class CapabilityEvolutionManager(
 
     private fun save(properties: Properties) {
         require(permissions.isInsideWorkspace(registryFile))
+        val parent = requireNotNull(registryFile.parentFile)
+        if (!parent.exists()) {
+            require(permissions.canCreate(parent) && parent.mkdirs()) {
+                "Workspace permission denied for capability registry directory."
+            }
+        }
         require(permissions.canWrite(registryFile) || (!registryFile.exists() && permissions.canCreate(registryFile))) {
             "Workspace permission denied for capability registry."
         }
-        val temp = File(registryFile.parentFile, registryFile.name + ".tmp")
+        val temp = File(parent, registryFile.name + ".tmp")
+        require(permissions.canCreate(temp) || permissions.canWrite(temp)) {
+            "Workspace permission denied for temporary registry file."
+        }
         temp.outputStream().use { properties.store(it, "AMGAI evolved capability registry") }
         if (!temp.renameTo(registryFile)) {
             temp.copyTo(registryFile, overwrite = true)
