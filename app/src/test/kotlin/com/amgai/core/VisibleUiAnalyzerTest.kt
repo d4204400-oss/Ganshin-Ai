@@ -62,6 +62,19 @@ class VisibleUiAnalyzerTest {
     }
 
     @Test
+    @Test
+    fun recognizesExplicitCheckboxLabels() {
+        val labels = listOf("Remember me", "I agree", "تذكرني", "أوافق")
+        val snapshot = VisibleUiAnalyzer.analyze(
+            packageId = "example.app",
+            frameWidth = 1000,
+            frameHeight = 2000,
+            recognized = labels.map { line(it) }
+        )
+        assertEquals(labels.size, snapshot.elements.size)
+        assertTrue(snapshot.elements.all { it.kind == VisibleElementKind.CHECKBOX })
+    }
+
     fun excludesLikelyPersonalAndDynamicValues() {
         val snapshot = VisibleUiAnalyzer.analyze(
             packageId = "example.app",
