@@ -592,35 +592,18 @@ class LearnedSkillLibrary {
         // destination still matches the route's measured transition. Otherwise the
         // following step would diverge, but crediting this action first would teach
         // the route that an unrelated scene was a successful continuation.
-        val expectedNextSignature =
-            active.steps.getOrNull(dispatchedIndex + 1)?.expectedStateSignature
-                ?: dispatched.nextStateSignature
+        // Only a directly measured edge is strong enough to reject attribution.
+        // The next step's expected signature may be a fuzzy trigger and is not
+        // proof that the previous action was required to reach that exact frame.
+        val expectedNextSignature = dispatched.nextStateSignature
         val transitionDiverged = nextStateSignature != null &&
             expectedNextSignature != null &&
             visualSignatureDistance(expectedNextSignature, nextStateSignature) >
                 MAX_ACTIVE_REPLAY_SIGNATURE_DISTANCE
         if (transitionDiverged) {
-            // The action's immediate outcome is still a valid measurement even when
-            // the observed destination does not match this route's expected edge.
-            // Credit the action, but do not learn or retain the divergent transition.
-            updatedSteps[dispatchedIndex] = dispatched.copy(
-                measuredOutcomeSum = addFinite(dispatched.measuredOutcomeSum, measuredOutcome),
-                measuredOutcomeSamples = incrementSampleCount(dispatched.measuredOutcomeSamples)
-            )
-            programs[skillId] = active.copy(
-                steps = updatedSteps,
-                updatedAtMs = System.currentTimeMillis()
-            )
-            pendingReplayOutcomeByGame[gameId] = addFinite(
-                pendingReplayOutcomeByGame[gameId] ?: 0.0,
-                measuredOutcome
-            )
-            pendingReplayStepsByGame[gameId] = incrementSampleCount(
-                pendingReplayStepsByGame[gameId] ?: 0L
-            )
-            // A final divergent action has no later nextStep() call to close it.
-            // For a middle step, nextStep() will observe the mismatch and finalize
-            // this measured partial replay without crediting any later action.
+            // Do not credit an action whose directly measured destination contradicts
+            // the route edge. Earlier measured steps remain in the pending replay and
+            // are finalized when nextStep() observes this divergence.
             if (nextIndex >= active.steps.size) {
                 finishMeasuredReplay(gameId, skillId)
                 val trigger = activeTriggerByGame[gameId] ?: active.triggerSignature
