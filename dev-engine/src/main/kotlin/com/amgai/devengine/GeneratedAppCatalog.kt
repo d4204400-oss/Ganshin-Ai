@@ -2,6 +2,7 @@ package com.amgai.devengine
 
 import java.io.File
 import java.util.Properties
+import java.security.MessageDigest
 
 data class GeneratedAppRecord(
     val projectName: String,
@@ -66,7 +67,11 @@ class GeneratedAppCatalog(private val workspaceDir: File) {
             setProperty("updatedAt", record.updatedAt.toString())
             setProperty("projectRelativePath", record.projectRelativePath)
         }
-        target.outputStream().use { properties.store(it, "AMGAI generated app catalog") }
+        val temporary = File(root, target.name + ".tmp")
+        temporary.outputStream().use { properties.store(it, "AMGAI generated app catalog") }
+        if (target.exists()) require(target.delete()) { "Could not replace catalog record." }
+        require(temporary.renameTo(target)) { "Could not commit catalog record." }
+        legacyRecordFile(packageName).takeIf { it != target && it.exists() }?.delete()
         return record
     }
 
@@ -108,6 +113,14 @@ class GeneratedAppCatalog(private val workspaceDir: File) {
         return project
     }
 
-    private fun recordFile(packageName: String): File =
+    private fun recordFile(packageName: String): File {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(packageName.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return File(root, "$digest.properties")
+    }
+
+    /** Supports records written by earlier versions that used collision-prone String.hashCode(). */
+    private fun legacyRecordFile(packageName: String): File =
         File(root, packageName.hashCode().toUInt().toString(16) + ".properties")
 }
