@@ -15,7 +15,7 @@ class FunctionalPrototypeGeneratorTest {
             packageName = "com.amgai.rebuilt.catalog",
             appTitle = "تطبيق مستقل",
             screens = listOf(
-                FunctionalScreenSpec("a".repeat(64), "الرئيسية", "موجز المحتوى", listOf("بحث", "عناصر"), listOf(FunctionalControlSpec("BUTTON", "بحث"), FunctionalControlSpec("INPUT_FIELD", "Search..."), FunctionalControlSpec("INPUT_FIELD", "اسم العنصر"), FunctionalControlSpec("CHECKBOX", "تذكرني"), FunctionalControlSpec("SWITCH", "Enable notifications"), FunctionalControlSpec("SELECT_FIELD", "Choose an option"), FunctionalControlSpec("LIST_ITEM", "Visible row"))),
+                FunctionalScreenSpec("a".repeat(64), "الرئيسية", "موجز المحتوى", listOf("بحث", "عناصر"), listOf(FunctionalControlSpec("BUTTON", "بحث"), FunctionalControlSpec("INPUT_FIELD", "Search..."), FunctionalControlSpec("INPUT_FIELD", "اسم العنصر"), FunctionalControlSpec("CHECKBOX", "تذكرني"), FunctionalControlSpec("SWITCH", "Enable notifications"), FunctionalControlSpec("SELECT_FIELD", "Choose an option"), FunctionalControlSpec("LIST_ITEM", "Visible row"), FunctionalControlSpec("MULTILINE_INPUT", "Write a comment"))),
                 FunctionalScreenSpec("b".repeat(64), "الإعدادات", "التفضيلات", listOf("اللغة"))
             ),
             transitions = listOf(
@@ -36,6 +36,10 @@ class FunctionalPrototypeGeneratorTest {
         assertTrue(source.contains("Toast.makeText"))
         assertTrue(source.contains("وظيفته الأصلية غير مؤكدة"))
         assertTrue(source.contains("setHint(control.label)"))
+        assertTrue(source.contains("boolean multiline = \"MULTILINE_INPUT\".equals(control.kind);"))
+        assertTrue(source.contains("field.setSingleLine(!multiline);"))
+        assertTrue(source.contains("field.setMinLines(3);"))
+        assertTrue(source.contains("field.setGravity(android.view.Gravity.TOP);"))
         assertTrue(source.contains("lastInput = null;"))
         assertTrue(source.contains("private android.widget.EditText lastInput"))
         assertTrue(source.contains("inputFields.add(field)"))
