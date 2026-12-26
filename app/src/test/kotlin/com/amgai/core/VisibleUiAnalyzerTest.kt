@@ -190,6 +190,19 @@ class VisibleUiAnalyzerTest {
     }
 
     @Test
+    fun recognizesExplicitDateSelectionPrompts() {
+        val labels = listOf("Select date", "Choose a date", "Pick a date", "اختر تاريخاً", "حدد التاريخ")
+        val snapshot = VisibleUiAnalyzer.analyze(
+            packageId = "example.app",
+            frameWidth = 1000,
+            frameHeight = 2000,
+            recognized = labels.map { line(it) }
+        )
+        assertEquals(labels.size, snapshot.elements.size)
+        assertTrue(snapshot.elements.all { it.kind == VisibleElementKind.DATE_FIELD })
+    }
+
+    @Test
     fun recognizesExplicitRadioOptionLabels() {
         val labels = listOf("Radio button: Option A", "Radio: Option B", "◯ Choice C", "زر اختيار: الخيار د")
         val snapshot = VisibleUiAnalyzer.analyze(
