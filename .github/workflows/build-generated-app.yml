@@ -31,9 +31,8 @@ jobs:
           PROJECT_PATH: ${{ inputs.project_path }}
         run: |
           set -euo pipefail
-          case "$PROJECT_PATH" in
-            ""|/*|..|../*|*/../*|*/..) echo "Invalid project path"; exit 1 ;;
-          esac
+          [[ "$PROJECT_PATH" =~ ^generated-apps/[A-Za-z0-9._/-]+$ ]] || { echo "Project must be inside generated-apps/ and use a simple path"; exit 1; }
+          [[ "$PROJECT_PATH" != *"/../"* && "$PROJECT_PATH" != */.. ]] || { echo "Path traversal is not allowed"; exit 1; }
           test -f "$PROJECT_PATH/settings.gradle"
           test -f "$PROJECT_PATH/build.gradle"
           test -f "$PROJECT_PATH/app/build.gradle"
