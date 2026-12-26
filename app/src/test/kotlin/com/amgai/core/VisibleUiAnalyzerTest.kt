@@ -32,6 +32,23 @@ class VisibleUiAnalyzerTest {
     }
 
     @Test
+    fun identifiesInputHintsAndRepeatedVerticalListRows() {
+        val snapshot = VisibleUiAnalyzer.analyze(
+            packageId = "example.app",
+            frameWidth = 1000,
+            frameHeight = 2000,
+            recognized = listOf(
+                line("Search...", 0.1f),
+                line("First item", 0.4f).copy(box = NormalizedBox(0.4f, 0.1f, 0.4f, 0.04f, "recognized_text", 0.95f)),
+                line("Second item", 0.4f).copy(box = NormalizedBox(0.4f, 0.2f, 0.4f, 0.04f, "recognized_text", 0.95f)),
+                line("Third item", 0.4f).copy(box = NormalizedBox(0.4f, 0.3f, 0.4f, 0.04f, "recognized_text", 0.95f))
+            )
+        )
+        assertEquals(VisibleElementKind.INPUT_FIELD, snapshot.elements.first().kind)
+        assertTrue(snapshot.elements.filter { it.safeLabel.contains("item") }.all { it.kind == VisibleElementKind.LIST_ITEM })
+    }
+
+    @Test
     fun excludesLikelyPersonalAndDynamicValues() {
         val snapshot = VisibleUiAnalyzer.analyze(
             packageId = "example.app",
