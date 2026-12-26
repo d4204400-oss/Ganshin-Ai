@@ -15,6 +15,7 @@ enum class VisibleElementKind {
     SELECT_FIELD,
     LIST_ITEM,
     MULTILINE_INPUT,
+    RADIO_OPTION,
     TEXT_LABEL
 }
 
@@ -132,6 +133,11 @@ object VisibleUiAnalyzer {
         Regex("""^(?:select|choose)\s+(?:a|an|your)?\s*(?:option|category|country|language|item)[.…]*$"""),
         Regex("""^(?:اختر|حدد)\s+(?:ال)?(?:خيار|فئة|دولة|لغة|عنصر)(?:اً|ا)?[.…]*$""")
     )
+    private val radioOptionPatterns = listOf(
+        Regex("""^(?:radio\\s+button|radio)\\s*[:：-]\\s*.+$"""),
+        Regex("""^[◯○◉●]\\s*.+$"""),
+        Regex("""^زر\\s+اختيار\\s*[:：-]\\s*.+$""")
+    )
     private val navigationWords = setOf(
         "home", "profile", "menu", "more", "discover", "library",
         "الرئيسية", "الملف الشخصي", "القائمة", "المزيد"
@@ -156,6 +162,7 @@ object VisibleUiAnalyzer {
             val normalized = raw.lowercase()
             val kind = when {
                 normalized in multilineInputHints || multilineInputPatterns.any { it.matches(normalized) } -> VisibleElementKind.MULTILINE_INPUT
+                radioOptionPatterns.any { it.matches(raw) } -> VisibleElementKind.RADIO_OPTION
                 isInputHint(normalized) -> VisibleElementKind.INPUT_FIELD
                 normalized in selectHints || selectHintPatterns.any { it.matches(normalized) } -> VisibleElementKind.SELECT_FIELD
                 normalized in switchWords -> VisibleElementKind.SWITCH
