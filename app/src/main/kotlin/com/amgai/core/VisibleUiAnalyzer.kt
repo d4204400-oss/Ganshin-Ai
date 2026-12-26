@@ -16,6 +16,7 @@ enum class VisibleElementKind {
     LIST_ITEM,
     MULTILINE_INPUT,
     RADIO_OPTION,
+    DATE_FIELD,
     TEXT_LABEL
 }
 
@@ -138,6 +139,11 @@ object VisibleUiAnalyzer {
         Regex("""^[◯○◉●]\s*.+$"""),
         Regex("""^زر\s+اختيار\s*[:：-]\s*.+$""")
     )
+    private val dateHints = setOf("select date", "choose date", "pick a date", "التاريخ", "اختر تاريخاً", "اختر تاريخا", "حدد التاريخ")
+    private val dateHintPatterns = listOf(
+        Regex("""^(?:select|choose|pick)\s+(?:a\s+)?date[.…]*$"""),
+        Regex("""^(?:اختر|حدد)\s+(?:ال)?تاريخ(?:اً|ا)?[.…]*$""")
+    )
     private val navigationWords = setOf(
         "home", "profile", "menu", "more", "discover", "library",
         "الرئيسية", "الملف الشخصي", "القائمة", "المزيد"
@@ -164,6 +170,7 @@ object VisibleUiAnalyzer {
                 normalized in multilineInputHints || multilineInputPatterns.any { it.matches(normalized) } -> VisibleElementKind.MULTILINE_INPUT
                 (radioOptionPatterns.any { it.matches(raw) } || normalized.startsWith("radio button:") || normalized.startsWith("radio:") || raw.startsWith("زر اختيار:") || raw.firstOrNull() in setOf('◯', '○', '◉', '●')) -> VisibleElementKind.RADIO_OPTION
                 isInputHint(normalized) -> VisibleElementKind.INPUT_FIELD
+                normalized in dateHints || dateHintPatterns.any { it.matches(normalized) } -> VisibleElementKind.DATE_FIELD
                 normalized in selectHints || selectHintPatterns.any { it.matches(normalized) } -> VisibleElementKind.SELECT_FIELD
                 normalized in switchWords -> VisibleElementKind.SWITCH
                 normalized in checkboxWords -> VisibleElementKind.CHECKBOX
