@@ -199,10 +199,10 @@ class GenshinKnowledgeBase(initialEntries: Collection<GenshinKnowledgeEntry> = e
         val game = "https://genshin.hoyoverse.com/m/en/game"
         val wiki = "https://wiki.hoyolab.com/m/genshin/home"
         val categories = listOf(
-            Triple(GenshinKnowledgeDomain.CHARACTER, "Character archive", "Characters, elemental types, regions, and character abilities.", "https://wiki.hoyolab.com/m/genshin/aggregate/character?mhy_presentation_style=fullscreen"),
-            Triple(GenshinKnowledgeDomain.ARTIFACT, "Artifact archive", "Reference index for artifact sets, set bonuses, and stats.", "https://wiki.hoyolab.com/m/genshin/aggregate/artifact?lang=en-us"),
-            Triple(GenshinKnowledgeDomain.ENEMY, "Enemies and monsters", "Reference index for enemy and monster records.", wiki),
-            Triple(GenshinKnowledgeDomain.MATERIAL, "Materials archive", "Reference index for materials and progression resources.", wiki)
+            GenshinKnowledgeDomain.CHARACTER to Triple("Character archive", "Characters, elemental types, regions, and character abilities.", "https://wiki.hoyolab.com/m/genshin/aggregate/character?mhy_presentation_style=fullscreen"),
+            GenshinKnowledgeDomain.ARTIFACT to Triple("Artifact archive", "Reference index for artifact sets, set bonuses, and stats.", "https://wiki.hoyolab.com/m/genshin/aggregate/artifact?lang=en-us"),
+            GenshinKnowledgeDomain.ENEMY to Triple("Enemies and monsters", "Reference index for enemy and monster records.", wiki),
+            GenshinKnowledgeDomain.MATERIAL to Triple("Materials archive", "Reference index for materials and progression resources.", wiki)
         )
         val elements = listOf(
             "Anemo" to "Wind element.",
@@ -223,7 +223,8 @@ class GenshinKnowledgeBase(initialEntries: Collection<GenshinKnowledgeEntry> = e
                 sourceLabel = "HoYoverse official game overview"
             )
         }
-        val referenceEntries = categories.map { (domain, title, summary, url) ->
+        val referenceEntries = categories.map { (domain, details) ->
+            val (title, summary, url) = details
             GenshinKnowledgeEntry(
                 id = "catalog_" + domain.name.lowercase(),
                 domain = domain,
