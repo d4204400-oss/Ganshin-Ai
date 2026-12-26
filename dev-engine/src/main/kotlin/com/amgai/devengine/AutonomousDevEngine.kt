@@ -58,6 +58,31 @@ class AutonomousDevEngine(
     /** Scoped permissions for AMGAI's private generated-app workspace. */
     val workspacePermissions = WorkspacePermissions(workspaceDir)
 
+    /** Persistent registry that lets AMGAI propose new internal capabilities as needs emerge. */
+    val capabilityEvolution = CapabilityEvolutionManager(workspaceDir, workspacePermissions)
+
+    /**
+     * Turn a capability gap discovered during development into a persistent proposal.
+     * This records the need; it does not silently grant a permission or claim that
+     * an implementation already exists.
+     */
+    fun proposeCapabilityForGap(
+        capabilityId: String,
+        reason: String,
+        scope: CapabilityScope = CapabilityScope.WORKSPACE_INTERNAL
+    ): CapabilityProposal {
+        require(reason.isNotBlank()) { "A concrete capability gap must be described." }
+        return capabilityEvolution.propose(
+            id = capabilityId,
+            description = reason.trim().take(500),
+            scope = scope
+        )
+    }
+
+    /** Review proposals so the app's future capability UI can display their state. */
+    fun pendingCapabilityProposals(): List<CapabilityProposal> =
+        capabilityEvolution.all().filter { it.state == CapabilityProposalState.PROPOSED }
+
     private val dangerousPatterns = listOf(
         Regex("""rm\s+-rf\s+/""") to "محاولة حذف مسارات النظام الجذرية",
         Regex("""/system/(bin|app|priv-app|etc)""") to "محاولة تعديل ملفات نظام Android",
