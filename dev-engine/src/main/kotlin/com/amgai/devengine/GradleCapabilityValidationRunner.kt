@@ -15,18 +15,22 @@ import javax.xml.parsers.DocumentBuilderFactory
  * Android runtime integration must provide an equivalent supported build runner;
  * the app must not assume that a Gradle executable exists on-device.
  */
+interface CapabilityValidationRunner {
+    fun runTests(projectDir: File): CapabilityValidationReport
+}
+
 class GradleCapabilityValidationRunner(
     private val workspaceDir: File,
     private val permissions: WorkspacePermissions,
     private val gradleCommand: String = "gradle",
     private val timeout: Duration = Duration.ofMinutes(10)
-) {
+) : CapabilityValidationRunner {
     init {
         require(gradleCommand.isNotBlank() && gradleCommand.length <= 200)
         require(!timeout.isNegative && !timeout.isZero && timeout <= Duration.ofMinutes(30))
     }
 
-    fun runTests(projectDir: File): CapabilityValidationReport {
+    override fun runTests(projectDir: File): CapabilityValidationReport {
         require(permissions.canRunSandboxTests()) {
             "Workspace permission denied for running generated-project tests."
         }
