@@ -600,9 +600,27 @@ class LearnedSkillLibrary {
             visualSignatureDistance(expectedNextSignature, nextStateSignature) >
                 MAX_ACTIVE_REPLAY_SIGNATURE_DISTANCE
         if (transitionDiverged) {
-            // Keep earlier measured steps, but discard this unverified transition.
-            // For a final step there will be no nextStep() call to detect divergence,
-            // so close the partial replay here.
+            // The action's immediate outcome is still a valid measurement even when
+            // the observed destination does not match this route's expected edge.
+            // Credit the action, but do not learn or retain the divergent transition.
+            updatedSteps[dispatchedIndex] = dispatched.copy(
+                measuredOutcomeSum = addFinite(dispatched.measuredOutcomeSum, measuredOutcome),
+                measuredOutcomeSamples = incrementSampleCount(dispatched.measuredOutcomeSamples)
+            )
+            programs[skillId] = active.copy(
+                steps = updatedSteps,
+                updatedAtMs = System.currentTimeMillis()
+            )
+            pendingReplayOutcomeByGame[gameId] = addFinite(
+                pendingReplayOutcomeByGame[gameId] ?: 0.0,
+                measuredOutcome
+            )
+            pendingReplayStepsByGame[gameId] = incrementSampleCount(
+                pendingReplayStepsByGame[gameId] ?: 0L
+            )
+            // A final divergent action has no later nextStep() call to close it.
+            // For a middle step, nextStep() will observe the mismatch and finalize
+            // this measured partial replay without crediting any later action.
             if (nextIndex >= active.steps.size) {
                 finishMeasuredReplay(gameId, skillId)
                 val trigger = activeTriggerByGame[gameId] ?: active.triggerSignature
