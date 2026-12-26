@@ -48,6 +48,7 @@ object VisibleUiFunctionalMap {
             val snapshot = snapshotsBySignature[signature]
             val labels = JSONArray()
             val kinds = linkedSetOf<String>()
+            val controls = JSONArray()
             val elements = snapshot?.optJSONArray("elements") ?: JSONArray()
             for (elementIndex in 0 until elements.length()) {
                 val element = elements.optJSONObject(elementIndex) ?: continue
@@ -55,12 +56,16 @@ object VisibleUiFunctionalMap {
                 val kind = element.optString("kind")
                 if (label.isNotEmpty() && label.length <= 80) labels.put(label)
                 if (kind in VisibleElementKind.values().map { it.name }) kinds.add(kind)
+                if (kind == VisibleElementKind.BUTTON.name || kind == VisibleElementKind.NAVIGATION.name) {
+                    controls.put(JSONObject().put("kind", kind).put("label", label.take(64)))
+                }
             }
             val purpose = inferPurpose((0 until labels.length()).map { labels.optString(it) })
             screens.put(JSONObject()
                 .put("signature", signature)
                 .put("elementCount", node.optInt("elementCount"))
                 .put("visibleLabels", labels)
+                .put("visibleControls", controls)
                 .put("elementKinds", JSONArray(kinds.toList().sorted()))
                 .put("possiblePurpose", purpose)
                 .put("confidence", if (purpose == "غير محدد") "low" else "heuristic"))
