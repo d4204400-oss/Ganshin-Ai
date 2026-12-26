@@ -68,6 +68,21 @@ class AutonomousDevEngine(
         capabilityGapDetector.detectAndPropose(signals)
 
     /**
+     * Run the supplied project's real test adapter, then activate only from its
+     * runner-issued evidence. Android builds should inject a platform-supported
+     * runner; the Gradle adapter is for environments where Gradle is installed.
+     */
+    fun validateAndActivateCapability(
+        capabilityId: String,
+        projectDir: File,
+        runner: CapabilityValidationRunner,
+        userApproved: Boolean = false
+    ): CapabilityProposal {
+        val evidence = runner.runTests(projectDir)
+        return capabilityEvolution.activate(capabilityId, evidence, userApproved)
+    }
+
+    /**
      * Turn a capability gap discovered during development into a persistent proposal.
      * This records the need; it does not silently grant a permission or claim that
      * an implementation already exists.
