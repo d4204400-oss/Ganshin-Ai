@@ -735,11 +735,17 @@ object AmgaiRuntime {
                             gameplayGuidance = combinedGuidance,
                             trainWhilePlaying = realGameTrainEnabled,
                             waitAfterAction = {
-                                // Poll up to ~400ms until a genuinely new post-action frame arrives
-                                val deadline = System.currentTimeMillis() + 400L
+                                // Accessibility gestures can last up to 650ms. Wait for both
+                                // Android's completion callback and a fresh post-action frame;
+                                // otherwise a valid long press/swipe can be mislabeled as an
+                                // unmeasured outcome simply because the old 400ms window expired.
+                                val deadline = System.currentTimeMillis() + 1000L
                                 while (System.currentTimeMillis() < deadline) {
-                                    if (frameSource.latestFrameTimestampMs() > tsAtStart) break
-                                    Thread.sleep(25L)
+                                    val freshFrame = frameSource.latestFrameTimestampMs() > tsAtStart
+                                    val gestureSettled = !dispatcher.isBusy() &&
+                                        dispatcher.isLastDispatchCompleted()
+                                    if (freshFrame && gestureSettled) break
+                                    Thread.sleep(20L)
                                 }
                                 if (frameSource.latestFrameTimestampMs() == tsAtStart) {
                                     Thread.sleep(40L)
