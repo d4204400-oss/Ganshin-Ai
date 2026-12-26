@@ -8,7 +8,7 @@ import java.time.Instant
 import java.nio.file.Files
 
 class CapabilityEvolutionManagerTest {
-    private fun passingValidation() = CapabilityValidationReport(
+    private fun passingValidation() = CapabilityValidationReport.fromCompletedRunner(
         runner = "unit-test-runner",
         completedAt = Instant.now().toString(),
         testCount = 3,
@@ -16,7 +16,13 @@ class CapabilityEvolutionManagerTest {
         passed = true
     )
 
-    private fun failingValidation() = passingValidation().copy(failureCount = 1, passed = false)
+    private fun failingValidation() = CapabilityValidationReport.fromCompletedRunner(
+        runner = "unit-test-runner",
+        completedAt = Instant.now().toString(),
+        testCount = 3,
+        failureCount = 1,
+        passed = false
+    )
 
     @Test
     fun workspaceCapabilityCanBeProposedTestedActivatedAndPersisted() {
@@ -63,7 +69,9 @@ class CapabilityEvolutionManagerTest {
         try {
             val manager = CapabilityEvolutionManager(root, WorkspacePermissions(root))
             manager.propose("workspace.validation.guard", "Validation guard test", CapabilityScope.WORKSPACE_INTERNAL)
-            val noTests = passingValidation().copy(testCount = 0)
+            val noTests = CapabilityValidationReport.fromCompletedRunner(
+                "unit-test-runner", Instant.now().toString(), 0, 0, true
+            )
             assertThrows(IllegalArgumentException::class.java) {
                 manager.activate("workspace.validation.guard", noTests)
             }
@@ -71,7 +79,9 @@ class CapabilityEvolutionManagerTest {
             assertThrows(IllegalArgumentException::class.java) {
                 manager.activate("workspace.validation.guard", failures)
             }
-            val invalidTime = passingValidation().copy(completedAt = "not-a-timestamp")
+            val invalidTime = CapabilityValidationReport.fromCompletedRunner(
+                "unit-test-runner", "not-a-timestamp", 3, 0, true
+            )
             assertThrows(IllegalArgumentException::class.java) {
                 manager.activate("workspace.validation.guard", invalidTime)
             }
