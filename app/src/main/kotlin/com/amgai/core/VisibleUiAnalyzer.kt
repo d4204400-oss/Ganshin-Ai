@@ -1,0 +1,127 @@
+package com.amgai.core
+
+import com.amgai.gamecore.RecognizedText
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+
+enum class VisibleElementKind {
+    BUTTON,
+    NAVIGATION,
+    TEXT_LABEL
+}
+
+data class VisibleUiElement(
+    val kind: VisibleElementKind,
+    val safeLabel: String,
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float,
+    val confidence: Float
+)
+
+data class VisibleUiSnapshot(
+    val packageId: String,
+    val observedAt: Long,
+    val frameWidth: Int,
+    val frameHeight: Int,
+    val elements: List<VisibleUiElement>,
+    val signature: String
+)
+
+/**
+ * Converts user-approved OCR observations into a compact UI structure.
+ * Dynamic or potentially personal values are discarded before persistence.
+ * Screenshots and raw OCR strings are never written to disk.
+ */
+object VisibleUiAnalyzer {
+    private val sensitivePatterns = listOf(
+        Regex("""(?i)\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b"""),
+        Regex("""(?<!\d)\+?\d[\d .()/-]{6,}\d(?!\d)"""),
+        Regex("""\b\d{4,}\b"""),
+        Regex("""(?i)\b(password|passcode|verification|otp|code|email|phone|account|username)\b""")
+    )
+    private val buttonWords = setOf(
+        "login", "log in", "sign in", "continue", "next", "back", "save",
+        "cancel", "submit", "search", "settings", "play", "start", "open",
+        "تسجيل الدخول", "متابعة", "التالي", "رجوع", "حفظ", "إلغاء", "بحث", "إعدادات"
+    )
+    private val navigationWords = setOf(
+        "home", "profile", "menu", "more", "discover", "library",
+        "الرئيسية", "الملف الشخصي", "القائمة", "المزيد"
+    )
+
+    fun analyze(
+        packageId: String,
+        frameWidth: Int,
+        frameHeight: Int,
+        recognized: List<RecognizedText>,
+        observedAt: Long = System.currentTimeMillis()
+    ): VisibleUiSnapshot {
+        require(packageId.isNotBlank())
+        val elements = recognized.mapNotNull { item ->
+            val raw = item.text.trim().replace(Regex("""\s+"""), " ")
+            if (raw.isEmpty() || raw.length > 80 || sensitivePatterns.any { it.containsMatchIn(raw) }) {
+                return@mapNotNull null
+            }
+            val normalized = raw.lowercase()
+            val kind = when {
+                normalized in buttonWords -> VisibleElementKind.BUTTON
+                normalized in navigationWords -> VisibleElementKind.NAVIGATION
+                else -> VisibleElementKind.TEXT_LABEL
+            }
+            VisibleUiElement(
+                kind = kind,
+                safeLabel = raw,
+                x = item.box.x.coerceIn(0f, 1f),
+                y = item.box.y.coerceIn(0f, 1f),
+                width = item.box.w.coerceIn(0f, 1f),
+                height = item.box.h.coerceIn(0f, 1f),
+                confidence = item.confidence.coerceIn(0f, 1f)
+            )
+        }.distinctBy { listOf(it.kind, it.safeLabel, it.x, it.y, it.width, it.height) }
+            .take(100)
+        val canonical = buildString {
+            append(packageId).append('|').append(frameWidth).append('x').append(frameHeight)
+            elements.forEach {
+                append('|').append(it.kind).append(':').append(it.safeLabel)
+                    .append(':').append(it.x).append(':').append(it.y)
+            }
+        }
+        val signature = MessageDigest.getInstance("SHA-256")
+            .digest(canonical.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return VisibleUiSnapshot(packageId, observedAt, frameWidth, frameHeight, elements, signature)
+    }
+
+    fun save(filesDir: File, snapshot: VisibleUiSnapshot): File? = runCatching {
+        val root = File(filesDir, "app-lab/analysis").canonicalFile
+        val allowedRoot = File(filesDir, "app-lab").canonicalFile
+        require(root.path.startsWith(allowedRoot.path + File.separator))
+        if (!root.exists()) require(root.mkdirs())
+        val safePackage = snapshot.packageId.replace(Regex("[^A-Za-z0-9_.-]"), "_")
+        val target = File(root, safePackage + "-" + snapshot.signature.take(16) + ".json")
+        val jsonElements = JSONArray()
+        snapshot.elements.forEach { element ->
+            jsonElements.put(JSONObject()
+                .put("kind", element.kind.name)
+                .put("label", element.safeLabel)
+                .put("x", element.x)
+                .put("y", element.y)
+                .put("width", element.width)
+                .put("height", element.height)
+                .put("confidence", element.confidence))
+        }
+        val json = JSONObject()
+            .put("package", snapshot.packageId)
+            .put("observedAt", snapshot.observedAt)
+            .put("frameWidth", snapshot.frameWidth)
+            .put("frameHeight", snapshot.frameHeight)
+            .put("elements", jsonElements)
+            .put("signature", snapshot.signature)
+        target.writeText(json.toString(2))
+        target
+    }.getOrNull()
+}
