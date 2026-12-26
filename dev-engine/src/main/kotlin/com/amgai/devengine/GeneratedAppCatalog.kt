@@ -93,7 +93,7 @@ class GeneratedAppCatalog(private val workspaceDir: File) {
             previousHistory.isEmpty() -> listOf(GeneratedAppVersionSnapshot(version.versionCode, version.versionName, now))
             previousHistory.last().versionCode != version.versionCode ||
                 previousHistory.last().versionName != version.versionName ->
-                previousHistory + GeneratedAppVersionSnapshot(version.versionCode, version.versionName, now)
+                (previousHistory + GeneratedAppVersionSnapshot(version.versionCode, version.versionName, now)).takeLast(500)
             else -> previousHistory
         }
         writeVersionHistory(packageName, history)
