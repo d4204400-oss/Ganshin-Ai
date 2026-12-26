@@ -89,7 +89,7 @@ class VisibleUiAnalyzerTest {
 
     @Test
     fun recognizesExplicitSelectionPrompts() {
-        val labels = listOf("Select...", "Choose an option", "اختر...", "اختر خياراً")
+        val labels = listOf("Select...", "Choose an option", "Select a country", "اختر...", "اختر خياراً")
         val snapshot = VisibleUiAnalyzer.analyze(
             packageId = "example.app",
             frameWidth = 1000,
