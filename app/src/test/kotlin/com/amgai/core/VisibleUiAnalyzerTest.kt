@@ -88,6 +88,19 @@ class VisibleUiAnalyzerTest {
     }
 
     @Test
+    fun recognizesExplicitSelectionPrompts() {
+        val labels = listOf("Select...", "Choose an option", "اختر...", "اختر خياراً")
+        val snapshot = VisibleUiAnalyzer.analyze(
+            packageId = "example.app",
+            frameWidth = 1000,
+            frameHeight = 2000,
+            recognized = labels.map { line(it) }
+        )
+        assertEquals(labels.size, snapshot.elements.size)
+        assertTrue(snapshot.elements.all { it.kind == VisibleElementKind.SELECT_FIELD })
+    }
+
+    @Test
     fun excludesLikelyPersonalAndDynamicValues() {
         val snapshot = VisibleUiAnalyzer.analyze(
             packageId = "example.app",
