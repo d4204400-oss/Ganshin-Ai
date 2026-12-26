@@ -176,14 +176,26 @@ internal object GenshinReferenceSync {
             }
         } else {
             val root = JSONObject(trimmed)
-            val data = root.optJSONObject("data") ?: root
-            val keys = data.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                val item = data.optJSONObject(key) ?: continue
-                result += toEntry(type, domain, key, item, endpoint)
+            val dataArray = root.optJSONArray("data")
+            if (dataArray != null) {
+                for (index in 0 until dataArray.length()) {
+                    val item = dataArray.optJSONObject(index) ?: continue
+                    result += toEntry(type, domain, index.toString(), item, endpoint)
+                }
+            } else {
+                val data = root.optJSONObject("data") ?: root
+                val keys = data.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val item = data.optJSONObject(key) ?: continue
+                    result += toEntry(type, domain, key, item, endpoint)
+                }
             }
         }
+        // An empty or unrecognized response is not a completed category sync.
+        // Throwing here keeps the caller's hourly retry path active instead of
+        // marking a malformed/partial reference catalog successful for 24 hours.
+        require(result.isNotEmpty()) { "No usable entries returned for category: $type" }
         return result
     }
 
