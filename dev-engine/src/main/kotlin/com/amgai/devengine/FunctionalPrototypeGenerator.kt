@@ -85,7 +85,8 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
             import android.os.Bundle;
             import android.graphics.Color;
             import android.view.View;
-            import android.widget.Button;\n            import android.widget.CheckBox;
+            import android.widget.Button;
+            import android.widget.CheckBox;
             import android.widget.LinearLayout;
             import android.widget.ScrollView;
             import android.widget.TextView;
@@ -118,7 +119,8 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                     $transitionRows
                 };
                 private android.widget.EditText lastInput;
-                private final ArrayList<android.widget.EditText> inputFields = new ArrayList<>();\n                private final ArrayList<CheckBox> checkBoxes = new ArrayList<>();
+                private final ArrayList<android.widget.EditText> inputFields = new ArrayList<>();
+                private final ArrayList<CheckBox> checkBoxes = new ArrayList<>();
                 private LinearLayout localItems;
                 private final ArrayList<String> savedItems = new ArrayList<>();
                 @Override public void onCreate(Bundle state) {
@@ -155,7 +157,13 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                         page.addView(item);
                     }
                     for (Control control : screen.controls) {
-                        if ("CHECKBOX".equals(control.kind)) {\n                            CheckBox checkBox = new CheckBox(this);\n                            checkBox.setText(control.label);\n                            checkBox.setTextColor(Color.WHITE);\n                            checkBoxes.add(checkBox);\n                            page.addView(checkBox);\n                        } else if ("INPUT_FIELD".equals(control.kind)) {
+                        if ("CHECKBOX".equals(control.kind)) {
+                            CheckBox checkBox = new CheckBox(this);
+                            checkBox.setText(control.label);
+                            checkBox.setTextColor(Color.WHITE);
+                            checkBoxes.add(checkBox);
+                            page.addView(checkBox);
+                        } else if ("INPUT_FIELD".equals(control.kind)) {
                             android.widget.EditText field = new android.widget.EditText(this);
                             field.setSingleLine(true);
                             field.setHint(control.label);
@@ -219,7 +227,13 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                             values.append(value);
                         }
                     }
-                    for (CheckBox checkBox : checkBoxes) {\n                        if (checkBox.isChecked()) {\n                            if (values.length() > 0) values.append(" | ");\n                            values.append(checkBox.getText().toString());\n                        }\n                    }\n                    return values.toString();
+                    for (CheckBox checkBox : checkBoxes) {
+                        if (checkBox.isChecked()) {
+                            if (values.length() > 0) values.append(" | ");
+                            values.append(checkBox.getText().toString());
+                        }
+                    }
+                    return values.toString();
                 }
                 private void runLocalAction(String label) {
                     String normalized = label.toLowerCase(java.util.Locale.ROOT);
@@ -233,7 +247,8 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                         }
                         savedItems.add(entered);
                         persistSavedItems();
-                        for (android.widget.EditText field : inputFields) field.setText("");\n                        for (CheckBox checkBox : checkBoxes) checkBox.setChecked(false);
+                        for (android.widget.EditText field : inputFields) field.setText("");
+                        for (CheckBox checkBox : checkBoxes) checkBox.setChecked(false);
                         renderLocalItems("");
                         Toast.makeText(this, "أُضيف العنصر إلى بيانات التطبيق المستقل.", Toast.LENGTH_SHORT).show();
                     } else if (normalized.contains("بحث") || normalized.contains("search")) {
