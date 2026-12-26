@@ -1,0 +1,52 @@
+package com.amgai.devengine
+
+import java.nio.file.Files
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FunctionalPrototypeGeneratorTest {
+    @Test
+    fun generatesIndependentNavigablePrototypeFromFunctionalSpec() {
+        val workspace = Files.createTempDirectory("amgai-prototype").toFile()
+        val engine = AutonomousDevEngine(workspace)
+        val spec = FunctionalAppSpec(
+            projectName = "RebuiltCatalog",
+            packageName = "com.amgai.rebuilt.catalog",
+            appTitle = "تطبيق مستقل",
+            screens = listOf(
+                FunctionalScreenSpec("a".repeat(64), "الرئيسية", "موجز المحتوى", listOf("بحث", "عناصر")),
+                FunctionalScreenSpec("b".repeat(64), "الإعدادات", "التفضيلات", listOf("اللغة"))
+            ),
+            transitions = listOf(
+                FunctionalTransitionSpec("a".repeat(64), "b".repeat(64), 3)
+            )
+        )
+
+        val generated = FunctionalPrototypeGenerator(engine).generate(spec)
+        val source = generated.filesCreated.first {
+            it.name == "MainActivity.java" && it.readText().contains("findScreen")
+        }.readText()
+
+        assertTrue(generated.rootDir.isDirectory)
+        assertTrue(source.contains("الرئيسية"))
+        assertTrue(source.contains("الإعدادات"))
+        assertTrue(source.contains("showScreen(destination)"))
+        assertFalse(source.contains("original.package"))
+        workspace.deleteRecursively()
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsTransitionToUnknownScreen() {
+        val workspace = Files.createTempDirectory("amgai-prototype-invalid").toFile()
+        val engine = AutonomousDevEngine(workspace)
+        val spec = FunctionalAppSpec(
+            projectName = "Invalid",
+            packageName = "com.amgai.invalid",
+            appTitle = "Invalid",
+            screens = listOf(FunctionalScreenSpec("a".repeat(64), "Home", "Home")),
+            transitions = listOf(FunctionalTransitionSpec("a".repeat(64), "b".repeat(64)))
+        )
+        FunctionalPrototypeGenerator(engine).generate(spec)
+    }
+}
