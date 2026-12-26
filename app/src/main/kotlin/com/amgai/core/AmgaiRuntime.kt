@@ -691,6 +691,25 @@ object AmgaiRuntime {
                         }
                         stepTextTimestampMs = ocrSnapshot?.first ?: 0L
                         stepRecognizedText = ocrSnapshot?.third.orEmpty()
+                        val baseGuidance = coordinator.guidance()
+                        val knowledgeDomain = when (baseGuidance.activeObjective) {
+                            com.amgai.gamecore.QuestObjectiveKind.DEFEAT -> GenshinKnowledgeDomain.COMBAT
+                            com.amgai.gamecore.QuestObjectiveKind.COLLECT -> GenshinKnowledgeDomain.MATERIAL
+                            com.amgai.gamecore.QuestObjectiveKind.INVESTIGATE,
+                            com.amgai.gamecore.QuestObjectiveKind.NAVIGATE,
+                            com.amgai.gamecore.QuestObjectiveKind.UNLOCK,
+                            com.amgai.gamecore.QuestObjectiveKind.PREREQUISITE -> GenshinKnowledgeDomain.QUEST
+                            else -> GenshinKnowledgeDomain.EXPLORATION
+                        }
+                        val learnedKnowledgeBias = if (stepGameId == "genshin_impact") {
+                            genshinKnowledgeBase.actionBias(knowledgeDomain)
+                        } else FloatArray(ActionType.COUNT)
+                        val combinedGuidance = baseGuidance.copy(
+                            actionBias = FloatArray(ActionType.COUNT) { index ->
+                                baseGuidance.actionBias.getOrElse(index) { 0f } +
+                                    learnedKnowledgeBias[index]
+                            }
+                        )
                         val measuredStep = stepController.stepOnce(
                             gameId = stepGameId,
                             selfPackageName = appContext.packageName,
@@ -698,7 +717,7 @@ object AmgaiRuntime {
                             frameSource = frameSource,
                             dispatcher = dispatcher,
                             actionBias = stepProfile.actionBias,
-                            gameplayGuidance = coordinator.guidance(),
+                            gameplayGuidance = combinedGuidance,
                             trainWhilePlaying = realGameTrainEnabled,
                             waitAfterAction = {
                                 // Poll up to ~400ms until a genuinely new post-action frame arrives
@@ -924,6 +943,7 @@ object AmgaiRuntime {
                                     summary = event.transition,
                                     tags = listOf(event.label, event.transition),
                                     frameSignature = frameSignature,
+                                    action = step.action,
                                     measuredReward = step.extrinsicReward.toDouble() +
                                         step.intrinsicReward.toDouble(),
                                     confidence = event.confidence.toDouble()
