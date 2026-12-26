@@ -134,9 +134,9 @@ object VisibleUiAnalyzer {
         Regex("""^(?:اختر|حدد)\s+(?:ال)?(?:خيار|فئة|دولة|لغة|عنصر)(?:اً|ا)?[.…]*$""")
     )
     private val radioOptionPatterns = listOf(
-        Regex("""^(?:radio\\s+button|radio)\\s*[:：-]\\s*.+$"""),
-        Regex("""^[◯○◉●]\\s*.+$"""),
-        Regex("""^زر\\s+اختيار\\s*[:：-]\\s*.+$""")
+        Regex("""^(?:radio\s+button|radio)\s*[:：-]\s*.+$"""),
+        Regex("""^[◯○◉●]\s*.+$"""),
+        Regex("""^زر\s+اختيار\s*[:：-]\s*.+$""")
     )
     private val navigationWords = setOf(
         "home", "profile", "menu", "more", "discover", "library",
