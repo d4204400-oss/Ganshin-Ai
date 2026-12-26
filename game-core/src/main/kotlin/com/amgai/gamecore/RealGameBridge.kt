@@ -346,6 +346,53 @@ interface RealGameFrameSource {
  * Abstract gesture/control dispatcher decoupled from Android AccessibilityService so the
  * real-game loop can be unit-tested on the JVM and driven by GameAccessibilityService on Android.
  */
+/**
+ * Pure description of the secondary camera stroke that can accompany a movement gesture.
+ * Both strokes are added to one Android GestureDescription with the same start offset.
+ */
+internal data class ConcurrentCameraStrokePlan(
+    val action: ActionType,
+    val startTimeMs: Long,
+    val durationMs: Long,
+    val swipeDx: Float,
+    val swipeDy: Float
+)
+
+internal fun concurrentCameraAction(
+    movementAction: Boolean,
+    cameraX: Float,
+    cameraY: Float
+): ActionType? {
+    if (!movementAction || !cameraX.isFinite() || !cameraY.isFinite() ||
+        kotlin.math.abs(cameraX) + kotlin.math.abs(cameraY) <= 0.20f
+    ) return null
+    return if (kotlin.math.abs(cameraX) >= kotlin.math.abs(cameraY)) {
+        if (cameraX < 0f) ActionType.CAM_LEFT else ActionType.CAM_RIGHT
+    } else {
+        if (cameraY < 0f) ActionType.CAM_UP else ActionType.CAM_DOWN
+    }
+}
+
+internal fun buildConcurrentCameraStrokePlan(
+    action: ActionType,
+    cameraX: Float,
+    cameraY: Float,
+    binding: ControlBinding
+): ConcurrentCameraStrokePlan? {
+    if (action !in setOf(ActionType.CAM_LEFT, ActionType.CAM_RIGHT, ActionType.CAM_UP, ActionType.CAM_DOWN) ||
+        !cameraX.isFinite() || !cameraY.isFinite() ||
+        !binding.normX.isFinite() || !binding.normY.isFinite() ||
+        !binding.swipeDx.isFinite() || !binding.swipeDy.isFinite()
+    ) return null
+    return ConcurrentCameraStrokePlan(
+        action = action,
+        startTimeMs = 0L,
+        durationMs = binding.holdMs.coerceIn(40L, 650L),
+        swipeDx = (binding.swipeDx + cameraX.coerceIn(-1f, 1f) * 0.10f).coerceIn(-0.24f, 0.24f),
+        swipeDy = (binding.swipeDy + cameraY.coerceIn(-1f, 1f) * 0.10f).coerceIn(-0.24f, 0.24f)
+    )
+}
+
 interface RealGameActionDispatcher {
     fun isReady(): Boolean
     fun activePackageName(): String?

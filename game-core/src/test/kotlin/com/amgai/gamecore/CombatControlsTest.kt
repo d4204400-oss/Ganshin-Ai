@@ -2,6 +2,7 @@ package com.amgai.gamecore
 
 import com.amgai.aicore.ActionType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,4 +42,50 @@ class CombatControlsTest {
         assertTrue(climbAssist.swipeDy < 0f)
         assertTrue(climbAssist.holdMs >= forward.holdMs)
     }
+    @Test
+    fun `movement can add a camera stroke that starts together with an independent duration`() {
+        val controls = GenshinImpactPlugin().defaultControls
+        val cameraBinding = controls.getValue(ActionType.CAM_RIGHT).copy(holdMs = 230L)
+
+        val cameraAction = concurrentCameraAction(
+            movementAction = true,
+            cameraX = 0.8f,
+            cameraY = 0.1f
+        )
+        assertEquals(ActionType.CAM_RIGHT, cameraAction)
+
+        val plan = buildConcurrentCameraStrokePlan(
+            action = cameraAction!!,
+            cameraX = 0.8f,
+            cameraY = 0.1f,
+            binding = cameraBinding
+        )
+        assertEquals(0L, plan?.startTimeMs)
+        assertEquals(230L, plan?.durationMs)
+        assertTrue(plan!!.swipeDx > cameraBinding.swipeDx)
+    }
+
+    @Test
+    fun `camera stroke is omitted below threshold and for invalid calibration`() {
+        assertNull(concurrentCameraAction(true, 0.1f, 0.1f))
+        assertNull(concurrentCameraAction(false, 0.8f, 0f))
+
+        val binding = GenshinImpactPlugin().defaultControls
+            .getValue(ActionType.CAM_RIGHT)
+            .copy(normX = Float.NaN)
+        assertNull(
+            buildConcurrentCameraStrokePlan(ActionType.CAM_RIGHT, 0.8f, 0f, binding)
+        )
+    }
+
+    @Test
+    fun `camera stroke duration is clamped independently of movement duration`() {
+        val binding = GenshinImpactPlugin().defaultControls
+            .getValue(ActionType.CAM_RIGHT)
+            .copy(holdMs = 900L)
+        val plan = buildConcurrentCameraStrokePlan(ActionType.CAM_RIGHT, 0.8f, 0f, binding)
+        assertEquals(650L, plan?.durationMs)
+        assertEquals(0L, plan?.startTimeMs)
+    }
+
 }

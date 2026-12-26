@@ -11,6 +11,8 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import com.amgai.aicore.ActionType
 import com.amgai.gamecore.ControlBinding
+import com.amgai.gamecore.buildConcurrentCameraStrokePlan
+import com.amgai.gamecore.concurrentCameraAction
 import kotlin.math.hypot
 
 /**
@@ -219,42 +221,34 @@ class GameAccessibilityService : AccessibilityService() {
         val cameraX = safeContinuous.getOrElse(2) { 0f }
         val cameraY = safeContinuous.getOrElse(3) { 0f }
         if (movementAction && kotlin.math.abs(cameraX) + kotlin.math.abs(cameraY) > 0.20f) {
-            val cameraAction = if (kotlin.math.abs(cameraX) >= kotlin.math.abs(cameraY)) {
-                if (cameraX < 0f) ActionType.CAM_LEFT else ActionType.CAM_RIGHT
-            } else {
-                if (cameraY < 0f) ActionType.CAM_UP else ActionType.CAM_DOWN
-            }
-            val cameraBinding = runCatching {
-                AmgaiRuntime.controlTracker.getBinding(cameraAction)
-            }.getOrNull()
-            if (cameraBinding != null &&
-                cameraBinding.normX.isFinite() &&
-                cameraBinding.normY.isFinite() &&
-                cameraBinding.swipeDx.isFinite() &&
-                cameraBinding.swipeDy.isFinite()
-            ) {
-                // A broken camera calibration must not fall back to a guessed screen
-                // location. Keep the primary movement stroke, and omit only camera input.
-                val cameraNormX = cameraBinding.normX.coerceIn(0.05f, 0.95f)
-                val cameraNormY = cameraBinding.normY.coerceIn(0.05f, 0.95f)
-                val cx = (cameraNormX * w).coerceIn(10f, (w - 10).toFloat())
-                val cy = (cameraNormY * h).coerceIn(10f, (h - 10).toFloat())
-                val dx = (cameraBinding.swipeDx + cameraX * 0.10f).coerceIn(-0.24f, 0.24f)
-                val dy = (cameraBinding.swipeDy + cameraY * 0.10f).coerceIn(-0.24f, 0.24f)
-                val cameraPath = Path().apply {
-                    moveTo(cx, cy)
-                    lineTo(
-                        (cx + dx * w).coerceIn(10f, (w - 10).toFloat()),
-                        (cy + dy * h).coerceIn(10f, (h - 10).toFloat())
-                    )
-                }
-                // Camera calibration has its own hold duration. Reusing the longer
-                // joystick duration can over-rotate the view during sustained movement.
-                val cameraDuration = cameraBinding.holdMs.coerceIn(40L, 650L)
-                gestureBuilder.addStroke(
-                    GestureDescription.StrokeDescription(cameraPath, 0L, cameraDuration)
+            val cameraAction = concurrentCameraAction(movementAction, cameraX, cameraY)
+        val cameraBinding = cameraAction?.let { selectedAction ->
+            runCatching { AmgaiRuntime.controlTracker.getBinding(selectedAction) }.getOrNull()
+        }
+        val cameraPlan = if (cameraAction != null && cameraBinding != null) {
+            buildConcurrentCameraStrokePlan(cameraAction, cameraX, cameraY, cameraBinding)
+        } else null
+        if (cameraPlan != null && cameraBinding != null) {
+            // A broken camera calibration omits only camera input; movement remains intact.
+            val cameraNormX = cameraBinding.normX.coerceIn(0.05f, 0.95f)
+            val cameraNormY = cameraBinding.normY.coerceIn(0.05f, 0.95f)
+            val cx = (cameraNormX * w).coerceIn(10f, (w - 10).toFloat())
+            val cy = (cameraNormY * h).coerceIn(10f, (h - 10).toFloat())
+            val cameraPath = Path().apply {
+                moveTo(cx, cy)
+                lineTo(
+                    (cx + cameraPlan.swipeDx * w).coerceIn(10f, (w - 10).toFloat()),
+                    (cy + cameraPlan.swipeDy * h).coerceIn(10f, (h - 10).toFloat())
                 )
             }
+            // The plan starts at t=0 like the movement stroke but keeps its own duration.
+            gestureBuilder.addStroke(
+                GestureDescription.StrokeDescription(
+                    cameraPath,
+                    cameraPlan.startTimeMs,
+                    cameraPlan.durationMs
+                )
+            )
         }
         val gesture = gestureBuilder.build()
 
