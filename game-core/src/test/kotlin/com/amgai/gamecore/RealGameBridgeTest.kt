@@ -597,9 +597,14 @@ class RealGameBridgeTest {
         val controller = RealGameController(controlTracker = tracker, batchTrainSize = 2)
         val network = AmgaiNetwork(seed = 17L)
         controller.resetSession(network)
+        val dispatchActionBias = FloatArray(ActionType.COUNT) { index ->
+            if (index == ActionType.MOVE_NORTH.index) 10f else -10f
+        }
         val result = controller.stepOnce(
             "genshin_impact", "com.amgai.core", network, frameSource, dispatcher,
-            waitAfterAction = {}
+            actionBias = dispatchActionBias,
+            waitAfterAction = {},
+            rng = Random(17L)
         )
         assertTrue(result.dispatched)
         assertFalse(result.outcomeMeasured)
