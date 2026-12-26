@@ -44,7 +44,7 @@ class GeneratedAppCatalogTest {
     fun keepsDistinctPackagesWithCollidingLegacyHashes() {
         val workspace = Files.createTempDirectory("amgai-catalog-hash-collision").toFile()
         try {
-            val first = project(workspace).apply { name }
+            val first = project(workspace)
             val second = File(workspace, "GeneratedOther").apply { mkdirs() }
             File(second, "settings.gradle").writeText("rootProject.name='other'")
             File(second, "app/build.gradle").apply {
@@ -57,6 +57,24 @@ class GeneratedAppCatalogTest {
             assertEquals(2, catalog.all().size)
             assertEquals("First", catalog.find("com.example.Aa")?.appTitle)
             assertEquals("Second", catalog.find("com.example.BB")?.appTitle)
+        } finally { workspace.deleteRecursively() }
+    }
+
+    @Test
+    fun listsMostRecentlyUpdatedProjectsFirst() {
+        val workspace = Files.createTempDirectory("amgai-catalog-order").toFile()
+        try {
+            val first = project(workspace)
+            val second = File(workspace, "GeneratedSecond").apply { mkdirs() }
+            File(second, "settings.gradle").writeText("rootProject.name='second'")
+            File(second, "app/build.gradle").apply {
+                parentFile.mkdirs()
+                writeText("android { defaultConfig { versionCode 1; versionName '1.0' } }")
+            }
+            val catalog = GeneratedAppCatalog(workspace)
+            catalog.register(first, "com.example.first", "First", now = 100L)
+            catalog.register(second, "com.example.second", "Second", now = 200L)
+            assertEquals("com.example.second", catalog.all().first().packageName)
         } finally { workspace.deleteRecursively() }
     }
 
