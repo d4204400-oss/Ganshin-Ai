@@ -311,6 +311,10 @@ class InstalledAppLabActivity : AppCompatActivity() {
             setOnClickListener { exportGeneratedAppFromCatalog() }
         }, LinearLayout.LayoutParams(0, -2, 1f))
         artifactActions.addView(Button(this).apply {
+            text = "سجل الإصدارات"
+            setOnClickListener { showGeneratedAppVersionHistory() }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        artifactActions.addView(Button(this).apply {
             text = "إصدار جديد"
             setOnClickListener {
                 val project = latestGeneratedProject
@@ -348,6 +352,51 @@ class InstalledAppLabActivity : AppCompatActivity() {
         loadApps()
     }
 
+
+    private fun showGeneratedAppVersionHistory() {
+        val project = latestGeneratedProject
+        if (project == null || !project.isDirectory) {
+            status.text = "اختر تطبيقاً منشأً أولاً."
+            return
+        }
+        val workspace = File(filesDir, "app-lab/workspace")
+        val catalog = GeneratedAppCatalog(workspace)
+        val record = catalog.all().firstOrNull {
+            runCatching { catalog.resolveProject(it).canonicalFile == project.canonicalFile }.getOrDefault(false)
+        }
+        if (record == null) {
+            status.text = "التطبيق المحدد غير موجود في الفهرس."
+            return
+        }
+        val history = catalog.versionHistory(record.packageName)
+        if (history.isEmpty()) {
+            status.text = "لا يوجد سجل إصدارات لهذا التطبيق."
+            return
+        }
+        val labels = history.asReversed().map { snapshot ->
+            "${snapshot.versionName} (build ${snapshot.versionCode}) — ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(snapshot.recordedAt))}"
+        }.toTypedArray()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("سجل إصدارات ${record.appTitle}")
+            .setItems(labels) { _, index ->
+                val snapshot = history.asReversed()[index]
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("استعادة ${snapshot.versionName}؟")
+                    .setMessage("سيُستعاد رقم الإصدار واسم الإصدار في إعدادات Gradle فقط. لن تُستعاد تغييرات ملفات التطبيق أو تصميمه، ويلزم بناء APK جديد.")
+                    .setPositiveButton("استعادة") { _, _ ->
+                        runCatching { catalog.restoreVersion(record.packageName, snapshot) }
+                            .onSuccess {
+                                latestGeneratedProject = catalog.resolveProject(it)
+                                status.text = "تمت استعادة بيانات الإصدار ${snapshot.versionName} (build ${snapshot.versionCode}). يلزم بناء APK جديد."
+                            }
+                            .onFailure { status.text = "تعذرت استعادة الإصدار: ${it.message}" }
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
 
     private fun showGeneratedAppCatalog() {
         val workspace = File(filesDir, "app-lab/workspace")
