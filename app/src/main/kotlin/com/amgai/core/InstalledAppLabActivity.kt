@@ -23,6 +23,7 @@ import com.amgai.devengine.FunctionalControlSpec
 import com.amgai.devengine.FunctionalTransitionSpec
 import com.amgai.devengine.FunctionalPrototypeGenerator
 import com.amgai.devengine.GeneratedProjectArchive
+import com.amgai.devengine.GeneratedAppVersionManager
 import com.amgai.devengine.CapabilityProposalState
 import com.amgai.gamecore.RecognizedText
 import java.io.File
@@ -293,6 +294,19 @@ class InstalledAppLabActivity : AppCompatActivity() {
                     ?.maxByOrNull { it.lastModified() }
                 if (latest == null) status.text = "لا يوجد APK محفوظ. اختر ملفاً أولاً."
                 else installGeneratedApk(latest)
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        artifactActions.addView(Button(this).apply {
+            text = "إصدار جديد"
+            setOnClickListener {
+                val project = latestGeneratedProject
+                if (project == null || !project.isDirectory) {
+                    status.text = "لا يوجد مشروع منشأ لتحديث إصداره."
+                } else {
+                    runCatching { GeneratedAppVersionManager.incrementPatch(project) }
+                        .onSuccess { status.text = "تم تحديث إصدار المشروع إلى ${it.versionName} (رقم البناء ${it.versionCode}). يلزم إعادة بناء APK." }
+                        .onFailure { status.text = "تعذر تحديث الإصدار: ${it.message}" }
+                }
             }
         }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(artifactActions)
