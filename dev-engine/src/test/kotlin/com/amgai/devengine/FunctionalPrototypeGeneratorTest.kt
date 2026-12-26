@@ -15,7 +15,7 @@ class FunctionalPrototypeGeneratorTest {
             packageName = "com.amgai.rebuilt.catalog",
             appTitle = "تطبيق مستقل",
             screens = listOf(
-                FunctionalScreenSpec("a".repeat(64), "الرئيسية", "موجز المحتوى", listOf("بحث", "عناصر"), listOf(FunctionalControlSpec("BUTTON", "بحث"), FunctionalControlSpec("INPUT_FIELD", "Search..."))),
+                FunctionalScreenSpec("a".repeat(64), "الرئيسية", "موجز المحتوى", listOf("بحث", "عناصر"), listOf(FunctionalControlSpec("BUTTON", "بحث"), FunctionalControlSpec("INPUT_FIELD", "Search..."), FunctionalControlSpec("INPUT_FIELD", "اسم العنصر"))),
                 FunctionalScreenSpec("b".repeat(64), "الإعدادات", "التفضيلات", listOf("اللغة"))
             ),
             transitions = listOf(
@@ -38,6 +38,9 @@ class FunctionalPrototypeGeneratorTest {
         assertTrue(source.contains("setHint(control.label)"))
         assertTrue(source.contains("lastInput = null;"))
         assertTrue(source.contains("private android.widget.EditText lastInput"))
+        assertTrue(source.contains("inputFields.add(field)"))
+        assertTrue(source.contains("private String readInputValues()"))
+        assertTrue(source.contains("for (android.widget.EditText field : inputFields) field.setText(\"\");"))
         assertTrue(source.contains("lastInput.getText().toString().trim()"))
         assertTrue(source.contains("نموذج مستقل — "))
         assertTrue(source.contains("Toast.LENGTH_LONG"))
