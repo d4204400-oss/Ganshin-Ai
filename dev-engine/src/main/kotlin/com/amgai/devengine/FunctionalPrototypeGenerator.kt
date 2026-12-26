@@ -60,7 +60,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
         val ids = spec.screens.map { it.id }.toSet()
         require(spec.screens.all { it.id.matches(Regex("[a-fA-F0-9]{1,64}")) })
         require(spec.screens.all { it.visibleLabels.size <= 20 })
-        require(spec.screens.all { screen -> screen.controls.size <= 20 && screen.controls.all { it.kind in setOf("BUTTON", "NAVIGATION", "INPUT_FIELD", "MULTILINE_INPUT", "CHECKBOX", "SWITCH", "SELECT_FIELD", "LIST_ITEM", "RADIO_OPTION") } })
+        require(spec.screens.all { screen -> screen.controls.size <= 20 && screen.controls.all { it.kind in setOf("BUTTON", "NAVIGATION", "INPUT_FIELD", "MULTILINE_INPUT", "CHECKBOX", "SWITCH", "SELECT_FIELD", "LIST_ITEM", "RADIO_OPTION", "DATE_FIELD") } })
         require(spec.transitions.size <= 200)
         require(spec.transitions.all { it.fromScreenId in ids && it.toScreenId in ids })
         require(engine.workspacePermissions.isInsideWorkspace(targetDir))
@@ -128,6 +128,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                 private final ArrayList<Spinner> selectors = new ArrayList<>();
                 private android.widget.RadioGroup radioOptions;
                 private String selectedRadioOption = "";
+                private final ArrayList<String> selectedDates = new ArrayList<>();
                 private LinearLayout localItems;
                 private String selectedListItem = "";
                 private final ArrayList<String> savedItems = new ArrayList<>();
@@ -146,6 +147,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                     selectors.clear();
                     radioOptions = null;
                     selectedRadioOption = "";
+                    selectedDates.clear();
                     selectedListItem = "";
                     Screen screen = screens[index];
                     ScrollView scroll = new ScrollView(this);
@@ -198,6 +200,18 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                                 selectedRadioOption = checked instanceof android.widget.RadioButton
                                     ? ((android.widget.RadioButton) checked).getText().toString() : "";
                             });
+                        } else if ("DATE_FIELD".equals(control.kind)) {
+                            Button dateButton = new Button(this);
+                            dateButton.setText(control.label);
+                            dateButton.setOnClickListener(v -> {
+                                java.util.Calendar calendar = java.util.Calendar.getInstance();
+                                new android.app.DatePickerDialog(this, (picker, year, month, day) -> {
+                                    String selected = String.format(java.util.Locale.ROOT, "%04d-%02d-%02d", year, month + 1, day);
+                                    if (!selectedDates.contains(selected)) selectedDates.add(selected);
+                                    dateButton.setText(selected);
+                                }, calendar.get(java.util.Calendar.YEAR), calendar.get(java.util.Calendar.MONTH), calendar.get(java.util.Calendar.DAY_OF_MONTH)).show();
+                            });
+                            page.addView(dateButton);
                         } else if ("SELECT_FIELD".equals(control.kind)) {
                             Spinner selector = new Spinner(this);
                             String[] choices = new String[]{control.label, "خيار 1", "خيار 2"};
@@ -306,6 +320,10 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                             if (values.length() > 0) values.append(" | ");
                             values.append(selected.toString());
                         }
+                    }
+                    for (String date : selectedDates) {
+                        if (values.length() > 0) values.append(" | ");
+                        values.append(date);
                     }
                     for (Switch toggle : switches) {
                         if (values.length() > 0) values.append(" | ");
