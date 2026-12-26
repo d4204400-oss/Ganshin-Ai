@@ -3,6 +3,8 @@ package com.amgai.devengine
 import java.io.File
 import java.util.Properties
 import java.security.MessageDigest
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.StandardCopyOption
 
 data class GeneratedAppRecord(
     val projectName: String,
@@ -67,10 +69,22 @@ class GeneratedAppCatalog(private val workspaceDir: File) {
             setProperty("updatedAt", record.updatedAt.toString())
             setProperty("projectRelativePath", record.projectRelativePath)
         }
-        val temporary = File(root, target.name + ".tmp")
-        temporary.outputStream().use { properties.store(it, "AMGAI generated app catalog") }
-        if (target.exists()) require(target.delete()) { "Could not replace catalog record." }
-        require(temporary.renameTo(target)) { "Could not commit catalog record." }
+        val temporary = File.createTempFile(target.name, ".tmp", root)
+        try {
+            temporary.outputStream().use { properties.store(it, "AMGAI generated app catalog") }
+            try {
+                java.nio.file.Files.move(
+                    temporary.toPath(), target.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(
+                    temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+        } finally {
+            temporary.delete()
+        }
         legacyRecordFile(packageName).takeIf { it != target && it.exists() }?.delete()
         return record
     }
