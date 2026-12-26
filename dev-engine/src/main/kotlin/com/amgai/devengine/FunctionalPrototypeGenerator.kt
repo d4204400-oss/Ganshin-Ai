@@ -60,7 +60,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
         val ids = spec.screens.map { it.id }.toSet()
         require(spec.screens.all { it.id.matches(Regex("[a-fA-F0-9]{1,64}")) })
         require(spec.screens.all { it.visibleLabels.size <= 20 })
-        require(spec.screens.all { screen -> screen.controls.size <= 20 && screen.controls.all { it.kind in setOf("BUTTON", "NAVIGATION", "INPUT_FIELD", "CHECKBOX", "SWITCH") } })
+        require(spec.screens.all { screen -> screen.controls.size <= 20 && screen.controls.all { it.kind in setOf("BUTTON", "NAVIGATION", "INPUT_FIELD", "CHECKBOX", "SWITCH", "SELECT_FIELD") } })
         require(spec.transitions.size <= 200)
         require(spec.transitions.all { it.fromScreenId in ids && it.toScreenId in ids })
         require(engine.workspacePermissions.isInsideWorkspace(targetDir))
@@ -88,6 +88,8 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
             import android.widget.Button;
             import android.widget.CheckBox;
             import android.widget.Switch;
+            import android.widget.Spinner;
+            import android.widget.ArrayAdapter;
             import android.widget.LinearLayout;
             import android.widget.ScrollView;
             import android.widget.TextView;
@@ -123,6 +125,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                 private final ArrayList<android.widget.EditText> inputFields = new ArrayList<>();
                 private final ArrayList<CheckBox> checkBoxes = new ArrayList<>();
                 private final ArrayList<Switch> switches = new ArrayList<>();
+                private final ArrayList<Spinner> selectors = new ArrayList<>();
                 private LinearLayout localItems;
                 private final ArrayList<String> savedItems = new ArrayList<>();
                 @Override public void onCreate(Bundle state) {
@@ -137,6 +140,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                     inputFields.clear();
                     checkBoxes.clear();
                     switches.clear();
+                    selectors.clear();
                     Screen screen = screens[index];
                     ScrollView scroll = new ScrollView(this);
                     LinearLayout page = new LinearLayout(this);
@@ -161,7 +165,15 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                         page.addView(item);
                     }
                     for (Control control : screen.controls) {
-                        if ("SWITCH".equals(control.kind)) {
+                        if ("SELECT_FIELD".equals(control.kind)) {
+                            Spinner selector = new Spinner(this);
+                            String[] choices = new String[]{control.label, "خيار 1", "خيار 2"};
+                            ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, choices);
+                            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                            selector.setAdapter(adapter);
+                            selectors.add(selector);
+                            page.addView(selector);
+                        } else if ("SWITCH".equals(control.kind)) {
                             Switch toggle = new Switch(this);
                             toggle.setText(control.label);
                             toggle.setTextColor(Color.WHITE);
@@ -241,6 +253,13 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                         if (checkBox.isChecked()) {
                             if (values.length() > 0) values.append(" | ");
                             values.append(checkBox.getText().toString());
+                        }
+                    }
+                    for (Spinner selector : selectors) {
+                        Object selected = selector.getSelectedItem();
+                        if (selected != null && selector.getSelectedItemPosition() > 0) {
+                            if (values.length() > 0) values.append(" | ");
+                            values.append(selected.toString());
                         }
                     }
                     for (Switch toggle : switches) {
