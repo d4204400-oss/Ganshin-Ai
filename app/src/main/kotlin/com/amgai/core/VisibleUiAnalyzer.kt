@@ -98,15 +98,18 @@ object VisibleUiAnalyzer {
         "ابحث هنا", "ابحث عن", "اكتب هنا", "اكتب للبحث", "اكتب نصاً", "أدخل نصاً", "بحث..."
     )
     private val inputHintPatterns = listOf(
-        Regex("""^search(?:\\s+.+)?[.…]*$"""),
-        Regex("""^(?:type|enter)\\s+(?:(?:a|an|your)\\s+)?(?:text|query|message|keyword|keywords)[.…]*$"""),
-        Regex("""^(?:ابحث|اكتب للبحث)(?:\\s+عن)?(?:\\s+.+)?[.…]*$"""),
-        Regex("""^(?:اكتب|أدخل)\\s+(?:نصاً|نصا|كلمات|للبحث)(?:\\s+.+)?[.…]*$""")
+        Regex("""^search(?:\s+.+)?[.…]*$"""),
+        Regex("""^(?:type|enter)\s+(?:(?:a|an|your)\s+)?(?:text|query|message|keyword|keywords)[.…]*$"""),
+        Regex("""^(?:ابحث|اكتب للبحث)(?:\s+عن)?(?:\s+.+)?[.…]*$"""),
+        Regex("""^(?:اكتب|أدخل)\s+(?:نصاً|نصا|كلمات|للبحث)(?:\s+.+)?[.…]*$""")
     )
     private val navigationWords = setOf(
         "home", "profile", "menu", "more", "discover", "library",
         "الرئيسية", "الملف الشخصي", "القائمة", "المزيد"
     )
+
+    private fun isInputHint(normalized: String): Boolean =
+        normalized in inputHints || inputHintPatterns.any { it.matches(normalized) }
 
     fun analyze(
         packageId: String,
