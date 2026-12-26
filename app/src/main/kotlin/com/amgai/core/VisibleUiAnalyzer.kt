@@ -73,7 +73,7 @@ object VisibleUiTransitionStore {
             .put("fromElementCount", previous.elements.size)
             .put("toElementCount", current.elements.size)
             .toString()
-        target.writeText((existing + event).joinToString("\\n", postfix = "\\n"))
+        target.writeText((existing + event).joinToString("\n", postfix = "\n"))
         target
     }.getOrNull()
 }
