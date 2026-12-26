@@ -55,6 +55,63 @@ class AutonomousDevEngine(
         backupsDir.mkdirs()
     }
 
+    /** Scoped permissions for AMGAI's private generated-app workspace. */
+    val workspacePermissions = WorkspacePermissions(workspaceDir)
+
+    /** Persistent registry that lets AMGAI propose new internal capabilities as needs emerge. */
+    val capabilityEvolution = CapabilityEvolutionManager(workspaceDir, workspacePermissions)
+
+    /** Converts observed build/runtime gaps into reviewable capability proposals. */
+    val capabilityGapDetector = CapabilityGapDetector(this)
+
+    fun detectCapabilityGaps(signals: List<CapabilityGapSignal>): List<CapabilityProposal> =
+        capabilityGapDetector.detectAndPropose(signals)
+
+    /** Convert structured diagnostics from trusted adapters into persistent proposals. */
+    fun detectCapabilityGapsFromDiagnostics(
+        diagnostics: List<CapabilityDiagnostic>
+    ): List<CapabilityProposal> =
+        capabilityGapDetector.detectAndPropose(
+            CapabilityDiagnosticMapper().toGapSignals(diagnostics)
+        )
+
+    /**
+     * Run the supplied project's real test adapter, then activate only from its
+     * runner-issued evidence. Android builds should inject a platform-supported
+     * runner; the Gradle adapter is for environments where Gradle is installed.
+     */
+    fun validateAndActivateCapability(
+        capabilityId: String,
+        projectDir: File,
+        runner: CapabilityValidationRunner,
+        userApproved: Boolean = false
+    ): CapabilityProposal {
+        val evidence = runner.runTests(projectDir)
+        return capabilityEvolution.activate(capabilityId, evidence, userApproved)
+    }
+
+    /**
+     * Turn a capability gap discovered during development into a persistent proposal.
+     * This records the need; it does not silently grant a permission or claim that
+     * an implementation already exists.
+     */
+    fun proposeCapabilityForGap(
+        capabilityId: String,
+        reason: String,
+        scope: CapabilityScope = CapabilityScope.WORKSPACE_INTERNAL
+    ): CapabilityProposal {
+        require(reason.isNotBlank()) { "A concrete capability gap must be described." }
+        return capabilityEvolution.propose(
+            id = capabilityId,
+            description = reason.trim().take(500),
+            scope = scope
+        )
+    }
+
+    /** Review proposals so the app's future capability UI can display their state. */
+    fun pendingCapabilityProposals(): List<CapabilityProposal> =
+        capabilityEvolution.all().filter { it.state == CapabilityProposalState.PROPOSED }
+
     private val dangerousPatterns = listOf(
         Regex("""rm\s+-rf\s+/""") to "محاولة حذف مسارات النظام الجذرية",
         Regex("""/system/(bin|app|priv-app|etc)""") to "محاولة تعديل ملفات نظام Android",
@@ -64,23 +121,49 @@ class AutonomousDevEngine(
     )
 
     fun createBackup(file: File): File? {
-        if (!file.exists()) return null
+        if (!file.exists() ||
+            !workspacePermissions.isInsideWorkspace(file) ||
+            !workspacePermissions.canRead(file) ||
+            !workspacePermissions.isInsideWorkspace(backupsDir)
+        ) return null
+        if (!backupsDir.exists() &&
+            (!workspacePermissions.canCreate(backupsDir) || !backupsDir.mkdirs())
+        ) return null
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
         val target = File(backupsDir, "${file.name}.$stamp.bak")
-        file.copyTo(target, overwrite = true)
+        if (!workspacePermissions.canCreate(target)) return null
+        file.copyTo(target, overwrite = false)
         return target
     }
 
     fun writeFileSafely(target: File, content: String, language: CodeLanguage): Pair<Boolean, String> {
+        if (!workspacePermissions.canGenerateCode()) {
+            return false to "رُفضت الكتابة: قدرة توليد الشيفرة غير ممنوحة داخل مساحة عمل AMGAI."
+        }
+        if (!workspacePermissions.canWrite(target)) {
+            return false to "رُفضت الكتابة: الملف خارج مساحة عمل AMGAI أو أن صلاحية التعديل غير متاحة."
+        }
         val analysis = analyzeCode(content, language)
         if (!analysis.safeToExecute) {
             val reasons = analysis.issues.filter { it.severity == "SECURITY" }.joinToString("; ") { it.message }
             return false to "رُفضت الكتابة أمنياً: $reasons"
         }
-        if (target.exists()) createBackup(target)
+        if (target.exists()) {
+            val backup = runCatching { createBackup(target) }.getOrNull()
+            if (backup == null) {
+                return false to "رُفضت الكتابة: تعذر إنشاء نسخة احتياطية آمنة قبل استبدال الملف."
+            }
+        }
         target.parentFile?.mkdirs()
-        target.writeText(content)
-        return true to "تم حفظ ${target.name} بنجاح (مع نسخة احتياطية عند التعديل)."
+        if (!workspacePermissions.isInsideWorkspace(target)) {
+            return false to "رُفضت الكتابة: تغيّر مسار الملف خارج مساحة عمل AMGAI."
+        }
+        return runCatching {
+            target.writeText(content)
+            true to "تم حفظ ${target.name} بنجاح (مع نسخة احتياطية عند التعديل)."
+        }.getOrElse {
+            false to "تعذرت كتابة الملف: ${it.message ?: "خطأ غير معروف"}"
+        }
     }
 
     fun analyzeCode(code: String, language: CodeLanguage): CodeAnalysisReport {
@@ -270,6 +353,15 @@ class AutonomousDevEngine(
         includeTests: Boolean = true,
         targetDir: File = File(workspaceDir, projectName.replace(Regex("[^A-Za-z0-9_-]"), "_"))
     ): GeneratedProject {
+        require(workspacePermissions.isInsideWorkspace(targetDir)) {
+            "Generated projects must stay inside AMGAI's isolated workspace."
+        }
+        require(workspacePermissions.canGenerateCode()) {
+            "AMGAI does not have permission to generate project code."
+        }
+        require(workspacePermissions.canCreate(targetDir)) {
+            "AMGAI does not have permission to create projects in this workspace."
+        }
         val pkgPath = packageName.replace('.', '/')
         val srcDir = File(targetDir, "app/src/main/java/$pkgPath").apply { mkdirs() }
         val resValues = File(targetDir, "app/src/main/res/values").apply { mkdirs() }
@@ -277,8 +369,21 @@ class AutonomousDevEngine(
         val created = mutableListOf<File>()
 
         fun emit(file: File, content: String) {
-            if (file.exists()) createBackup(file)
+            require(workspacePermissions.isInsideWorkspace(file)) {
+                "Generated file escaped AMGAI's workspace."
+            }
+            require(workspacePermissions.canWrite(file)) {
+                "AMGAI does not have permission to write generated project files."
+            }
+            if (file.exists()) {
+                require(createBackup(file) != null) {
+                    "Could not create a safe backup before replacing an existing file."
+                }
+            }
             file.parentFile?.mkdirs()
+            require(workspacePermissions.isInsideWorkspace(file)) {
+                "Generated file path changed outside AMGAI's workspace."
+            }
             file.writeText(content)
             created.add(file)
         }

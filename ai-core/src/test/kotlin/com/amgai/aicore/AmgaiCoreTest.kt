@@ -7,6 +7,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -190,6 +191,18 @@ class AmgaiCoreTest {
             assertEquals("gen-test-verified", loaded.generationTag)
             assertEquals(net.totalTrainSteps, loaded.totalTrainSteps)
             assertEquals(net.optimizer.stepCount, loaded.optimizer.stepCount)
+            assertEquals(net.optimizer.learningRate, loaded.optimizer.learningRate, 0f)
+            assertEquals(net.optimizer.weightDecay, loaded.optimizer.weightDecay, 0f)
+            assertEquals(net.optimizer.maxGradNorm, loaded.optimizer.maxGradNorm, 0f)
+            val originalParams = net.allParameters()
+            val restoredParams = loaded.allParameters()
+            assertEquals(originalParams.size, restoredParams.size)
+            originalParams.indices.forEach { index ->
+                assertTrue("Adam first moment must survive checkpoint for ${originalParams[index].name}",
+                    originalParams[index].m.contentEquals(restoredParams[index].m))
+                assertTrue("Adam second moment must survive checkpoint for ${originalParams[index].name}",
+                    originalParams[index].v.contentEquals(restoredParams[index].v))
+            }
             assertEquals(0.0, loaded.totalDistanceTo(net.snapshotWeights()), 1e-12)
 
             // Corrupt a payload byte and assert CRC32 catches it
@@ -302,5 +315,117 @@ class AmgaiCoreTest {
         other.restoreFrom(net)
         assertEquals(5e-4f, other.optimizer.weightDecay, 1e-7f)
         assertEquals(2.0f, other.optimizer.maxGradNorm, 1e-6f)
+    }
+    @Test
+    fun `checkpoint recovery falls back to last valid backup when active file is corrupt`() {
+        val dir = Files.createTempDirectory("amgai_ckpt_recovery_").toFile()
+        val file = File(dir, "active.bin")
+        try {
+            val older = AmgaiNetwork(seed = 41L).apply { generationTag = "known-good-backup" }
+            CheckpointIO.save(older, file)
+            val newer = AmgaiNetwork(seed = 42L).apply { generationTag = "new-primary" }
+            CheckpointIO.save(newer, file)
+
+            val bytes = file.readBytes()
+            bytes[bytes.size - 8] = (bytes[bytes.size - 8].toInt() xor 0x3f).toByte()
+            file.writeBytes(bytes)
+
+            val recovered = CheckpointIO.loadWithBackup(file)
+            assertEquals("known-good-backup", recovered.generationTag)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+
+    @Test
+    fun `legacy sixteen action checkpoint expands without losing learned rows`() {
+        val legacyConfig = AmgaiConfig(actionCount = 16, version = "amgai-v1.0")
+        val legacy = AmgaiNetwork(config = legacyConfig, seed = 91L)
+        legacy.generationTag = "legacy-sixteen-action"
+        val oldActorWeights = legacy.actorDiscrete.weights.data.copyOf()
+        val oldActorFirstMoment = legacy.actorDiscrete.weights.m.copyOf()
+        val oldActorSecondMoment = legacy.actorDiscrete.weights.v.copyOf()
+        val oldActorBias = legacy.actorDiscrete.bias.data.copyOf()
+        val oldActorBiasFirstMoment = legacy.actorDiscrete.bias.m.copyOf()
+        val oldActorBiasSecondMoment = legacy.actorDiscrete.bias.v.copyOf()
+        val oldCuriosityWeights = legacy.fwdHidden.weights.data.copyOf()
+        val oldCuriosityFirstMoment = legacy.fwdHidden.weights.m.copyOf()
+        val oldCuriositySecondMoment = legacy.fwdHidden.weights.v.copyOf()
+        val oldInputWidth = legacy.config.latentDim + legacy.config.actionCount
+
+        val tmp = File.createTempFile("amgai_legacy_actions_", ".bin")
+        try {
+            CheckpointIO.save(legacy, tmp)
+            val expanded = CheckpointIO.load(tmp)
+
+            assertEquals(ActionType.COUNT, expanded.config.actionCount)
+            assertEquals("amgai-v1.0-actions${ActionType.COUNT}", expanded.config.version)
+            assertEquals("legacy-sixteen-action", expanded.generationTag)
+
+            val rowWidth = legacy.config.hiddenDim
+            for (row in 0 until legacy.config.actionCount) {
+                val start = row * rowWidth
+                for (column in 0 until rowWidth) {
+                    assertEquals(
+                        oldActorWeights[start + column],
+                        expanded.actorDiscrete.weights.data[start + column],
+                        0f
+                    )
+                    assertEquals(oldActorFirstMoment[start + column], expanded.actorDiscrete.weights.m[start + column], 0f)
+                    assertEquals(oldActorSecondMoment[start + column], expanded.actorDiscrete.weights.v[start + column], 0f)
+                }
+                assertEquals(oldActorBias[row], expanded.actorDiscrete.bias.data[row], 0f)
+                assertEquals(oldActorBiasFirstMoment[row], expanded.actorDiscrete.bias.m[row], 0f)
+                assertEquals(oldActorBiasSecondMoment[row], expanded.actorDiscrete.bias.v[row], 0f)
+            }
+
+            val expandedInputWidth = expanded.config.latentDim + expanded.config.actionCount
+            for (row in 0 until expanded.config.latentDim) {
+                val oldOffset = row * oldInputWidth
+                val newOffset = row * expandedInputWidth
+                for (column in 0 until oldInputWidth) {
+                    assertEquals(
+                        oldCuriosityWeights[oldOffset + column],
+                        expanded.fwdHidden.weights.data[newOffset + column],
+                        0f
+                    )
+                    assertEquals(oldCuriosityFirstMoment[oldOffset + column], expanded.fwdHidden.weights.m[newOffset + column], 0f)
+                    assertEquals(oldCuriositySecondMoment[oldOffset + column], expanded.fwdHidden.weights.v[newOffset + column], 0f)
+                }
+                for (column in oldInputWidth until expandedInputWidth) {
+                    assertEquals(0f, expanded.fwdHidden.weights.data[newOffset + column], 0f)
+                }
+            }
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    @Test
+    fun `optional engine memory budget rejects allocations beyond the exact limit`() {
+        val firstId = "test-budget-engine-first"
+        val secondId = "test-budget-engine-second"
+        ModelEngineRegistry.unloadOptionalEngine(firstId)
+        ModelEngineRegistry.unloadOptionalEngine(secondId)
+        try {
+            ModelEngineRegistry.acquireOptionalEngine(firstId, estimatedRamMb = 1024, maxBudgetMb = 1024) {
+                "first"
+            }
+            var secondFactoryCalled = false
+            val rejected = runCatching {
+                ModelEngineRegistry.acquireOptionalEngine(secondId, estimatedRamMb = 1, maxBudgetMb = 1024) {
+                    secondFactoryCalled = true
+                    "second"
+                }
+            }.isFailure
+
+            assertEquals(true, rejected)
+            assertEquals(false, secondFactoryCalled)
+            assertEquals(1024, ModelEngineRegistry.totalEstimatedRamMb())
+        } finally {
+            ModelEngineRegistry.unloadOptionalEngine(secondId)
+            ModelEngineRegistry.unloadOptionalEngine(firstId)
+        }
     }
 }

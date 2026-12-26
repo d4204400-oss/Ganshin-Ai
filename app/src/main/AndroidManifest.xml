@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Required to enumerate installed user apps for the private on-device app lab. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
@@ -15,6 +18,12 @@
         android:icon="@drawable/ic_robot_badge"
         android:supportsRtl="true"
         android:theme="@style/Theme.AMGAI">
+
+        <activity
+            android:name=".InstalledAppLabActivity"
+            android:exported="false"
+            android:label="مختبر تطبيقات AMGAI"
+            android:screenOrientation="portrait" />
 
         <activity
             android:name=".MainActivity"

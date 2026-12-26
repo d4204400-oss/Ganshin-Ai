@@ -2,9 +2,11 @@ name: Android and Kotlin verification
 
 on:
   push:
-    branches: [main]
+    branches:
+      - feature/open-ended-skill-learning
   pull_request:
-    branches: [main]
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -17,7 +19,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -31,12 +33,88 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools
+          packages: platform-tools platforms;android-34 build-tools;34.0.0
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Run Kotlin module tests and compile Android app
-        run: gradle --no-daemon test compileDebugKotlin
+      - name: Require generated Android source compilation
+        run: echo "AMGAI_REQUIRE_ANDROID_COMPILE=true" >> "$GITHUB_ENV"
+
+      - name: Run tests and Android compilation with full diagnostics
+        id: verify
+        shell: bash
+        run: |
+          set +e
+          gradle --no-daemon --continue --stacktrace --info \
+            test compileDebugKotlin \
+            --console=plain \
+            -Dorg.gradle.logging.stacktrace=full
+          result=$?
+          echo "gradle_exit_code=$result" >> "$GITHUB_OUTPUT"
+
+          python3 <<'PY'
+          import glob
+          import os
+          import xml.etree.ElementTree as ET
+
+          files = sorted(glob.glob("**/build/test-results/test/TEST-*.xml", recursive=True))
+          total = failures = errors = skipped = 0
+          lines = ["## Detailed test failure report", ""]
+          if not files:
+              lines.append("No JUnit XML reports were produced. Check the Gradle output above for compilation or test-discovery failures.")
+          for filename in files:
+              try:
+                  root = ET.parse(filename).getroot()
+              except Exception as exc:
+                  lines.append(f"- Could not parse {filename}: {exc}")
+                  continue
+              suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
+              for suite in suites:
+                  tests = int(suite.attrib.get("tests", 0))
+                  failed = int(suite.attrib.get("failures", 0))
+                  errored = int(suite.attrib.get("errors", 0))
+                  ignored = int(suite.attrib.get("skipped", 0))
+                  total += tests
+                  failures += failed
+                  errors += errored
+                  skipped += ignored
+                  for case in suite.iter("testcase"):
+                      problem = case.find("failure")
+                      if problem is None:
+                          problem = case.find("error")
+                      if problem is None:
+                          continue
+                      lines += [
+                          f"### {case.attrib.get('classname', 'unknown')}.{case.attrib.get('name', 'unknown')}",
+                          f"- Report: `{filename}`",
+                          f"- Type: {problem.tag}",
+                          f"- Message: {problem.attrib.get('message', '(no message)')}",
+                          "",
+                          "```text",
+                          (problem.text or "(no stack trace supplied)")[:12000],
+                          "```",
+                          ""
+                      ]
+          lines[1:1] = [f"Tests: **{total}** | Failures: **{failures}** | Errors: **{errors}** | Skipped: **{skipped}**", ""]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
+
+          exit "$result"
+
+      - name: Upload JUnit XML, HTML reports, and Gradle diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kotlin-test-diagnostics-${{ github.run_number }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            **/build/test-results/test/**
+            **/build/reports/tests/test/**
+            **/build/reports/problems/**
+            **/build/tmp/kotlin-classes/**

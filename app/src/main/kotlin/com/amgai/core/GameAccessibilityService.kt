@@ -11,6 +11,8 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import com.amgai.aicore.ActionType
 import com.amgai.gamecore.ControlBinding
+import com.amgai.gamecore.buildConcurrentCameraStrokePlan
+import com.amgai.gamecore.concurrentCameraAction
 import kotlin.math.hypot
 
 /**
@@ -42,6 +44,9 @@ class GameAccessibilityService : AccessibilityService() {
             private set
 
         @Volatile
+        private var gestureGeneration: Long = 0L
+
+        @Volatile
         var lastGestureCompleted: Boolean = true
             private set
 
@@ -58,6 +63,8 @@ class GameAccessibilityService : AccessibilityService() {
             val elapsed = SystemClock.elapsedRealtime() - gestureStartedElapsedMs
             if (elapsed > GESTURE_WATCHDOG_MS) {
                 isGestureInFlight = false
+                gestureGeneration++
+                lastGestureCompleted = false
                 lastGestureError = "تعذر استلام رد الإيماءة خلال ${elapsed}ms — تم التحرير التلقائي"
                 return false
             }
@@ -119,6 +126,7 @@ class GameAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
+        gestureGeneration++
         isGestureInFlight = false
         lastGestureError = "تمت مقاطعة خدمة إمكانية الوصول من النظام"
         AmgaiRuntime.accessibilityConnected = false
@@ -129,6 +137,7 @@ class GameAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
+        gestureGeneration++
         isGestureInFlight = false
         AmgaiRuntime.accessibilityConnected = false
         super.onDestroy()
@@ -146,6 +155,7 @@ class GameAccessibilityService : AccessibilityService() {
         return dm.widthPixels.coerceAtLeast(100) to dm.heightPixels.coerceAtLeast(100)
     }
 
+    @Synchronized
     fun dispatchAction(
         action: ActionType,
         binding: ControlBinding,
@@ -155,8 +165,20 @@ class GameAccessibilityService : AccessibilityService() {
         if (isBusyWithWatchdog()) return false
 
         val (w, h) = screenSizePx()
-        var swipeDx = binding.swipeDx
-        var swipeDy = binding.swipeDy
+        // Persisted calibration and model outputs are external numeric inputs. Reject
+        // an invalid touch origin rather than guessing a coordinate that could press an
+        // unrelated on-screen control; sanitize only the optional steering vectors.
+        if (!binding.normX.isFinite() || !binding.normY.isFinite()) {
+            lastGestureError = "إحداثيات التحكم غير صالحة (${action.labelAr})"
+            return false
+        }
+        val normalizedX = binding.normX.coerceIn(0.05f, 0.95f)
+        val normalizedY = binding.normY.coerceIn(0.05f, 0.95f)
+        var swipeDx = binding.swipeDx.takeIf { it.isFinite() }?.coerceIn(-0.24f, 0.24f) ?: 0f
+        var swipeDy = binding.swipeDy.takeIf { it.isFinite() }?.coerceIn(-0.24f, 0.24f) ?: 0f
+        val safeContinuous = FloatArray(continuousAction.size) { index ->
+            continuousAction[index].takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
+        }
 
         // Guarantee usable swipe vector for directional movement/climb actions even if fallback had 0 swipe
         if (hypot(swipeDx.toDouble(), swipeDy.toDouble()) < 0.01) {
@@ -166,7 +188,7 @@ class GameAccessibilityService : AccessibilityService() {
                 ActionType.MOVE_WEST -> swipeDx = -0.10f
                 ActionType.MOVE_EAST -> swipeDx = 0.10f
                 ActionType.EXPLORE_BURST -> {
-                    swipeDx = (continuousAction.getOrElse(0) { 0f } * 0.08f).coerceIn(-0.10f, 0.10f)
+                    swipeDx = (safeContinuous.getOrElse(0) { 0f } * 0.08f).coerceIn(-0.10f, 0.10f)
                     swipeDy = -0.10f
                 }
                 ActionType.CAM_LEFT -> swipeDx = -0.12f
@@ -177,23 +199,65 @@ class GameAccessibilityService : AccessibilityService() {
             }
         }
 
-        val x0 = (binding.normX * w).coerceIn(10f, (w - 10).toFloat())
-        val y0 = (binding.normY * h).coerceIn(10f, (h - 10).toFloat())
-        val x1 = ((binding.normX + swipeDx) * w).coerceIn(10f, (w - 10).toFloat())
-        val y1 = ((binding.normY + swipeDy) * h).coerceIn(10f, (h - 10).toFloat())
+        val x0 = (normalizedX * w).coerceIn(10f, (w - 10).toFloat())
+        val y0 = (normalizedY * h).coerceIn(10f, (h - 10).toFloat())
+        val x1 = ((normalizedX + swipeDx) * w).coerceIn(10f, (w - 10).toFloat())
+        val y1 = ((normalizedY + swipeDy) * h).coerceIn(10f, (h - 10).toFloat())
 
         val path = Path().apply {
             moveTo(x0, y0)
             if (x1 != x0 || y1 != y0) lineTo(x1, y1)
         }
         val duration = binding.holdMs.coerceIn(40L, 650L)
-        val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
-        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        val gestureBuilder = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, duration))
+
+        // Continuous outputs 0-1 steer movement; outputs 2-3 steer the camera.
+        // Android Accessibility dispatches both strokes together for simultaneous movement and view control.
+        val movementAction = action in setOf(
+            ActionType.MOVE_NORTH, ActionType.MOVE_SOUTH, ActionType.MOVE_WEST,
+            ActionType.MOVE_EAST, ActionType.CLIMB_VAULT, ActionType.EXPLORE_BURST
+        )
+        val cameraX = safeContinuous.getOrElse(2) { 0f }
+        val cameraY = safeContinuous.getOrElse(3) { 0f }
+        val cameraAction = concurrentCameraAction(movementAction, cameraX, cameraY)
+        val cameraBinding = cameraAction?.let { selectedAction ->
+            runCatching { AmgaiRuntime.controlTracker.getBinding(selectedAction) }.getOrNull()
+        }
+        val cameraPlan = if (cameraAction != null && cameraBinding != null) {
+            buildConcurrentCameraStrokePlan(cameraAction, cameraX, cameraY, cameraBinding)
+        } else null
+        if (cameraPlan != null && cameraBinding != null) {
+            // A broken camera calibration omits only camera input; movement remains intact.
+            val cameraNormX = cameraBinding.normX.coerceIn(0.05f, 0.95f)
+            val cameraNormY = cameraBinding.normY.coerceIn(0.05f, 0.95f)
+            val cx = (cameraNormX * w).coerceIn(10f, (w - 10).toFloat())
+            val cy = (cameraNormY * h).coerceIn(10f, (h - 10).toFloat())
+            val cameraPath = Path().apply {
+                moveTo(cx, cy)
+                lineTo(
+                    (cx + cameraPlan.swipeDx * w).coerceIn(10f, (w - 10).toFloat()),
+                    (cy + cameraPlan.swipeDy * h).coerceIn(10f, (h - 10).toFloat())
+                )
+            }
+            // The plan starts at t=0 like the movement stroke but keeps its own duration.
+            gestureBuilder.addStroke(
+                GestureDescription.StrokeDescription(
+                    cameraPath,
+                    cameraPlan.startTimeMs,
+                    cameraPlan.durationMs
+                )
+            )
+        }
+        val gesture = gestureBuilder.build()
 
         isGestureInFlight = true
+        lastGestureCompleted = false
         gestureStartedElapsedMs = SystemClock.elapsedRealtime()
+        val gestureToken = ++gestureGeneration
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
+                if (gestureToken != gestureGeneration) return
                 isGestureInFlight = false
                 lastGestureCompleted = true
                 lastGestureError = null
@@ -201,14 +265,16 @@ class GameAccessibilityService : AccessibilityService() {
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
+                if (gestureToken != gestureGeneration) return
                 isGestureInFlight = false
                 lastGestureCompleted = false
                 lastGestureError = "تم إلغاء الإيماءة (${action.labelAr}) من نظام Android أو اللعبة"
             }
         }, callbackHandler)
 
-        if (!accepted) {
+        if (!accepted && gestureToken == gestureGeneration) {
             isGestureInFlight = false
+            lastGestureCompleted = false
             lastGestureError = "رفض النظام إرسال الإيماءة (${action.labelAr})"
         }
         return accepted

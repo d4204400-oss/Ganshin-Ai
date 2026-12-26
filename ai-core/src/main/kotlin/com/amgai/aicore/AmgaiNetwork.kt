@@ -28,7 +28,8 @@ data class PolicyOutput(
     val continuousAction: FloatArray,
     val value: Float,
     val latent: FloatArray,
-    val hiddenOut: FloatArray
+    val hiddenOut: FloatArray,
+    val temperature: Float = 1.0f
 )
 
 /**
@@ -44,7 +45,13 @@ data class Transition(
     val intrinsicReward: Float,
     val done: Boolean,
     val nextObs: NetworkObservation,
-    val hiddenIn: FloatArray
+    val hiddenIn: FloatArray,
+    /** Exact behavior-policy distribution used when this action was sampled. */
+    val behaviorProbs: FloatArray = FloatArray(0),
+    /** Temperature applied to logits when behaviorProbs was produced. */
+    val policyTemperature: Float = 1.0f,
+    /** Whether this action actually consumed the continuous movement/camera head. */
+    val continuousControlActive: Boolean = true
 ) {
     val totalReward: Float get() = extrinsicReward + intrinsicReward
 }
@@ -67,7 +74,7 @@ data class TrainStepResult(
  *  - 2D Spatial Visual Encoder (Conv2d 3x3 stride 2 + SiLU + AvgPool 2x2)
  *  - State Fusion Trunk (Linear + LayerNorm + Tanh)
  *  - Recurrent Working Memory (GRU cell)
- *  - Discrete Policy Actor Head (16 core actions)
+ *  - Discrete Policy Actor Head (all configured actions; 23 in the current action space)
  *  - Continuous Control Actor Head (moveDx, moveDy, camDx, camDy)
  *  - Value Critic Head V(s_t)
  *  - Forward Dynamics Curiosity World Model f(z_t, a_t) -> z_hat_{t+1}
@@ -77,6 +84,12 @@ class AmgaiNetwork(
     seed: Long = 42L
 ) {
     private val rng = Random(seed)
+
+    private fun sampleStandardNormal(random: Random): Float {
+        val u1 = random.nextFloat().coerceAtLeast(1e-7f)
+        val u2 = random.nextFloat()
+        return (sqrt(-2.0 * ln(u1.toDouble())) * kotlin.math.cos(2.0 * Math.PI * u2)).toFloat()
+    }
 
     val conv = Conv2d3x3Stride2Pad1(
         name = "visual.conv1",
@@ -107,6 +120,10 @@ class AmgaiNetwork(
     var lastLoss: Double = 0.0
     var generationTag: String = "gen-0-scratch"
 
+    companion object {
+        private const val CONTINUOUS_POLICY_STD = 0.20f
+    }
+
     fun allParameters(): List<Parameter> = buildList {
         addAll(conv.parameters())
         addAll(trunk.parameters())
@@ -133,6 +150,18 @@ class AmgaiNetwork(
 
     fun newHiddenState(): FloatArray = FloatArray(config.hiddenDim)
 
+    private fun validateObservation(obs: NetworkObservation) {
+        require(obs.visualGrid.size == config.visualInputSize) {
+            "Visual grid size mismatch: ${obs.visualGrid.size} != ${config.visualInputSize}"
+        }
+        require(obs.telemetry.size == config.telemetryDim) {
+            "Telemetry size mismatch: ${obs.telemetry.size} != ${config.telemetryDim}"
+        }
+        require(obs.visualGrid.all { it.isFinite() } && obs.telemetry.all { it.isFinite() }) {
+            "Observation values must all be finite."
+        }
+    }
+
     data class ForwardCache(
         val obs: NetworkObservation,
         val convOut: FloatArray,
@@ -150,12 +179,11 @@ class AmgaiNetwork(
     )
 
     fun forwardWithCache(obs: NetworkObservation, hiddenIn: FloatArray): ForwardCache {
-        require(obs.visualGrid.size == config.visualInputSize) {
-            "Visual grid size mismatch: ${obs.visualGrid.size} != ${config.visualInputSize}"
+        validateObservation(obs)
+        require(hiddenIn.size == config.hiddenDim) {
+            "Hidden state size mismatch: ${hiddenIn.size} != ${config.hiddenDim}"
         }
-        require(obs.telemetry.size == config.telemetryDim) {
-            "Telemetry size mismatch: ${obs.telemetry.size} != ${config.telemetryDim}"
-        }
+        require(hiddenIn.all { it.isFinite() }) { "Hidden state values must all be finite." }
         val convOut = conv.forward(obs.visualGrid)
         val poolOut = pool.forward(convOut)
         val combined = FloatArray(config.combinedInputDim)
@@ -194,6 +222,7 @@ class AmgaiNetwork(
      * Encodes an observation into the latent vector z_t without updating GRU memory.
      */
     fun encodeLatent(obs: NetworkObservation): FloatArray {
+        validateObservation(obs)
         val convOut = conv.forward(obs.visualGrid)
         val poolOut = pool.forward(convOut)
         val combined = FloatArray(config.combinedInputDim)
@@ -207,6 +236,10 @@ class AmgaiNetwork(
      * Predicts next latent embedding given current latent embedding and discrete action index.
      */
     fun predictNextLatent(latent: FloatArray, actionIndex: Int): FloatArray {
+        require(latent.size == config.latentDim && latent.all { it.isFinite() }) {
+            "Latent vector has an invalid size or non-finite values."
+        }
+        require(actionIndex in 0 until config.actionCount) { "Invalid action index: $actionIndex" }
         val inp = FloatArray(config.latentDim + config.actionCount)
         System.arraycopy(latent, 0, inp, 0, config.latentDim)
         if (actionIndex in 0 until config.actionCount) inp[config.latentDim + actionIndex] = 1f
@@ -224,6 +257,9 @@ class AmgaiNetwork(
         nextObs: NetworkObservation,
         curiosityScale: Float = 0.25f
     ): Float {
+        require(curiosityScale.isFinite() && curiosityScale >= 0f) {
+            "Curiosity scale must be finite and non-negative."
+        }
         val pred = predictNextLatent(latent, actionIndex)
         val target = encodeLatent(nextObs)
         var mse = 0.0
@@ -247,9 +283,10 @@ class AmgaiNetwork(
         actionBias: FloatArray? = null
     ): PolicyOutput {
         val cache = forwardWithCache(obs, hiddenIn)
+        val safeTemperature = temperature.takeIf { it.isFinite() && it >= 0.15f } ?: 1.0f
         val adjustedLogits = FloatArray(config.actionCount) { i ->
-            val bias = if (actionBias != null && i < actionBias.size) actionBias[i] else 0f
-            (cache.logits[i] + bias) / temperature.coerceAtLeast(0.15f)
+            val bias = actionBias?.getOrNull(i)?.takeIf { it.isFinite() }?.coerceIn(-10f, 10f) ?: 0f
+            (cache.logits[i] + bias) / safeTemperature
         }
         val probs = TensorMath.softmax(adjustedLogits)
         val chosenIdx = if (deterministic) {
@@ -270,6 +307,13 @@ class AmgaiNetwork(
             pick
         }
         val logProb = ln(probs[chosenIdx].toDouble().coerceAtLeast(1e-8)).toFloat()
+        // A fixed-variance Gaussian in pre-tanh space gives continuous controls
+        // a real score-function learning signal instead of training toward their own output.
+        val continuousAction = FloatArray(config.continuousActionDim) { i ->
+            val pre = if (deterministic) cache.contPre[i]
+            else cache.contPre[i] + CONTINUOUS_POLICY_STD * sampleStandardNormal(actionRng)
+            tanh(pre.toDouble()).toFloat()
+        }
         totalEnvironmentSteps++
         return PolicyOutput(
             action = ActionType.fromIndex(chosenIdx),
@@ -277,10 +321,11 @@ class AmgaiNetwork(
             logits = adjustedLogits,
             probs = probs,
             logProb = logProb,
-            continuousAction = cache.contOut,
+            continuousAction = continuousAction,
             value = cache.value,
             latent = cache.latent,
-            hiddenOut = cache.hiddenOut
+            hiddenOut = cache.hiddenOut,
+            temperature = safeTemperature
         )
     }
 
@@ -298,6 +343,29 @@ class AmgaiNetwork(
     ): TrainStepResult {
         if (trajectory.isEmpty()) {
             return TrainStepResult(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, totalTrainSteps, optimizer.stepCount)
+        }
+
+        require(gamma.isFinite() && gamma in 0f..1f) { "Gamma must be finite and within [0, 1]." }
+        require(gaeLambda.isFinite() && gaeLambda in 0f..1f) { "GAE lambda must be finite and within [0, 1]." }
+        require(entropyCoef.isFinite() && entropyCoef >= 0f) { "Entropy coefficient must be finite and non-negative." }
+        require(valueCoef.isFinite() && valueCoef >= 0f) { "Value coefficient must be finite and non-negative." }
+        require(curiosityCoef.isFinite() && curiosityCoef >= 0f) { "Curiosity coefficient must be finite and non-negative." }
+        trajectory.forEachIndexed { index, transition ->
+            require(transition.actionIndex in 0 until config.actionCount) {
+                "Transition $index has invalid action index ${transition.actionIndex}."
+            }
+            require(transition.hiddenIn.size == config.hiddenDim) {
+                "Transition $index has an invalid recurrent hidden-state size."
+            }
+            require(transition.continuousAction.size <= config.continuousActionDim &&
+                transition.continuousAction.all { it.isFinite() }) {
+                "Transition $index has invalid continuous-action values."
+            }
+            require(
+                transition.extrinsicReward.isFinite() &&
+                transition.intrinsicReward.isFinite() &&
+                transition.value.isFinite()
+            ) { "Transition $index contains non-finite training values." }
         }
 
         val n = trajectory.size
@@ -356,7 +424,20 @@ class AmgaiNetwork(
             val cache = forwardWithCache(tr.obs, tr.hiddenIn)
             if (tr.done) gradHCarry.fill(0f)
 
-            val probs = cache.probs
+            val behaviorProbabilitySum = tr.behaviorProbs.sum()
+            val storedTemperature = tr.policyTemperature.takeIf { it.isFinite() && it >= 0.15f }
+            val hasValidBehaviorPolicy = tr.behaviorProbs.size == config.actionCount &&
+                tr.behaviorProbs.all { it.isFinite() && it >= 0f } &&
+                behaviorProbabilitySum.isFinite() && behaviorProbabilitySum > 0f &&
+                storedTemperature != null
+            val probs = if (hasValidBehaviorPolicy) {
+                FloatArray(config.actionCount) { i -> tr.behaviorProbs[i] / behaviorProbabilitySum }
+            } else {
+                cache.probs
+            }
+            // A legacy or malformed transition falls back to the current temperature-1
+            // forward distribution; do not scale its gradient with stale temperature metadata.
+            val policyTemperature = if (hasValidBehaviorPolicy) storedTemperature!! else 1.0f
             val a = tr.actionIndex.coerceIn(0, config.actionCount - 1)
             val pA = probs[a].coerceAtLeast(1e-8f)
             val logPA = ln(pA.toDouble()).toFloat()
@@ -378,7 +459,7 @@ class AmgaiNetwork(
                 val logPi = ln(probs[i].toDouble().coerceAtLeast(1e-8)).toFloat()
                 // d(-entropy)/d(logit_i) = p_i * (log p_i + H)
                 val dEntropy = probs[i] * (logPi + ent.toFloat())
-                dLogits[i] = (dPolicy + entropyCoef * dEntropy) * invN
+                dLogits[i] = ((dPolicy + entropyCoef * dEntropy) / policyTemperature) * invN
             }
 
             // Critic value loss: 0.5 * (V - R)^2
@@ -386,15 +467,17 @@ class AmgaiNetwork(
             valueLossAcc += 0.5 * vErr * vErr
             val dValue = floatArrayOf(valueCoef * vErr * invN)
 
-            // Continuous control advantage-weighted gradient (reinforces useful smooth move/camera vectors instead of collapsing to 0)
+            // Gaussian policy-gradient for continuous controls. The stored action is the
+            // sampled tanh-space value; invert tanh to recover its pre-activation sample.
+            // d(-A log pi)/d(mean) = A * (mean - sample) / sigma^2.
             val dContPre = FloatArray(config.continuousActionDim)
-            val contAdvScale = (normAdv[t] * 0.10f).coerceIn(-0.25f, 0.25f)
-            for (c in 0 until config.continuousActionDim) {
-                val target = tr.continuousAction.getOrElse(c) { 0f }.coerceIn(-1f, 1f)
-                val diff = cache.contOut[c] - target
-                val reg = 0.002f * cache.contOut[c]
-                val grad = if (contAdvScale > 0f) contAdvScale * diff + reg else reg
-                dContPre[c] = grad * (1f - cache.contOut[c] * cache.contOut[c]) * invN
+            val variance = CONTINUOUS_POLICY_STD * CONTINUOUS_POLICY_STD
+            if (tr.continuousControlActive) {
+                for (c in 0 until config.continuousActionDim) {
+                    val sampled = tr.continuousAction.getOrElse(c) { 0f }.coerceIn(-0.999f, 0.999f)
+                    val sampledPre = 0.5f * ln(((1f + sampled) / (1f - sampled)).toDouble()).toFloat()
+                    dContPre[c] = normAdv[t] * (cache.contPre[c] - sampledPre) / variance * invN
+                }
             }
 
             val dHFromDiscrete = actorDiscrete.backward(cache.hiddenOut, dLogits)

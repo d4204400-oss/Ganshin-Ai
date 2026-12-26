@@ -20,6 +20,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.text.InputType
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -58,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var contentContainer: LinearLayout
     private lateinit var headerStatusTv: TextView
     private var currentTab = 0
+    private val accountSync by lazy { FirebaseAccountSync(applicationContext) }
 
     private var selectedGameId = "sandbox_open_world"
     private var liveArenaView: ArenaView? = null
@@ -65,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     private var trainWhilePlaying = true
     private var lastModBackupId: String? = null
     private val chatHistory = mutableListOf<String>()
+    private val conversationEngine = GameConversationEngine()
 
     private val captureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -75,7 +78,14 @@ class MainActivity : AppCompatActivity() {
                 putExtra(ScreenCaptureService.EXTRA_DATA_INTENT, result.data)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
-            AmgaiRuntime.updateStatus { it.copy(isAnalyzingScene = true) }
+            // Consent only starts the capture service; analysis is active only
+            // after ScreenCaptureService publishes its first valid frame.
+            AmgaiRuntime.updateStatus {
+                it.copy(
+                    isAnalyzingScene = false,
+                    realLoopHint = "بانتظار أول إطار صالح من الشاشة…"
+                )
+            }
         }
     }
 
@@ -107,6 +117,8 @@ class MainActivity : AppCompatActivity() {
         appendLine("التقاط الشاشة: ${if (AmgaiRuntime.screenCaptureActive) "متصل ✓" else "غير مفعّل ✗"} | الوصول: ${if (AmgaiRuntime.accessibilityConnected) "متصل ✓" else "غير مفعّل ✗"}")
         appendLine("الحزمة المكتشفة: ${st.detectedPackage.ifBlank { "—" }} | ملف التحكم: ${AmgaiRuntime.currentControlGameId}")
         appendLine("الإيماءات المُرسلة: ${st.realGesturesDispatched} | دفعات التدريب الحي: ${st.realOnlineTrainBatches} | Δ: ${"%.3f".format(Locale.US, st.lastVisualDelta)} | إطار: ${st.lastFrameAgeMs}ms")
+        appendLine("قرار AMGAI: ${if (st.policyDecisionActive) st.lastPolicyActionAr else "بانتظار قرار"} | الفعل المنفذ: ${st.lastActionAr}")
+        appendLine("مطابقة الفعل لقرار الشبكة: ${if (st.lastPolicyActionExecuted) "نعم" else "لا/لم ينفذ"} | تحديث الأوزان في آخر دورة: ${if (st.lastWeightUpdate) "نعم" else "لا"}")
         appendLine("تكيفات الأزرار: ${AmgaiRuntime.realGameController.totalAdaptations} | تسلق تلقائي: ${st.climbAssistsCount} | إطارات مهملة: ${AmgaiRuntime.realGameController.totalStaleOutcomesSkipped}")
         appendLine("حالات جديدة مكتشفة: ${AmgaiRuntime.realGameController.discoveredStatesCount()}")
         append(st.realLoopHint)
@@ -141,6 +153,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        voiceManager.stopListening()
         super.onPause()
         AmgaiRuntime.saveActiveCheckpoint()
     }
@@ -186,7 +199,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(8), 0, dp(8))
         }
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val labels = listOf("الرئيسية واللعب", "التطور والذاكرة", "التطوير وAPK", "تعديل تجريبي", "الصوت والمحادثة", "التشخيص")
+        val labels = listOf("الرئيسية واللعب", "التطور والذاكرة", "التطوير وAPK", "تعديل تجريبي", "الصوت والمحادثة", "التشخيص", "الحساب والمزامنة", "مختبر التطبيقات")
         labels.forEachIndexed { idx, label ->
             val b = Button(this).apply {
                 text = label
@@ -196,6 +209,10 @@ class MainActivity : AppCompatActivity() {
                 background = roundedBg(if (idx == currentTab) "#0284C7" else "#1B2842", 16)
                 setPadding(dp(12), dp(6), dp(12), dp(6))
                 setOnClickListener {
+                    if (idx == 7) {
+                        startActivity(Intent(this@MainActivity, InstalledAppLabActivity::class.java))
+                        return@setOnClickListener
+                    }
                     currentTab = idx
                     for (i in 0 until tabRow.childCount) {
                         (tabRow.getChildAt(i) as? Button)?.background =
@@ -235,6 +252,7 @@ class MainActivity : AppCompatActivity() {
             3 -> renderModTab()
             4 -> renderVoiceTab()
             5 -> renderDiagnosticsTab()
+            6 -> renderAccountTab()
         }
     }
 
@@ -572,6 +590,32 @@ class MainActivity : AppCompatActivity() {
             })
         })
 
+        contentContainer.addView(makeCard("#131D31", "#10B981").apply {
+            addView(sectionTitle("ذاكرة AMGAI الدائمة على الهاتف"))
+            val storageReady = AmgaiRuntime.verifyDeviceMemoryStorage()
+            val bytes = AmgaiRuntime.memoryStore.storageBytes()
+            addView(bodyText(
+                "الحالة: ${if (storageReady) "التخزين الداخلي قابل للكتابة" else "تعذر التحقق من التخزين"}\n" +
+                    "المجلد: ${AmgaiRuntime.deviceMemoryDirectory}\n" +
+                    "حجم ملفات الخبرة: ${"%.2f".format(Locale.US, bytes / (1024.0 * 1024.0))} MB\n" +
+                    "المساحة الحرة في الهاتف: ${AmgaiRuntime.freeStorageMb()} MB\n" +
+                    "تُحفظ البيانات داخل مساحة التطبيق الخاصة وتُستعاد عند فتحه مجدداً."
+            ))
+            addView(makeActionBtn("احفظ الذاكرة الآن على الهاتف", "#167B64") {
+                uiScope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        AmgaiRuntime.saveDeviceMemoryNow()
+                    }
+                    android.widget.Toast.makeText(
+                        this@MainActivity,
+                        result.second,
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                    renderCurrentTab()
+                }
+            })
+        })
+
         contentContainer.addView(makeCard("#131D31", "#24324D").apply {
             addView(sectionTitle("ملفات الخبرة المعزولة لكل لعبة"))
             val known = AmgaiRuntime.memoryStore.listKnownGames()
@@ -777,48 +821,158 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleChatCommand(raw: String, speakReply: Boolean) {
-        val cmd = raw.trim().lowercase(Locale.ROOT)
         chatHistory.add("أنت: $raw")
-        val reply = when {
-            cmd.contains("حقيقي") || cmd.contains("real game") || cmd.contains("genshin") -> {
+        val intent = conversationEngine.interpret(raw)
+        val reply = when (intent) {
+            ConversationIntent.START_REAL_GAME -> {
                 stopAutonomousPlay()
                 val (_, msg) = AmgaiRuntime.startRealGameLoop(selectedRealProfileId)
                 msg
             }
-            cmd.contains("ابدأ") || cmd.contains("شغل") || cmd.contains("start") -> {
+            ConversationIntent.START_SIMULATION -> {
                 startAutonomousPlay()
-                "تم بدء اللعب والاستكشاف داخل بيئة المحاكاة الآمنة."
+                "تم بدء اللعب والاستكشاف داخل بيئة المحاكاة."
             }
-            cmd.contains("توقف") || cmd.contains("ايقاف") || cmd.contains("إيقاف") || cmd.contains("stop") -> {
+            ConversationIntent.STOP -> {
                 stopAutonomousPlay()
                 AmgaiRuntime.stopRealGameLoop()
                 "تم إيقاف التشغيل وحفظ الأوزان ومعايرة الأزرار."
             }
-            cmd.contains("تشخيص") || cmd.contains("فحص") -> {
+            ConversationIntent.DIAGNOSTICS -> {
                 val issues = DiagnosticsEngine.runFullScan(this).filter { it.severity != "OK" }
                 if (issues.isEmpty()) "جميع الفحوصات الأساسية سليمة."
                 else "رُصدت ملاحظات: " + issues.joinToString(" | ") { it.title }
             }
-            cmd.contains("تطور") -> {
+            ConversationIntent.EVOLUTION -> {
                 currentTab = 1
                 renderCurrentTab()
                 "انتقلت إلى لوحة التطور التلقائي والذاكرة."
             }
-            cmd.contains("تطبيق") || cmd.contains("apk") -> {
+            ConversationIntent.DEVELOPMENT -> {
                 currentTab = 2
                 renderCurrentTab()
                 "انتقلت إلى محرك التطوير وبناء APK."
             }
-            else -> {
-                val st = AmgaiRuntime.status
-                "الحالة: ${if (st.isRealGameMode) "تحكم حقيقي" else if (st.isRunning) "محاكاة" else "متوقف"}، " +
-                    "المحرك ${if (st.engineReady) "جاهز" else "غير جاهز"}، " +
-                    "إيماءات ${st.realGesturesDispatched}، تدريب ${st.totalTrainSteps}، آخر فعل ${st.lastActionAr}."
-            }
+            ConversationIntent.CONTINUE -> conversationEngine.continueReply(AmgaiRuntime.status)
+            ConversationIntent.STATUS -> conversationEngine.contextualStatus(AmgaiRuntime.status)
+            ConversationIntent.HELP -> conversationEngine.helpText()
+            ConversationIntent.UNKNOWN -> conversationEngine.contextualStatus(AmgaiRuntime.status)
         }
         chatHistory.add("AMGAI: $reply")
         if (speakReply) voiceManager.speak(reply)
         if (currentTab == 4) renderCurrentTab()
+    }
+
+
+    private fun renderAccountTab() {
+        val emailInput = EditText(this).apply {
+            hint = "البريد الإلكتروني"
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        }
+        val passwordInput = EditText(this).apply {
+            hint = "كلمة المرور"
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val status = bodyText(
+            if (accountSync.isSignedIn) "الحساب الحالي: ${accountSync.currentEmail ?: "مسجّل الدخول"}"
+            else "لم يتم تسجيل الدخول. أنشئ حساب AMGAI أو سجّل الدخول بحساب موجود."
+        )
+
+        fun runAccountTask(task: suspend () -> String) {
+            status.text = "جارٍ تنفيذ العملية..."
+            uiScope.launch {
+                status.text = try {
+                    task()
+                } catch (error: Throwable) {
+                    "تعذر إكمال العملية: ${error.message ?: error.javaClass.simpleName}"
+                }
+            }
+        }
+
+        contentContainer.addView(makeCard("#131D31", "#38BDF8").apply {
+            addView(sectionTitle("حساب AMGAI والمزامنة"))
+            addView(bodyText(
+                "يُستخدم البريد لتسجيل الدخول فقط. كلمة المرور تُرسل مباشرة إلى Firebase Authentication ولا تُحفظ في التطبيق أو قاعدة البيانات. الذاكرة المحلية تعمل دون إنترنت."
+            ))
+            addView(emailInput)
+            addView(passwordInput)
+            addView(makeActionBtn("إنشاء حساب بالبريد الإلكتروني", "#0284C7") {
+                val email = emailInput.text.toString()
+                val password = passwordInput.text.toString()
+                runAccountTask {
+                    accountSync.register(email, password)
+                    "تم إنشاء الحساب وتسجيل الدخول."
+                }
+            })
+            addView(makeActionBtn("تسجيل الدخول", "#059669") {
+                val email = emailInput.text.toString()
+                val password = passwordInput.text.toString()
+                runAccountTask {
+                    accountSync.signIn(email, password)
+                    "تم تسجيل الدخول: ${accountSync.currentEmail ?: ""}"
+                }
+            })
+            addView(makeActionBtn("إرسال رابط إعادة تعيين كلمة المرور", "#4F46E5") {
+                val email = emailInput.text.toString()
+                runAccountTask {
+                    accountSync.sendPasswordReset(email)
+                    "إذا كان البريد مسجلاً، فسيصلك رابط إعادة تعيين كلمة المرور."
+                }
+            })
+            addView(status)
+        })
+
+        contentContainer.addView(makeCard("#131D31", "#10B981").apply {
+            addView(sectionTitle("النسخة السحابية عبر Firestore"))
+            addView(bodyText(
+                "تُقسّم نسخة الذاكرة إلى أجزاء صغيرة داخل Firestore، دون Firebase Storage أو خطة Blaze. المزامنة يدوية من هذه الأزرار، وتخضع لحصص Firestore المجانية. الحد الحالي للنسخة السحابية 10 MB."
+            ))
+            addView(makeActionBtn("رفع الذاكرة إلى Firestore", "#059669") {
+                runAccountTask {
+                    val bytes = accountSync.uploadMemorySnapshot()
+                    "اكتمل حفظ النسخة في Firestore (${bytes / 1024} KB)."
+                }
+            })
+            addView(makeActionBtn("تنزيل النسخة من Firestore", "#0284C7") {
+                runAccountTask {
+                    val bytes = accountSync.downloadMemorySnapshot()
+                    "تم تنزيل النسخة (${bytes / 1024} KB). أعد تشغيل التطبيق لتطبيق الاستعادة."
+                }
+            })
+        })
+
+        contentContainer.addView(makeCard("#131D31", "#F59E0B").apply {
+            addView(sectionTitle("النسخ الاحتياطي المحلي على الهاتف"))
+            addView(bodyText(
+                "تُحفظ نسخة ZIP داخل مساحة التطبيق الخاصة على الهاتف، ولا تحتاج إلى حساب أو إنترنت. الاستعادة تُجهّز أولاً ثم تُطبّق عند إعادة تشغيل التطبيق."
+            ))
+            addView(makeActionBtn("إنشاء نسخة احتياطية محلية الآن", "#B45309") {
+                runAccountTask {
+                    val bytes = accountSync.createLocalMemoryBackup()
+                    "تم حفظ النسخة محلياً (${bytes / 1024} KB)."
+                }
+            })
+            addView(makeActionBtn("تجهيز استعادة النسخة المحلية", "#92400E") {
+                runAccountTask {
+                    val bytes = accountSync.stageLocalMemoryRestore()
+                    "تم تجهيز النسخة المحلية (${bytes / 1024} KB). أعد تشغيل التطبيق لتطبيق الاستعادة."
+                }
+            })
+        })
+
+        if (accountSync.isSignedIn) {
+            contentContainer.addView(makeCard("#131D31", "#475569").apply {
+                addView(makeActionBtn("تسجيل الخروج", "#475569") {
+                    accountSync.signOut()
+                    status.text = "تم تسجيل الخروج. ستبقى بيانات الهاتف المحلية كما هي."
+                    renderCurrentTab()
+                })
+            })
+        }
     }
 
     private fun renderDiagnosticsTab() {

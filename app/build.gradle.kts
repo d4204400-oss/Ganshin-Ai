@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("com.google.gms.google-services")
 }
 
 android {
@@ -38,7 +39,8 @@ android {
             )
         }
         debug {
-            applicationIdSuffix = ".debug"
+            // Use the Firebase-registered application ID for debug builds too.
+            // A separate .debug package would require registering another Firebase Android app.
             isDebuggable = true
         }
     }
@@ -70,9 +72,18 @@ dependencies {
     implementation(project(":dev-engine"))
 
     implementation("androidx.core:core-ktx:1.13.1")
+    // Bundled Latin OCR model: available immediately and usable without a model download.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
+
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-auth-ktx")
+    implementation("com.google.firebase:firebase-firestore-ktx")
 
     testImplementation("junit:junit:4.13.2")
+    // Provide a real org.json implementation in local JVM tests (Android stubs throw "not mocked").
+    testImplementation("org.json:json:20240303")
 }

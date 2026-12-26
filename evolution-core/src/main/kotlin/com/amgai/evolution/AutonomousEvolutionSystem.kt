@@ -11,6 +11,7 @@ import com.amgai.gamecore.SceneAnalyzer
 import java.io.File
 import java.util.Locale
 import kotlin.random.Random
+import kotlin.math.tanh
 
 data class EvalMetrics(
     val gameId: String,
@@ -53,6 +54,59 @@ class AutonomousEvolutionSystem(
     private val evoLog = File(checkpointsDir.apply { mkdirs() }, "evolution_log.tsv")
     private val history = mutableListOf<EvolutionGenerationResult>()
     private var generationCounter = restoreState()
+
+    // Small per-game/action windows turn live curiosity and observed transitions into
+    // persistent behavioral adaptation without a fixed task score or candidate gate.
+    private data class LiveActionWindow(var samples: Int = 0, var signalSum: Double = 0.0)
+    private val liveActionWindows = mutableMapOf<Pair<String, ActionType>, LiveActionWindow>()
+
+    /**
+     * Learns from real gameplay outcomes. This changes only the game's behavioral prior;
+     * online network training remains owned by RealGameController under networkLock.
+     * The signal is relative curiosity/novelty and observed state change, not task completion.
+     */
+    @Synchronized
+    fun observeRealGameplay(
+        gameId: String,
+        action: ActionType,
+        intrinsicReward: Float,
+        noveltyScore: Float,
+        stateChanged: Boolean,
+        sceneEventSignal: Float = 0f
+    ): Float {
+        if (!intrinsicReward.isFinite() || !noveltyScore.isFinite() ||
+            !sceneEventSignal.isFinite()
+        ) return 0f
+        val key = gameId to action
+        val window = liveActionWindows.getOrPut(key) {
+            val prior = memoryStore.actionOutcomePriorSignal(gameId, action.name)
+            if (prior == null) LiveActionWindow()
+            else LiveActionWindow(samples = 2, signalSum = prior.toDouble() * 2.0)
+        }
+        // Two bounded pseudo-observations seed each window from persisted history;
+        // fresh gameplay still supplies the remaining evidence before adaptation.
+        // A scene transition is weak action-linked evidence, not proof of task success.
+        // Keep its influence small and bounded so visual misclassification cannot dominate.
+        val signal = intrinsicReward.toDouble() +
+            noveltyScore.coerceIn(0f, 1f).toDouble() * 0.5 +
+            sceneEventSignal.coerceIn(-0.10f, 0.15f).toDouble() +
+            if (stateChanged) 0.15 else -0.10
+        window.samples++
+        window.signalSum += signal
+        if (window.samples < 8) return 0f
+
+        val averageSignal = window.signalSum / window.samples
+        val delta = (tanh(averageSignal) * 0.008).toFloat().coerceIn(-0.008f, 0.008f)
+        liveActionWindows.remove(key)
+        if (kotlin.math.abs(delta) < 0.001f) return 0f
+        memoryStore.adaptPolicyBias(
+            gameId = gameId,
+            action = action,
+            delta = delta,
+            reason = "live_curiosity_novelty_adaptation"
+        )
+        return delta
+    }
 
     private fun restoreState(): Int {
         var maxGen = 0
@@ -140,6 +194,10 @@ class AutonomousEvolutionSystem(
         var intSum = 0.0
         var steps = 0
         val cap = maxStepsOverride ?: 160
+        require(cap > 0) { "Episode step limit must be positive." }
+        require(curiosityScale.isFinite() && curiosityScale >= 0f) {
+            "Curiosity scale must be finite and non-negative."
+        }
 
         while (!stepOut.done && steps < cap) {
             val analysis = analyzer.analyze(stepOut.frame, stepOut.telemetry)
@@ -171,7 +229,16 @@ class AutonomousEvolutionSystem(
                     intrinsicReward = intrinsic,
                     done = nextStep.done,
                     nextObs = nextAnalysis.observation,
-                    hiddenIn = hidden
+                    hiddenIn = hidden,
+                    behaviorProbs = act.probs.copyOf(),
+                    policyTemperature = act.temperature,
+                    continuousControlActive = act.action in setOf(
+                        ActionType.MOVE_NORTH, ActionType.MOVE_SOUTH,
+                        ActionType.MOVE_WEST, ActionType.MOVE_EAST,
+                        ActionType.CLIMB_VAULT, ActionType.EXPLORE_BURST,
+                        ActionType.CAM_LEFT, ActionType.CAM_RIGHT,
+                        ActionType.CAM_UP, ActionType.CAM_DOWN
+                    )
                 )
             )
 
@@ -185,12 +252,11 @@ class AutonomousEvolutionSystem(
         var loss = 0.0
         var wDelta = 0.0
         val learningType = if (train && trajectory.isNotEmpty()) {
-            // Train in mini-chunks for crisp temporal gradients
-            val chunkRes = trajectory.chunked(32).map { chunk ->
-                network.trainOnTrajectory(chunk)
-            }
-            loss = chunkRes.map { it.totalLoss }.average()
-            wDelta = chunkRes.sumOf { it.weightL2Delta }
+            // Preserve the complete episode's temporal credit assignment.
+            // Splitting here would reset GAE and recurrent-gradient carry at every chunk boundary.
+            val trainResult = network.trainOnTrajectory(trajectory)
+            loss = trainResult.totalLoss
+            wDelta = trainResult.weightL2Delta
             LearningEventType.WEIGHT_TRAINING
         } else {
             LearningEventType.EXPERIENCE_STORAGE
@@ -235,6 +301,8 @@ class AutonomousEvolutionSystem(
         seeds: List<Long> = listOf(101L, 202L, 303L),
         actionBiasOverrides: Map<String, FloatArray>? = null
     ): List<EvalMetrics> {
+        require(envFactories.isNotEmpty()) { "At least one game environment is required." }
+        require(seeds.isNotEmpty()) { "At least one evaluation seed is required." }
         val results = mutableListOf<EvalMetrics>()
         for (factory in envFactories) {
             var rSum = 0.0
@@ -321,6 +389,14 @@ class AutonomousEvolutionSystem(
         allowCandidateTraining: Boolean = true,
         maxPerGameRegression: Double = 15.0
     ): EvolutionGenerationResult {
+        require(envFactories.isNotEmpty()) { "At least one game environment is required for evolution." }
+        require(evalSeeds.isNotEmpty()) { "At least one evaluation seed is required for evolution." }
+        require(mutationStd.isFinite() && mutationStd >= 0f) {
+            "Mutation standard deviation must be finite and non-negative."
+        }
+        require(maxPerGameRegression.isFinite() && maxPerGameRegression >= 0.0) {
+            "Maximum per-game regression must be finite and non-negative."
+        }
         generationCounter++
         val backupSnap = activeNetwork.deepCopy("backup-pre-gen-$generationCounter")
         val baselineBestFile = File(checkpointsDir, "amgai_baseline_best.bin")
@@ -381,10 +457,18 @@ class AutonomousEvolutionSystem(
         val note: String
         if (promoted) {
             candidate.generationTag = "gen-$generationCounter-promoted"
-            activeNetwork.restoreFrom(candidate)
             val ckpt = File(checkpointsDir, "amgai_gen_${generationCounter}.bin")
-            CheckpointIO.save(activeNetwork, ckpt)
-            CheckpointIO.save(activeNetwork, baselineBestFile)
+            try {
+                // Make both durable checkpoint copies before replacing the live model.
+                // A disk failure must never leave an uncheckpointed candidate active.
+                CheckpointIO.save(candidate, ckpt)
+                CheckpointIO.save(candidate, baselineBestFile)
+            } catch (saveError: Throwable) {
+                ckpt.delete()
+                activeNetwork.restoreFrom(backupSnap)
+                throw saveError
+            }
+            activeNetwork.restoreFrom(candidate)
             savedPath = ckpt.absolutePath
 
             // Commit candidate training episodes into long-term memory only after promotion is verified

@@ -93,7 +93,15 @@ enum class ActionType(val index: Int, val labelAr: String) {
     DODGE_DASH(12, "تفادي/اندفاع"),
     INTERACT(13, "تفاعل/جمع"),
     HEAL_USE(14, "علاج/استخدام"),
-    EXPLORE_BURST(15, "استكشاف حر");
+    EXPLORE_BURST(15, "استكشاف حر"),
+    // Appended indices preserve the meaning of all 16 actions in existing checkpoints.
+    ATTACK_NORMAL(16, "هجوم عادي"),
+    ELEMENTAL_SKILL(17, "مهارة عنصرية"),
+    ELEMENTAL_BURST(18, "انفجار عنصري"),
+    SWITCH_CHARACTER_1(19, "تبديل إلى الشخصية الأولى"),
+    SWITCH_CHARACTER_2(20, "تبديل إلى الشخصية الثانية"),
+    SWITCH_CHARACTER_3(21, "تبديل إلى الشخصية الثالثة"),
+    SWITCH_CHARACTER_4(22, "تبديل إلى الشخصية الرابعة");
 
     companion object {
         val COUNT = entries.size
@@ -116,6 +124,22 @@ data class AmgaiConfig(
     val continuousActionDim: Int = 4,
     val version: String = "amgai-v1.0"
 ) {
+    init {
+        require(gridH >= 3 && gridW >= 3) {
+            "Visual grid dimensions must be at least 3x3 for convolution and pooling."
+        }
+        require(gridChannels == 6 && convOutChannels > 0) {
+            "The current scene encoder requires exactly six visual channels."
+        }
+        require(telemetryDim == 16 && latentDim > 0 && hiddenDim > 0) {
+            "The current scene telemetry encoder requires 16 features."
+        }
+        require(actionCount in 1..ActionType.COUNT && continuousActionDim >= 4) {
+            "The current game controller requires supported discrete actions and four continuous controls."
+        }
+        require(version.isNotBlank()) { "Model version must not be blank." }
+    }
+
     val convOutH: Int get() = (gridH + 2 - 3) / 2 + 1
     val convOutW: Int get() = (gridW + 2 - 3) / 2 + 1
     val poolOutH: Int get() = convOutH / 2

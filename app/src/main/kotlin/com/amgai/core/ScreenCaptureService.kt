@@ -16,6 +16,7 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.amgai.gamecore.FrameBuffer
@@ -69,6 +70,11 @@ class ScreenCaptureService : Service() {
     private var imageReader: ImageReader? = null
     private var handlerThread: HandlerThread? = null
     private var projectionCallback: MediaProjection.Callback? = null
+    private var lastCapturedAtElapsedMs: Long = 0L
+    @Volatile
+    private var captureGeneration: Long = 0L
+    private val captureStateLock = Any()
+    private val minimumCaptureIntervalMs = 100L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -130,14 +136,17 @@ class ScreenCaptureService : Service() {
         val dm = resources.displayMetrics
         val dw = dm.widthPixels.coerceAtLeast(1)
         val dh = dm.heightPixels.coerceAtLeast(1)
-        val maxDim = 192f
+        // Keep enough source detail for bundled on-device OCR; SceneAnalyzer still reduces
+        // the image to its fixed network grid, so checkpoint dimensions remain unchanged.
+        val maxDim = 640f
         val scale = maxDim / maxOf(dw, dh).toFloat()
         // Keep even dimensions >= 64 preserving screen aspect ratio for accurate normalized coordinates
-        val w = (((dw * scale).toInt() / 2) * 2).coerceIn(64, 192)
-        val h = (((dh * scale).toInt() / 2) * 2).coerceIn(64, 192)
+        val w = (((dw * scale).toInt() / 2) * 2).coerceIn(64, 640)
+        val h = (((dh * scale).toInt() / 2) * 2).coerceIn(64, 640)
         return w to h
     }
 
+    @Synchronized
     private fun startCapture(resultCode: Int, data: Intent) {
         try {
             val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -151,8 +160,13 @@ class ScreenCaptureService : Service() {
                 return
             }
             projection = proj
+            val captureToken = synchronized(captureStateLock) {
+                captureGeneration++
+                captureGeneration
+            }
             lastError = null
             framesCapturedCount = 0L
+            lastCapturedAtElapsedMs = 0L
 
             val (capW, capH) = computeCaptureSize()
             val thread = HandlerThread("AmgaiScreenCap").apply { start() }
@@ -175,6 +189,14 @@ class ScreenCaptureService : Service() {
             reader.setOnImageAvailableListener({ ir ->
                 val img = ir.acquireLatestImage() ?: return@setOnImageAvailableListener
                 try {
+                    if (captureToken != captureGeneration) return@setOnImageAvailableListener
+                    // Keep the newest frame while bounding per-frame IntArray allocation and
+                    // conversion work on mid-range phones. Skipped Image objects are still closed.
+                    val captureNow = SystemClock.elapsedRealtime()
+                    if (captureNow - lastCapturedAtElapsedMs < minimumCaptureIntervalMs) {
+                        return@setOnImageAvailableListener
+                    }
+                    lastCapturedAtElapsedMs = captureNow
                     val plane = img.planes[0]
                     val buf = plane.buffer
                     val pixelStride = plane.pixelStride
@@ -195,36 +217,55 @@ class ScreenCaptureService : Service() {
                             }
                         }
                     }
-                    latestFrame = FrameBuffer(capW, capH, out)
-                    latestFrameTimestampMs = System.currentTimeMillis()
-                    framesCapturedCount++
-                    AmgaiRuntime.screenCaptureActive = true
-                    AmgaiRuntime.lastFramePixels = out
-                    AmgaiRuntime.lastFrameWidth = capW
-                    AmgaiRuntime.lastFrameHeight = capH
-                    if (!AmgaiRuntime.status.isAnalyzingScene) {
-                        AmgaiRuntime.updateStatus { it.copy(isAnalyzingScene = true) }
+                    val published = synchronized(captureStateLock) {
+                        if (captureToken != captureGeneration) {
+                            false
+                        } else {
+                            latestFrame = FrameBuffer(capW, capH, out)
+                            latestFrameTimestampMs = System.currentTimeMillis()
+                            framesCapturedCount++
+                            AmgaiRuntime.screenCaptureActive = true
+                            AmgaiRuntime.lastFramePixels = out
+                            AmgaiRuntime.lastFrameWidth = capW
+                            AmgaiRuntime.lastFrameHeight = capH
+                            true
+                        }
+                    }
+                    if (published) {
+                        // Teardown may invalidate this generation immediately after frame
+                        // publication. Recheck while holding the same lock so a late
+                        // callback cannot turn the UI back to "analyzing" after stop.
+                        synchronized(captureStateLock) {
+                            if (captureToken == captureGeneration &&
+                                !AmgaiRuntime.status.isAnalyzingScene
+                            ) {
+                                AmgaiRuntime.updateStatus { it.copy(isAnalyzingScene = true) }
+                            }
+                        }
                     }
                 } finally {
                     img.close()
                 }
             }, handler)
 
+            // Reset status before creating the display: its listener may publish the
+            // first frame immediately, and must not be overwritten by a later reset.
+            AmgaiRuntime.screenCaptureActive = false
+            AmgaiRuntime.updateStatus { st ->
+                val clearProblem = AmgaiRuntime.lastModelLoadError == null
+                st.copy(
+                    isAnalyzingScene = false,
+                    realLoopHint = "بانتظار أول إطار صالح من الشاشة…",
+                    hasProblem = if (clearProblem) false else st.hasProblem,
+                    problemMessage = if (clearProblem) "" else st.problemMessage
+                )
+            }
             virtualDisplay = proj.createVirtualDisplay(
                 "AmgaiVisionCapture",
                 capW, capH, resources.displayMetrics.densityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                 reader.surface, null, handler
             )
-            AmgaiRuntime.screenCaptureActive = true
-            AmgaiRuntime.updateStatus { st ->
-                val clearProblem = AmgaiRuntime.lastModelLoadError == null
-                st.copy(
-                    isAnalyzingScene = true,
-                    hasProblem = if (clearProblem) false else st.hasProblem,
-                    problemMessage = if (clearProblem) "" else st.problemMessage
-                )
-            }
         } catch (t: Throwable) {
             lastError = "خطأ أثناء إعداد التقاط الشاشة: ${t.message}"
             AmgaiRuntime.screenCaptureActive = false
@@ -236,10 +277,19 @@ class ScreenCaptureService : Service() {
         }
     }
 
+    @Synchronized
     private fun stopCaptureResources() {
-        AmgaiRuntime.screenCaptureActive = false
-        latestFrame = null
-        latestFrameTimestampMs = 0L
+        // Invalidate the active listener before releasing resources. A callback already
+        // converting an image must not republish a frame after capture has stopped.
+        synchronized(captureStateLock) {
+            captureGeneration++
+            AmgaiRuntime.screenCaptureActive = false
+            AmgaiRuntime.lastFramePixels = null
+            AmgaiRuntime.lastFrameWidth = 0
+            AmgaiRuntime.lastFrameHeight = 0
+            latestFrame = null
+            latestFrameTimestampMs = 0L
+        }
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
         runCatching { imageReader?.close() }

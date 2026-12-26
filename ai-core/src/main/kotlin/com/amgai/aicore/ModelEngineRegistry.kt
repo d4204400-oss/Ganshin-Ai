@@ -48,6 +48,7 @@ object ModelEngineRegistry {
         estimatedRamMb: Int = 24,
         factory: () -> AmgaiNetwork
     ): AmgaiNetwork {
+        require(estimatedRamMb >= 0) { "Estimated core RAM must be non-negative." }
         synchronized(lock) {
             coreNetwork?.let { existing ->
                 blockedDuplicates.computeIfAbsent(CORE_ENGINE_ID) { AtomicInteger(0) }.incrementAndGet()
@@ -84,14 +85,29 @@ object ModelEngineRegistry {
         maxBudgetMb: Int = 4096,
         factory: () -> T
     ): T {
+        require(engineId.isNotBlank() && engineId != CORE_ENGINE_ID) {
+            "Optional engine ID must be non-blank and must not replace the core engine."
+        }
+        require(estimatedRamMb >= 0) { "Estimated engine RAM must be non-negative." }
+        require(maxBudgetMb > 0) { "Memory budget must be positive." }
         synchronized(lock) {
             optionalInstances[engineId]?.let { existing ->
                 blockedDuplicates.computeIfAbsent(engineId) { AtomicInteger(0) }.incrementAndGet()
                 return existing as T
             }
-            val currentRam = totalEstimatedRamMb()
-            if (currentRam + estimatedRamMb > maxBudgetMb) {
-                val msg = "Memory budget exceeded for $engineId: ${currentRam + estimatedRamMb}MB > ${maxBudgetMb}MB"
+            val budgetRam = maxBudgetMb.toLong()
+            // Stop accumulating once the budget is exceeded; this avoids unbounded sums
+            // and keeps the comparison safe even if the registry contains many entries.
+            val currentRam = ramEstimates.values.fold(0L) { total, estimate ->
+                (total + estimate.toLong().coerceAtLeast(0L)).coerceAtMost(budgetRam + 1L)
+            }
+            val requestedRam = estimatedRamMb.toLong()
+            val requestedExceedsBudget = requestedRam > budgetRam
+            val combinedExceedsBudget =
+                requestedExceedsBudget || currentRam > budgetRam - requestedRam
+            if (combinedExceedsBudget) {
+                val reportedTotal = currentRam + requestedRam
+                val msg = "Memory budget exceeded for $engineId: ${reportedTotal}MB > ${maxBudgetMb}MB"
                 errors[engineId] = msg
                 states[engineId] = EngineState.ERROR
                 throw IllegalStateException(msg)
@@ -132,11 +148,13 @@ object ModelEngineRegistry {
             coreNetwork = null
             ramEstimates[CORE_ENGINE_ID] = 0
             states[CORE_ENGINE_ID] = EngineState.UNLOADED
+            errors.remove(CORE_ENGINE_ID)
             return had
         }
     }
 
-    fun totalEstimatedRamMb(): Int = ramEstimates.values.sum()
+    fun totalEstimatedRamMb(): Int =
+        ramEstimates.values.sumOf { it.toLong().coerceAtLeast(0L) }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
     fun snapshot(): List<EngineSlot> {
         val ids = (states.keys + setOf(CORE_ENGINE_ID, OPTIONAL_QWEN3_VL_ID)).toSortedSet()

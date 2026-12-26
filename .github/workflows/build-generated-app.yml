@@ -1,0 +1,167 @@
+name: Build generated Android app
+
+on:
+  workflow_dispatch:
+    inputs:
+      archive_path:
+        description: "Repository path to the ZIP exported by AMGAI (inside generated-apps-archives/)"
+        required: true
+        type: string
+      artifact_name:
+        description: "Name for the downloadable APK artifact"
+        required: true
+        default: "generated-android-apk"
+        type: string
+      signed_release:
+        description: "Build and sign a release APK using repository Actions secrets"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build-generated-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Safely unpack exported project
+        id: project
+        shell: bash
+        env:
+          ARCHIVE_PATH: ${{ inputs.archive_path }}
+        run: |
+          set -euo pipefail
+          [[ "$ARCHIVE_PATH" =~ ^generated-apps-archives/[A-Za-z0-9._/-]+\.zip$ ]] || { echo "Archive must be a ZIP inside generated-apps-archives/"; exit 1; }
+          [[ "$ARCHIVE_PATH" != *"/../"* && "$ARCHIVE_PATH" != */.. ]] || { echo "Path traversal is not allowed"; exit 1; }
+          test -s "$ARCHIVE_PATH"
+          DEST="$RUNNER_TEMP/amgai-generated-project"
+          mkdir -p "$DEST"
+          python3 - "$ARCHIVE_PATH" "$DEST" <<'PY'
+          import os, pathlib, stat, sys, zipfile
+          archive, destination = sys.argv[1], pathlib.Path(sys.argv[2]).resolve()
+          with zipfile.ZipFile(archive) as zf:
+              for info in zf.infolist():
+                  name = pathlib.PurePosixPath(info.filename)
+                  mode = info.external_attr >> 16
+                  if name.is_absolute() or ".." in name.parts or stat.S_ISLNK(mode):
+                      raise SystemExit("Unsafe path or symlink in project archive")
+                  target = (destination / pathlib.Path(*name.parts)).resolve()
+                  if destination not in target.parents and target != destination:
+                      raise SystemExit("Archive entry escapes destination")
+              zf.extractall(destination)
+          PY
+          test -f "$DEST/settings.gradle"
+          test -f "$DEST/build.gradle"
+          test -f "$DEST/app/build.gradle"
+          echo "path=$DEST" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-34 build-tools;34.0.0
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build APK
+        id: build
+        shell: bash
+        env:
+          SIGNED_RELEASE: ${{ inputs.signed_release }}
+        run: |
+          set -euo pipefail
+          PROJECT="${{ steps.project.outputs.path }}"
+          if [[ "$SIGNED_RELEASE" == "true" ]]; then
+            gradle --no-daemon -p "$PROJECT" assembleRelease --stacktrace
+            APK="$PROJECT/app/build/outputs/apk/release/app-release-unsigned.apk"
+            test -s "$APK"
+            echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
+          else
+            gradle --no-daemon -p "$PROJECT" assembleDebug --stacktrace
+            APK="$PROJECT/app/build/outputs/apk/debug/app-debug.apk"
+            test -s "$APK"
+            echo "apk_path=$APK" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload unsigned release for isolated signing
+        if: ${{ inputs.signed_release }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: amgai-unsigned-release
+          path: ${{ steps.build.outputs.apk_path }}
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload debug APK
+        if: ${{ !inputs.signed_release }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: ${{ steps.build.outputs.apk_path }}
+          if-no-files-found: error
+          retention-days: 30
+
+  sign-generated-app:
+    if: ${{ inputs.signed_release }}
+    needs: build-generated-app
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download unsigned APK
+        uses: actions/download-artifact@v4
+        with:
+          name: amgai-unsigned-release
+          path: ${{ runner.temp }}/amgai-unsigned
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: build-tools;34.0.0
+
+      - name: Sign and verify APK
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.AMGAI_RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.AMGAI_RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.AMGAI_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.AMGAI_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]] || {
+            echo "Signed release requested, but one or more AMGAI_RELEASE_* repository secrets are missing."
+            exit 1
+          }
+          umask 077
+          KEYSTORE="$RUNNER_TEMP/amgai-release-signing.jks"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          UNSIGNED_APK="$RUNNER_TEMP/amgai-unsigned/app-release-unsigned.apk"
+          test -s "$UNSIGNED_APK"
+          SIGNED_APK="$RUNNER_TEMP/app-release-signed.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out "$SIGNED_APK" "$UNSIGNED_APK"
+          "$APKSIGNER" verify --verbose "$SIGNED_APK"
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: ${{ runner.temp }}/app-release-signed.apk
+          if-no-files-found: error
+          retention-days: 30

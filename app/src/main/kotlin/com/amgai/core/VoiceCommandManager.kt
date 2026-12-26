@@ -21,12 +21,14 @@ class VoiceCommandManager(
     private var tts: TextToSpeech? = TextToSpeech(context, this)
     private var ttsReady = false
     private var recognizer: SpeechRecognizer? = null
+    private var recognitionSession = 0
 
     override fun onInit(status: Int) {
+        val engine = tts ?: return
         if (status == TextToSpeech.SUCCESS) {
-            val res = tts?.setLanguage(Locale("ar"))
+            val res = engine.setLanguage(Locale("ar"))
             if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                tts?.language = Locale.US
+                engine.language = Locale.US
             }
             ttsReady = true
         }
@@ -43,20 +45,28 @@ class VoiceCommandManager(
             onStatusMessage("التعرف الصوتي غير متوفر على هذا الجهاز حالياً — يمكنك كتابة الأمر مباشرة في المحادثة.")
             return
         }
-        recognizer?.destroy()
+        stopListening()
+        val session = ++recognitionSession
         recognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
             setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) = onStatusMessage("أستمع الآن...")
+                override fun onReadyForSpeech(params: Bundle?) {
+                    if (session == recognitionSession) onStatusMessage("أستمع الآن...")
+                }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() = onStatusMessage("جارٍ معالجة الأمر...")
-                override fun onError(error: Int) = onStatusMessage("تعذر التقاط الصوت (رمز $error).")
-                override fun onResults(results: Bundle?) {
-                    val best = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    if (!best.isNullOrBlank()) {
-                        onCommandText(best)
+                override fun onEndOfSpeech() {
+                    if (session == recognitionSession) onStatusMessage("جارٍ معالجة الأمر...")
+                }
+                override fun onError(error: Int) {
+                    if (session == recognitionSession) {
+                        onStatusMessage("تعذر التقاط الصوت (رمز $error).")
                     }
+                }
+                override fun onResults(results: Bundle?) {
+                    if (session != recognitionSession) return
+                    val best = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    if (!best.isNullOrBlank()) onCommandText(best)
                 }
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -68,12 +78,30 @@ class VoiceCommandManager(
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
         runCatching { recognizer?.startListening(intent) }
-            .onFailure { onStatusMessage("تعذر تشغيل الميكروفون: ${it.message}") }
+            .onFailure {
+                if (session == recognitionSession) {
+                    onStatusMessage("تعذر تشغيل الميكروفون: ${it.message}")
+                }
+            }
+    }
+
+    fun stopListening() {
+        // Invalidate callbacks before cancellation/destruction; Android may
+        // deliver a queued result after cancel() has returned.
+        recognitionSession += 1
+        val activeRecognizer = recognizer
+        recognizer = null
+        if (activeRecognizer != null) {
+            runCatching { activeRecognizer.cancel() }
+            runCatching { activeRecognizer.destroy() }
+        }
     }
 
     fun release() {
-        recognizer?.destroy()
+        stopListening()
+        ttsReady = false
         tts?.stop()
         tts?.shutdown()
+        tts = null
     }
 }
