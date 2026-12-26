@@ -60,7 +60,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
         val ids = spec.screens.map { it.id }.toSet()
         require(spec.screens.all { it.id.matches(Regex("[a-fA-F0-9]{1,64}")) })
         require(spec.screens.all { it.visibleLabels.size <= 20 })
-        require(spec.screens.all { screen -> screen.controls.size <= 20 && screen.controls.all { it.kind in setOf("BUTTON", "NAVIGATION", "INPUT_FIELD", "CHECKBOX", "SWITCH", "SELECT_FIELD") } })
+        require(spec.screens.all { screen -> screen.controls.size <= 20 && screen.controls.all { it.kind in setOf("BUTTON", "NAVIGATION", "INPUT_FIELD", "CHECKBOX", "SWITCH", "SELECT_FIELD", "LIST_ITEM") } })
         require(spec.transitions.size <= 200)
         require(spec.transitions.all { it.fromScreenId in ids && it.toScreenId in ids })
         require(engine.workspacePermissions.isInsideWorkspace(targetDir))
@@ -127,6 +127,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                 private final ArrayList<Switch> switches = new ArrayList<>();
                 private final ArrayList<Spinner> selectors = new ArrayList<>();
                 private LinearLayout localItems;
+                private String selectedListItem = "";
                 private final ArrayList<String> savedItems = new ArrayList<>();
                 @Override public void onCreate(Bundle state) {
                     super.onCreate(state);
@@ -141,6 +142,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                     checkBoxes.clear();
                     switches.clear();
                     selectors.clear();
+                    selectedListItem = "";
                     Screen screen = screens[index];
                     ScrollView scroll = new ScrollView(this);
                     LinearLayout page = new LinearLayout(this);
@@ -165,7 +167,18 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                         page.addView(item);
                     }
                     for (Control control : screen.controls) {
-                        if ("SELECT_FIELD".equals(control.kind)) {
+                        if ("LIST_ITEM".equals(control.kind)) {
+                            TextView observedItem = new TextView(this);
+                            observedItem.setText("• " + control.label);
+                            observedItem.setTextColor(Color.WHITE);
+                            observedItem.setPadding(16, 16, 16, 16);
+                            observedItem.setClickable(true);
+                            observedItem.setOnClickListener(v -> {
+                                selectedListItem = control.label;
+                                Toast.makeText(this, "تم اختيار العنصر المرئي: " + control.label, Toast.LENGTH_SHORT).show();
+                            });
+                            page.addView(observedItem);
+                        } else if ("SELECT_FIELD".equals(control.kind)) {
                             Spinner selector = new Spinner(this);
                             String[] choices = new String[]{control.label, "خيار 1", "خيار 2"};
                             ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, choices);
@@ -254,6 +267,9 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                             if (values.length() > 0) values.append(" | ");
                             values.append(checkBox.getText().toString());
                         }
+                    }
+                    if (!selectedListItem.isEmpty()) {
+                        values.append(selectedListItem);
                     }
                     for (Spinner selector : selectors) {
                         Object selected = selector.getSelectedItem();
