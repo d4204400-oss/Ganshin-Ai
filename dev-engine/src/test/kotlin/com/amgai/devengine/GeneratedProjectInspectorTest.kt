@@ -52,4 +52,29 @@ class GeneratedProjectInspectorTest {
         assertTrue(report.errors.any { it.contains("permissions") })
         workspace.deleteRecursively()
     }
+
+    @Test
+    fun rejectsManifestWithoutMainLauncherEntryPoint() {
+        val workspace = Files.createTempDirectory("amgai-inspector-launcher").toFile()
+        val engine = AutonomousDevEngine(workspace)
+        val project = FunctionalPrototypeGenerator(engine).generate(
+            FunctionalAppSpec(
+                projectName = "NoLauncherSample",
+                packageName = "com.amgai.inspected.nolauncher",
+                appTitle = "Sample",
+                screens = listOf(FunctionalScreenSpec("a", "Home", "Main screen"))
+            )
+        )
+        val manifest = java.io.File(project.rootDir, "app/src/main/AndroidManifest.xml")
+        manifest.writeText(manifest.readText().replace(
+            "android.intent.category.LAUNCHER",
+            "android.intent.category.DEFAULT"
+        ))
+
+        val report = GeneratedProjectInspector(engine.workspacePermissions).inspect(project)
+
+        assertFalse(report.valid)
+        assertTrue(report.errors.any { it.contains("MAIN/LAUNCHER") })
+        workspace.deleteRecursively()
+    }
 }
