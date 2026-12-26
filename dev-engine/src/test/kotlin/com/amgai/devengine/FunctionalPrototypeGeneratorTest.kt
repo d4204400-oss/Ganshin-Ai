@@ -45,7 +45,7 @@ class FunctionalPrototypeGeneratorTest {
         assertTrue(source.contains("renderLocalItems(entered)"))
         assertTrue(source.contains("بيانات النموذج المحلي"))
         assertTrue(source.contains("serialized.append((char) 10)"))
-        assertTrue(source.contains("item.replace(String.valueOf((char) 10), \" ")"))
+        assertTrue(source.contains("item.replace(String.valueOf((char) 10), \\" \\")"))
         assertFalse(source.contains("original.package"))
         workspace.deleteRecursively()
     }
