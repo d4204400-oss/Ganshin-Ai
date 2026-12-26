@@ -131,7 +131,7 @@ internal object GenshinReferenceSync {
         }
     }
 
-    private fun parseTypeNames(payload: String): Set<String> {
+    internal fun parseTypeNames(payload: String): Set<String> {
         val names = linkedSetOf<String>()
         val trimmed = payload.trim()
         if (trimmed.startsWith("[")) {
@@ -157,7 +157,7 @@ internal object GenshinReferenceSync {
         return names
     }
 
-    private fun parseEntries(type: String, payload: String, endpoint: String): List<GenshinKnowledgeEntry> {
+    internal fun parseEntries(type: String, payload: String, endpoint: String): List<GenshinKnowledgeEntry> {
         val domain = allowedDomains[type] ?: return emptyList()
         val result = mutableListOf<GenshinKnowledgeEntry>()
         val trimmed = payload.trim()
