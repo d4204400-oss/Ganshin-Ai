@@ -231,8 +231,17 @@ class ScreenCaptureService : Service() {
                             true
                         }
                     }
-                    if (published && !AmgaiRuntime.status.isAnalyzingScene) {
-                        AmgaiRuntime.updateStatus { it.copy(isAnalyzingScene = true) }
+                    if (published) {
+                        // Teardown may invalidate this generation immediately after frame
+                        // publication. Recheck while holding the same lock so a late
+                        // callback cannot turn the UI back to "analyzing" after stop.
+                        synchronized(captureStateLock) {
+                            if (captureToken == captureGeneration &&
+                                !AmgaiRuntime.status.isAnalyzingScene
+                            ) {
+                                AmgaiRuntime.updateStatus { it.copy(isAnalyzingScene = true) }
+                            }
+                        }
                     }
                 } finally {
                     img.close()
