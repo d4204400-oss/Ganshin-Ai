@@ -101,6 +101,19 @@ class VisibleUiAnalyzerTest {
     }
 
     @Test
+    fun recognizesExplicitMultilineInputPrompts() {
+        val labels = listOf("Write a comment", "Enter description", "Type your message", "اكتب تعليقاً", "أدخل وصفاً")
+        val snapshot = VisibleUiAnalyzer.analyze(
+            packageId = "example.app",
+            frameWidth = 1000,
+            frameHeight = 2000,
+            recognized = labels.map { line(it) }
+        )
+        assertEquals(labels.size, snapshot.elements.size)
+        assertTrue(snapshot.elements.all { it.kind == VisibleElementKind.MULTILINE_INPUT })
+    }
+
+    @Test
     fun excludesLikelyPersonalAndDynamicValues() {
         val snapshot = VisibleUiAnalyzer.analyze(
             packageId = "example.app",
