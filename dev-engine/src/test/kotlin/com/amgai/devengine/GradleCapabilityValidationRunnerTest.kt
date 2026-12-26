@@ -34,12 +34,19 @@ exit 0
             assertEquals(0, evidence.failureCount)
             assertTrue(evidence.passed)
 
-            val manager = CapabilityEvolutionManager(workspace, WorkspacePermissions(workspace))
-            manager.propose("workspace.runner.verified", "Runner-backed activation", CapabilityScope.WORKSPACE_INTERNAL)
-            assertEquals(
-                CapabilityProposalState.ACTIVE,
-                manager.activate("workspace.runner.verified", evidence).state
+            val engine = AutonomousDevEngine(workspace)
+            engine.proposeCapabilityForGap(
+                "workspace.runner.verified",
+                "Runner-backed activation",
+                CapabilityScope.WORKSPACE_INTERNAL
             )
+            val proposal = engine.validateAndActivateCapability(
+                "workspace.runner.verified",
+                project,
+                runner
+            )
+            assertEquals(CapabilityProposalState.ACTIVE, proposal.state)
+            assertEquals(4, evidence.testCount)
         } finally {
             workspace.deleteRecursively()
         }
