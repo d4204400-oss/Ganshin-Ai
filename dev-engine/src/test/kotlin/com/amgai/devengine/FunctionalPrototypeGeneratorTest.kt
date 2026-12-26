@@ -15,7 +15,7 @@ class FunctionalPrototypeGeneratorTest {
             packageName = "com.amgai.rebuilt.catalog",
             appTitle = "تطبيق مستقل",
             screens = listOf(
-                FunctionalScreenSpec("a".repeat(64), "الرئيسية", "موجز المحتوى", listOf("بحث", "عناصر"), listOf(FunctionalControlSpec("BUTTON", "بحث"))),
+                FunctionalScreenSpec("a".repeat(64), "الرئيسية", "موجز المحتوى", listOf("بحث", "عناصر"), listOf(FunctionalControlSpec("BUTTON", "بحث"), FunctionalControlSpec("INPUT_FIELD", "Search..."))),
                 FunctionalScreenSpec("b".repeat(64), "الإعدادات", "التفضيلات", listOf("اللغة"))
             ),
             transitions = listOf(
@@ -35,6 +35,7 @@ class FunctionalPrototypeGeneratorTest {
         assertTrue(source.contains("new Control(\"BUTTON\", \"بحث\")"))
         assertTrue(source.contains("Toast.makeText"))
         assertTrue(source.contains("وظيفته الأصلية غير مؤكدة"))
+        assertTrue(source.contains("setHint(control.label)"))
         assertFalse(source.contains("original.package"))
         workspace.deleteRecursively()
     }
