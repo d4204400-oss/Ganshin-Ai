@@ -69,11 +69,15 @@ internal object GenshinReferenceSync {
         if (categories.isEmpty()) return@withContext 0
 
         var imported = 0
+        var everyCategorySucceeded = true
         categories.forEach { type ->
             val endpoint = "$BASE_URL/$type/all?lang=en"
             val entries = runCatching {
                 parseEntries(type, fetchText(endpoint), endpoint)
-            }.getOrDefault(emptyList())
+            }.onFailure {
+                // A partial import must not postpone retrying failed categories for a day.
+                everyCategorySucceeded = false
+            }.getOrNull() ?: emptyList()
             entries.forEach { entry ->
                 if (knowledgeBase.upsert(entry)) imported++
             }
@@ -81,6 +85,8 @@ internal object GenshinReferenceSync {
 
         if (imported > 0) {
             memoryStore.saveGenshinKnowledgeEntries(knowledgeBase.snapshot())
+        }
+        if (everyCategorySucceeded) {
             preferences.edit().putLong(LAST_SUCCESS_MS, now).apply()
         }
         imported
