@@ -59,8 +59,41 @@ class GeneratedProjectInspector(
         val activity = files.getValue(required.last())
 
         val manifestDoc = parseXml(manifest, "AndroidManifest.xml", errors)
-        parseXml(strings, "strings.xml", errors)
-        parseXml(layout, "activity_main.xml", errors)
+        val stringsDoc = parseXml(strings, "strings.xml", errors)
+        val layoutDoc = parseXml(layout, "activity_main.xml", errors)
+        val stringNames = mutableSetOf<String>()
+        if (stringsDoc != null) {
+            val resources = stringsDoc.getElementsByTagName("string")
+            for (index in 0 until resources.length) {
+                val element = resources.item(index) as? org.w3c.dom.Element ?: continue
+                val name = element.getAttribute("name")
+                if (name.isBlank()) errors += "A string resource is missing its name."
+                else if (!stringNames.add(name)) errors += "Duplicate string resource name: $name."
+            }
+        }
+        if (manifestDoc != null) {
+            val appLabel = manifestDoc.getElementsByTagName("application").item(0) as? org.w3c.dom.Element
+            val labelRef = appLabel?.getAttribute("android:label").orEmpty()
+            if (labelRef.startsWith("@string/") && labelRef.removePrefix("@string/") !in stringNames) {
+                errors += "Manifest application label references a missing string resource."
+            }
+        }
+        if (layoutDoc != null) {
+            val elements = layoutDoc.getElementsByTagName("*")
+            val referencePattern = Regex("@string/([A-Za-z0-9_]+)")
+            for (index in 0 until elements.length) {
+                val element = elements.item(index) as? org.w3c.dom.Element ?: continue
+                val attributes = element.attributes
+                for (attributeIndex in 0 until attributes.length) {
+                    val value = attributes.item(attributeIndex).nodeValue.orEmpty()
+                    for (match in referencePattern.findAll(value)) {
+                        if (match.groupValues[1] !in stringNames) {
+                            errors += "Layout references a missing string resource: ${match.groupValues[1]}."
+                        }
+                    }
+                }
+            }
+        }
 
         if (manifestDoc != null) {
             val rootElement = manifestDoc.documentElement
