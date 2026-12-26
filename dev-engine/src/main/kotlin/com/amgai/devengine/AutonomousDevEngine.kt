@@ -92,14 +92,25 @@ class AutonomousDevEngine(
     )
 
     fun createBackup(file: File): File? {
-        if (!file.exists()) return null
+        if (!file.exists() ||
+            !workspacePermissions.isInsideWorkspace(file) ||
+            !workspacePermissions.canRead(file) ||
+            !workspacePermissions.isInsideWorkspace(backupsDir)
+        ) return null
+        if (!backupsDir.exists() &&
+            (!workspacePermissions.canCreate(backupsDir) || !backupsDir.mkdirs())
+        ) return null
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
         val target = File(backupsDir, "${file.name}.$stamp.bak")
-        file.copyTo(target, overwrite = true)
+        if (!workspacePermissions.canCreate(target)) return null
+        file.copyTo(target, overwrite = false)
         return target
     }
 
     fun writeFileSafely(target: File, content: String, language: CodeLanguage): Pair<Boolean, String> {
+        if (!workspacePermissions.canGenerateCode()) {
+            return false to "رُفضت الكتابة: قدرة توليد الشيفرة غير ممنوحة داخل مساحة عمل AMGAI."
+        }
         if (!workspacePermissions.canWrite(target)) {
             return false to "رُفضت الكتابة: الملف خارج مساحة عمل AMGAI أو أن صلاحية التعديل غير متاحة."
         }
@@ -304,6 +315,9 @@ class AutonomousDevEngine(
         require(workspacePermissions.isInsideWorkspace(targetDir)) {
             "Generated projects must stay inside AMGAI's isolated workspace."
         }
+        require(workspacePermissions.canGenerateCode()) {
+            "AMGAI does not have permission to generate project code."
+        }
         require(workspacePermissions.canCreate(targetDir)) {
             "AMGAI does not have permission to create projects in this workspace."
         }
@@ -314,8 +328,21 @@ class AutonomousDevEngine(
         val created = mutableListOf<File>()
 
         fun emit(file: File, content: String) {
-            if (file.exists()) createBackup(file)
+            require(workspacePermissions.isInsideWorkspace(file)) {
+                "Generated file escaped AMGAI's workspace."
+            }
+            require(workspacePermissions.canWrite(file)) {
+                "AMGAI does not have permission to write generated project files."
+            }
+            if (file.exists()) {
+                require(createBackup(file) != null) {
+                    "Could not create a safe backup before replacing an existing file."
+                }
+            }
             file.parentFile?.mkdirs()
+            require(workspacePermissions.isInsideWorkspace(file)) {
+                "Generated file path changed outside AMGAI's workspace."
+            }
             file.writeText(content)
             created.add(file)
         }
