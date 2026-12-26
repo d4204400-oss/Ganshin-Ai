@@ -84,4 +84,6 @@ dependencies {
     implementation("com.google.firebase:firebase-firestore-ktx")
 
     testImplementation("junit:junit:4.13.2")
+    // Provide a real org.json implementation in local JVM tests (Android stubs throw "not mocked").
+    testImplementation("org.json:json:20240303")
 }
