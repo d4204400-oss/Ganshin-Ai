@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import com.amgai.devengine.AutonomousDevEngine
 import com.amgai.devengine.FunctionalAppSpec
 import com.amgai.devengine.FunctionalScreenSpec
+import com.amgai.devengine.FunctionalControlSpec
 import com.amgai.devengine.FunctionalTransitionSpec
 import com.amgai.devengine.FunctionalPrototypeGenerator
 import com.amgai.devengine.CapabilityProposalState
@@ -184,11 +185,20 @@ class InstalledAppLabActivity : AppCompatActivity() {
                                 val screens = (0 until screenArray.length()).mapNotNull { index ->
                                     val item = screenArray.optJSONObject(index) ?: return@mapNotNull null
                                     val labels = item.optJSONArray("visibleLabels") ?: org.json.JSONArray()
+                                    val controlArray = item.optJSONArray("visibleControls") ?: org.json.JSONArray()
+                                    val controls = (0 until controlArray.length()).mapNotNull { controlIndex ->
+                                        val control = controlArray.optJSONObject(controlIndex) ?: return@mapNotNull null
+                                        val kind = control.optString("kind")
+                                        val label = control.optString("label").trim()
+                                        if (kind !in setOf("BUTTON", "NAVIGATION") || label.isBlank()) null
+                                        else FunctionalControlSpec(kind = kind, label = label)
+                                    }.take(20)
                                     FunctionalScreenSpec(
                                         id = item.optString("signature"),
                                         title = item.optString("possiblePurpose").ifBlank { "شاشة مستنتجة" },
                                         possiblePurpose = item.optString("possiblePurpose").ifBlank { "وظيفة غير محددة" },
-                                        visibleLabels = (0 until labels.length()).map { labels.optString(it) }.filter { it.isNotBlank() }
+                                        visibleLabels = (0 until labels.length()).map { labels.optString(it) }.filter { it.isNotBlank() },
+                                        controls = controls
                                     )
                                 }
                                 val edgeArray = map.optJSONArray("observedTransitions") ?: org.json.JSONArray()
