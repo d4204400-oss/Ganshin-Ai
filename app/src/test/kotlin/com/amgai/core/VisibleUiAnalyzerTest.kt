@@ -188,4 +188,17 @@ class VisibleUiAnalyzerTest {
         assertEquals(null, VisibleUiTransitionStore.append(root, first, second))
         root.deleteRecursively()
     }
+
+    @Test
+    fun recognizesExplicitRadioOptionLabels() {
+        val labels = listOf("Radio button: Option A", "Radio: Option B", "◯ Choice C", "زر اختيار: الخيار د")
+        val snapshot = VisibleUiAnalyzer.analyze(
+            packageId = "example.app",
+            frameWidth = 1000,
+            frameHeight = 2000,
+            recognized = labels.map { line(it) }
+        )
+        assertEquals(labels.size, snapshot.elements.size)
+        assertTrue(snapshot.elements.all { it.kind == VisibleElementKind.RADIO_OPTION })
+    }
 }
