@@ -13,6 +13,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.amgai.devengine.AutonomousDevEngine
+import com.amgai.devengine.CapabilityProposalState
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -123,12 +125,65 @@ class InstalledAppLabActivity : AppCompatActivity() {
             }
         }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(actions)
+        root.addView(buildCapabilityPanel())
         val scroll = ScrollView(this)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(list)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         loadApps()
+    }
+
+
+    /** Read-only visibility into AMGAI's persisted capability proposals and audit trail. */
+    private fun buildCapabilityPanel(): LinearLayout {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16, 14, 16, 14)
+            setBackgroundColor(0xFF1E293B.toInt())
+        }
+        val heading = TextView(this).apply {
+            text = "تطور قدرات AMGAI"
+            textSize = 18f
+            setTextColor(android.graphics.Color.WHITE)
+        }
+        panel.addView(heading)
+        val details = TextView(this).apply {
+            textSize = 12f
+            setTextColor(0xFFCBD5E1.toInt())
+            setPadding(0, 8, 0, 8)
+        }
+        panel.addView(details)
+        fun refresh() {
+            val workspace = File(filesDir, "app-lab/workspace")
+            val engine = runCatching { AutonomousDevEngine(workspace) }.getOrNull()
+            if (engine == null) {
+                details.text = "تعذر فتح سجل قدرات AMGAI المحلي."
+                return
+            }
+            val proposals = engine.capabilityEvolution.all()
+            val audit = engine.capabilityEvolution.auditTrail().takeLast(8).asReversed()
+            val proposalText = if (proposals.isEmpty()) {
+                "لا توجد مقترحات قدرات محفوظة بعد."
+            } else proposals.joinToString("\\n") { proposal ->
+                val state = when (proposal.state) {
+                    CapabilityProposalState.PROPOSED -> "مقترحة"
+                    CapabilityProposalState.ACTIVE -> "مفعّلة"
+                    CapabilityProposalState.REJECTED -> "مرفوضة"
+                    CapabilityProposalState.DISABLED -> "معطّلة"
+                }
+                "• ${proposal.id} — $state\\n  ${proposal.description}\\n  النطاق: ${proposal.scope}"
+            }
+            val auditText = if (audit.isEmpty()) "لا توجد أحداث تدقيق بعد." else
+                audit.joinToString("\\n") { "• ${it.timestamp} | ${it.action} | ${it.capabilityId}" }
+            details.text = "المقترحات: ${proposals.size}\\n$proposalText\\n\\nآخر أحداث السجل:\\n$auditText"
+        }
+        panel.addView(Button(this).apply {
+            text = "تحديث سجل القدرات"
+            setOnClickListener { refresh() }
+        })
+        refresh()
+        return panel
     }
 
     private fun startVisualTextAnalysis() {
