@@ -350,7 +350,7 @@ interface RealGameFrameSource {
  * Pure description of the secondary camera stroke that can accompany a movement gesture.
  * Both strokes are added to one Android GestureDescription with the same start offset.
  */
-internal data class ConcurrentCameraStrokePlan(
+data class ConcurrentCameraStrokePlan(
     val action: ActionType,
     val startTimeMs: Long,
     val durationMs: Long,
@@ -358,7 +358,7 @@ internal data class ConcurrentCameraStrokePlan(
     val swipeDy: Float
 )
 
-internal fun concurrentCameraAction(
+fun concurrentCameraAction(
     movementAction: Boolean,
     cameraX: Float,
     cameraY: Float
@@ -373,7 +373,7 @@ internal fun concurrentCameraAction(
     }
 }
 
-internal fun buildConcurrentCameraStrokePlan(
+fun buildConcurrentCameraStrokePlan(
     action: ActionType,
     cameraX: Float,
     cameraY: Float,
