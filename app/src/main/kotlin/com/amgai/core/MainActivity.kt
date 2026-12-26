@@ -78,7 +78,14 @@ class MainActivity : AppCompatActivity() {
                 putExtra(ScreenCaptureService.EXTRA_DATA_INTENT, result.data)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
-            AmgaiRuntime.updateStatus { it.copy(isAnalyzingScene = true) }
+            // Consent only starts the capture service; analysis is active only
+            // after ScreenCaptureService publishes its first valid frame.
+            AmgaiRuntime.updateStatus {
+                it.copy(
+                    isAnalyzingScene = false,
+                    realLoopHint = "بانتظار أول إطار صالح من الشاشة…"
+                )
+            }
         }
     }
 
