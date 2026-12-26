@@ -55,7 +55,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
         val ids = spec.screens.map { it.id }.toSet()
         require(spec.screens.all { it.id.matches(Regex("[a-fA-F0-9]{1,64}")) })
         require(spec.screens.all { it.visibleLabels.size <= 20 })
-        require(spec.screens.all { screen -> screen.controls.size <= 20 && screen.controls.all { it.kind in setOf("BUTTON", "NAVIGATION") } })
+        require(spec.screens.all { screen -> screen.controls.size <= 20 && screen.controls.all { it.kind in setOf("BUTTON", "NAVIGATION", "INPUT_FIELD") } })
         require(spec.transitions.size <= 200)
         require(spec.transitions.all { it.fromScreenId in ids && it.toScreenId in ids })
         require(engine.workspacePermissions.isInsideWorkspace(targetDir))
@@ -141,12 +141,21 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                         page.addView(item);
                     }
                     for (Control control : screen.controls) {
-                        Button observed = new Button(this);
-                        observed.setText(control.label);
-                        observed.setOnClickListener(v -> Toast.makeText(this,
-                            "تم رصد هذا العنصر بصرياً؛ وظيفته الأصلية غير مؤكدة ولم يُربط بإجراء غير مرصود.",
-                            Toast.LENGTH_SHORT).show());
-                        page.addView(observed);
+                        if ("INPUT_FIELD".equals(control.kind)) {
+                            android.widget.EditText field = new android.widget.EditText(this);
+                            field.setSingleLine(true);
+                            field.setHint(control.label);
+                            field.setTextColor(Color.WHITE);
+                            field.setHintTextColor(Color.LTGRAY);
+                            page.addView(field);
+                        } else {
+                            Button observed = new Button(this);
+                            observed.setText(control.label);
+                            observed.setOnClickListener(v -> Toast.makeText(this,
+                                "تم رصد هذا العنصر بصرياً؛ وظيفته الأصلية غير مؤكدة ولم يُربط بإجراء غير مرصود.",
+                                Toast.LENGTH_SHORT).show());
+                            page.addView(observed);
+                        }
                     }
                     TextView navTitle = new TextView(this);
                     navTitle.setText("التنقل بين الشاشات المستنتجة");
