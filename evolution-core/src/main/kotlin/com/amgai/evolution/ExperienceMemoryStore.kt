@@ -758,11 +758,6 @@ class ExperienceMemoryStore(val rootDir: File) {
             }
     }
 
-    /**
-     * Persists executable learned behavior as data-backed action compositions.
-     * The programs are interpreted by the game controller; no generated source code is loaded.
-     */
-    @Synchronized
     /** Persist source-attributed reference facts and repeated gameplay discoveries. */
     @Synchronized
     fun saveGenshinKnowledgeEntries(entries: Collection<GenshinKnowledgeEntry>) {
@@ -836,6 +831,11 @@ class ExperienceMemoryStore(val rootDir: File) {
             parsed
         }.getOrNull()
 
+    /**
+     * Persists executable learned behavior as data-backed action compositions.
+     * The programs are interpreted by the game controller; no generated source code is loaded.
+     */
+    @Synchronized
     fun saveLearnedSkillPrograms(programs: Collection<LearnedSkillProgram>) {
         val content = programs.joinToString("\n") { program ->
             val encodedSteps = program.steps.joinToString("|") { step ->
