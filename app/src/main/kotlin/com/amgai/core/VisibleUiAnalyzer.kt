@@ -104,7 +104,10 @@ object VisibleUiAnalyzer {
         Regex("""^(?:ابحث|اكتب للبحث)(?:\s+عن)?(?:\s+.+)?[.…]*$"""),
         Regex("""^(?:اكتب|أدخل)\s+(?:نصاً|نصا|كلمات|للبحث)(?:\s+.+)?[.…]*$""")
     )
-    private val checkboxWords = setOf(\n        "remember me", "keep me signed in", "i agree", "enable notifications",\n        "تذكرني", "ابقني مسجلاً", "أوافق", "اوافق", "تفعيل الإشعارات", "تفعيل التنبيهات"\n    )\n    private val navigationWords = setOf(
+    private val checkboxWords = setOf(
+        "remember me", "keep me signed in", "i agree", "enable notifications",
+        "تذكرني", "ابقني مسجلاً", "أوافق", "اوافق", "تفعيل الإشعارات", "تفعيل التنبيهات"
+    )\n    private val navigationWords = setOf(
         "home", "profile", "menu", "more", "discover", "library",
         "الرئيسية", "الملف الشخصي", "القائمة", "المزيد"
     )
