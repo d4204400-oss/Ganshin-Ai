@@ -67,4 +67,43 @@ class VisibleUiAnalyzerTest {
         assertTrue(!content.contains("pixelsArgb"))
         root.deleteRecursively()
     }
+
+    @Test
+    fun recordsOnlyHashedScreenTransitions() {
+        val root = Files.createTempDirectory("amgai-flow-test").toFile()
+        val first = VisibleUiAnalyzer.analyze(
+            packageId = "example.app",
+            frameWidth = 800,
+            frameHeight = 600,
+            recognized = listOf(line("Home")),
+            observedAt = 100L
+        )
+        val second = VisibleUiAnalyzer.analyze(
+            packageId = "example.app",
+            frameWidth = 800,
+            frameHeight = 600,
+            recognized = listOf(line("Settings")),
+            observedAt = 200L
+        )
+
+        val saved = VisibleUiTransitionStore.append(root, first, second)
+        assertNotNull(saved)
+        val content = requireNotNull(saved).readText()
+        assertTrue(content.contains(first.signature))
+        assertTrue(content.contains(second.signature))
+        assertTrue(content.contains("\"observedAt\":200"))
+        assertTrue(!content.contains("\"Home\""))
+        assertTrue(!content.contains("\"Settings\""))
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun rejectsTransitionsAcrossDifferentPackages() {
+        val root = Files.createTempDirectory("amgai-flow-reject-test").toFile()
+        val first = VisibleUiAnalyzer.analyze("first.app", 100, 100, listOf(line("Home")))
+        val second = VisibleUiAnalyzer.analyze("second.app", 100, 100, listOf(line("Settings")))
+
+        assertEquals(null, VisibleUiTransitionStore.append(root, first, second))
+        root.deleteRecursively()
+    }
 }
