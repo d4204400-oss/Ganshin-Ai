@@ -116,7 +116,7 @@ internal object GenshinReferenceSync {
                 }
                 result.toByteArray()
             }
-            return output.toString(Charsets.UTF_8.name())
+            return output.toString(Charsets.UTF_8)
         } finally {
             connection.disconnect()
         }
