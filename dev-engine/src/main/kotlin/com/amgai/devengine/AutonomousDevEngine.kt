@@ -67,6 +67,14 @@ class AutonomousDevEngine(
     fun detectCapabilityGaps(signals: List<CapabilityGapSignal>): List<CapabilityProposal> =
         capabilityGapDetector.detectAndPropose(signals)
 
+    /** Convert structured diagnostics from trusted adapters into persistent proposals. */
+    fun detectCapabilityGapsFromDiagnostics(
+        diagnostics: List<CapabilityDiagnostic>
+    ): List<CapabilityProposal> =
+        capabilityGapDetector.detectAndPropose(
+            CapabilityDiagnosticMapper().toGapSignals(diagnostics)
+        )
+
     /**
      * Run the supplied project's real test adapter, then activate only from its
      * runner-issued evidence. Android builds should inject a platform-supported
