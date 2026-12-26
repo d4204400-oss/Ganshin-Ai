@@ -24,6 +24,7 @@ import com.amgai.devengine.FunctionalTransitionSpec
 import com.amgai.devengine.FunctionalPrototypeGenerator
 import com.amgai.devengine.GeneratedProjectArchive
 import com.amgai.devengine.GeneratedAppVersionManager
+import com.amgai.devengine.GeneratedAppCatalog
 import com.amgai.devengine.CapabilityProposalState
 import com.amgai.gamecore.RecognizedText
 import java.io.File
@@ -262,6 +263,11 @@ class InstalledAppLabActivity : AppCompatActivity() {
                                     transitions = transitions
                                 )
                                 val generated = FunctionalPrototypeGenerator(engine).generate(spec)
+                                GeneratedAppCatalog(workspace).register(
+                                    projectDir = generated.rootDir,
+                                    packageName = packageName,
+                                    appTitle = spec.appTitle
+                                )
                                 generated.rootDir.absolutePath
                             }
                         }
@@ -297,14 +303,25 @@ class InstalledAppLabActivity : AppCompatActivity() {
             }
         }, LinearLayout.LayoutParams(0, -2, 1f))
         artifactActions.addView(Button(this).apply {
+            text = "التطبيقات المنشأة"
+            setOnClickListener { showGeneratedAppCatalog() }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        artifactActions.addView(Button(this).apply {
             text = "إصدار جديد"
             setOnClickListener {
                 val project = latestGeneratedProject
                 if (project == null || !project.isDirectory) {
                     status.text = "لا يوجد مشروع منشأ لتحديث إصداره."
                 } else {
-                    runCatching { GeneratedAppVersionManager.incrementPatch(project) }
-                        .onSuccess { status.text = "تم تحديث إصدار المشروع إلى ${it.versionName} (رقم البناء ${it.versionCode}). يلزم إعادة بناء APK." }
+                    runCatching {
+                        val next = GeneratedAppVersionManager.incrementPatch(project)
+                        val workspace = File(filesDir, "app-lab/workspace")
+                        val catalog = GeneratedAppCatalog(workspace)
+                        val record = catalog.all().firstOrNull { catalog.resolveProject(it).canonicalFile == project.canonicalFile }
+                        if (record != null) catalog.register(project, record.packageName, record.appTitle, next)
+                        next
+                    }
+                        .onSuccess { status.text = "تم تحديث إصدار المشروع إلى ${it.versionName} (رقم البناء ${it.versionCode}) وتحديث السجل. يلزم إعادة بناء APK." }
                         .onFailure { status.text = "تعذر تحديث الإصدار: ${it.message}" }
                 }
             }
@@ -322,6 +339,32 @@ class InstalledAppLabActivity : AppCompatActivity() {
         loadApps()
     }
 
+
+    private fun showGeneratedAppCatalog() {
+        val workspace = File(filesDir, "app-lab/workspace")
+        val catalog = GeneratedAppCatalog(workspace)
+        val records = catalog.all()
+        if (records.isEmpty()) {
+            status.text = "لا توجد تطبيقات منشأة مسجلة بعد."
+            return
+        }
+        val labels = records.map { record ->
+            "${record.appTitle} — ${record.versionName} (build ${record.versionCode})"
+        }.toTypedArray()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("التطبيقات المنشأة")
+            .setItems(labels) { _, which ->
+                val record = records[which]
+                runCatching { catalog.resolveProject(record) }
+                    .onSuccess { project ->
+                        latestGeneratedProject = project
+                        status.text = "${record.appTitle}\\nPackage: ${record.packageName}\\nالإصدار: ${record.versionName}\\nالمشروع: ${project.name}"
+                    }
+                    .onFailure { status.text = "تعذر فتح سجل التطبيق: ${it.message}" }
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
 
     private fun exportLatestGeneratedProject() {
         val project = latestGeneratedProject
