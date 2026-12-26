@@ -45,6 +45,7 @@ class InstalledAppLabActivity : AppCompatActivity() {
     private var visualAnalysisJob: Job? = null
     private var lastAnalyzedFrameTimestampMs: Long = 0L
     private var lastUiSnapshotSignature: String = ""
+    private var lastUiSnapshot: VisibleUiSnapshot? = null
 
     private val captureRequest = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -226,9 +227,18 @@ class InstalledAppLabActivity : AppCompatActivity() {
                                             filesDir = filesDir,
                                             snapshot = snapshot
                                         )
-                                        lastUiSnapshotSignature = snapshot.signature
                                         if (saved != null) {
-                                            status.text = "حُفظ وصف بنيوي جديد للواجهة المرئية: ${snapshot.elements.size} عنصراً آمناً."
+                                            val previous = lastUiSnapshot
+                                            val transitionSaved = previous?.let {
+                                                VisibleUiTransitionStore.append(filesDir, it, snapshot)
+                                            }
+                                            lastUiSnapshot = snapshot
+                                            lastUiSnapshotSignature = snapshot.signature
+                                            status.text = if (transitionSaved != null) {
+                                                "حُفظت شاشة جديدة وانتقالها من الشاشة السابقة."
+                                            } else {
+                                                "حُفظ وصف بنيوي جديد للواجهة المرئية: ${snapshot.elements.size} عنصراً آمناً."
+                                            }
                                         }
                                     }
                                 }
@@ -241,6 +251,12 @@ class InstalledAppLabActivity : AppCompatActivity() {
                 delay(500L)
             }
         }
+    }
+
+
+    private fun resetUiFlowTracking() {
+        lastUiSnapshotSignature = ""
+        lastUiSnapshot = null
     }
 
     private fun stopVisualTextAnalysis() {
@@ -302,6 +318,7 @@ class InstalledAppLabActivity : AppCompatActivity() {
                 text = "تحليل البنية العامة وحفظ التقرير"
                 setOnClickListener {
                     selectedPackage = info.packageName
+                    resetUiFlowTracking()
                     val report = analyzePublicPackageStructure(info.packageName, label)
                     status.text = if (report != null) {
                         "اكتمل تحليل البيانات العامة لـ $label: ${report.optInt("activityCount")} نشاط، ${report.optInt("serviceCount")} خدمة، ${report.optInt("requestedPermissionCount")} صلاحية معلنة. حُفظ التقرير محلياً."
@@ -314,6 +331,7 @@ class InstalledAppLabActivity : AppCompatActivity() {
                 text = "اختيار وفتح التطبيق"
                 setOnClickListener {
                     selectedPackage = info.packageName
+                    resetUiFlowTracking()
                     savePublicCatalogEntry(info.packageName, label, version)
                     status.text = "تم اختيار $label. افتحه بإرادتك؛ ثم ارجع إلى المختبر إذا أردت متابعة التحليل المرئي."
                     val launch = packageManager.getLaunchIntentForPackage(info.packageName)
