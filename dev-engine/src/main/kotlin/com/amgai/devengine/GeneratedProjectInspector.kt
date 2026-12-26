@@ -74,7 +74,26 @@ class GeneratedProjectInspector(
                 errors += "Generated prototype unexpectedly declares Android permissions."
             }
             val activities = manifestDoc.getElementsByTagName("activity")
-            if (activities.length == 0) errors += "Manifest has no launcher activity."
+            var hasMainLauncher = false
+            for (index in 0 until activities.length) {
+                val activityElement = activities.item(index) as? org.w3c.dom.Element ?: continue
+                val activityName = activityElement.getAttribute("android:name")
+                if (activityName != ".MainActivity" && activityName != "${project.packageName}.MainActivity") continue
+                val actions = activityElement.getElementsByTagName("action")
+                val categories = activityElement.getElementsByTagName("category")
+                val hasMainAction = (0 until actions.length).any { actionIndex ->
+                    (actions.item(actionIndex) as? org.w3c.dom.Element)
+                        ?.getAttribute("android:name") == "android.intent.action.MAIN"
+                }
+                val hasLauncherCategory = (0 until categories.length).any { categoryIndex ->
+                    (categories.item(categoryIndex) as? org.w3c.dom.Element)
+                        ?.getAttribute("android:name") == "android.intent.category.LAUNCHER"
+                }
+                if (hasMainAction && hasLauncherCategory) hasMainLauncher = true
+            }
+            if (!hasMainLauncher) {
+                errors += "Manifest MainActivity is missing the MAIN/LAUNCHER entry point."
+            }
         }
 
         val gradleText = gradle.readText()
