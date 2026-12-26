@@ -162,7 +162,7 @@ object VisibleUiAnalyzer {
             val normalized = raw.lowercase()
             val kind = when {
                 normalized in multilineInputHints || multilineInputPatterns.any { it.matches(normalized) } -> VisibleElementKind.MULTILINE_INPUT
-                radioOptionPatterns.any { it.matches(raw) } -> VisibleElementKind.RADIO_OPTION
+                (radioOptionPatterns.any { it.matches(raw) } || normalized.startsWith("radio button:") || normalized.startsWith("radio:") || raw.startsWith("زر اختيار:") || raw.firstOrNull() in setOf('◯', '○', '◉', '●')) -> VisibleElementKind.RADIO_OPTION
                 isInputHint(normalized) -> VisibleElementKind.INPUT_FIELD
                 normalized in selectHints || selectHintPatterns.any { it.matches(normalized) } -> VisibleElementKind.SELECT_FIELD
                 normalized in switchWords -> VisibleElementKind.SWITCH
