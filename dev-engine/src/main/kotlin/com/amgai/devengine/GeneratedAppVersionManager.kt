@@ -29,7 +29,7 @@ object GeneratedAppVersionManager {
         val gradleFile = appGradleFile(projectDir)
         val original = gradleFile.readText()
         val codePattern = Regex("""(?m)^(\s*versionCode\s+)\d+(\s*)$""")
-        val namePattern = Regex("""(?m)^(\s*versionName\s+)['"][^'"]+['"](\\s*)$""")
+        val namePattern = Regex("""(?m)^(\s*versionName\s+)['"][^'"]+['"](\s*)$""")
         require(codePattern.findAll(original).count() == 1 && namePattern.findAll(original).count() == 1) {
             "Version metadata is ambiguous; project was not changed."
         }
