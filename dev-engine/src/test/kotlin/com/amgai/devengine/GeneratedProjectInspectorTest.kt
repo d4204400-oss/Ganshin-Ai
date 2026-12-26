@@ -77,4 +77,26 @@ class GeneratedProjectInspectorTest {
         assertTrue(report.errors.any { it.contains("MAIN/LAUNCHER") })
         workspace.deleteRecursively()
     }
+
+    @Test
+    fun rejectsGeneratedProjectWithUnexpectedAndroidSdkConfiguration() {
+        val workspace = Files.createTempDirectory("amgai-inspector-sdk").toFile()
+        val engine = AutonomousDevEngine(workspace)
+        val project = FunctionalPrototypeGenerator(engine).generate(
+            FunctionalAppSpec(
+                projectName = "SdkSample",
+                packageName = "com.amgai.inspected.sdk",
+                appTitle = "Sample",
+                screens = listOf(FunctionalScreenSpec("a", "Home", "Main screen"))
+            )
+        )
+        val gradle = java.io.File(project.rootDir, "app/build.gradle")
+        gradle.writeText(gradle.readText().replace("compileSdk 34", "compileSdk 33"))
+
+        val report = GeneratedProjectInspector(engine.workspacePermissions).inspect(project)
+
+        assertFalse(report.valid)
+        assertTrue(report.errors.any { it.contains("SDK settings") })
+        workspace.deleteRecursively()
+    }
 }
