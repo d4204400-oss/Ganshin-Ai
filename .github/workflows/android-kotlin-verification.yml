@@ -33,12 +33,18 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools
+          packages: |
+            platform-tools
+            platforms;android-34
+            build-tools;34.0.0
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+
+      - name: Require generated Android source compilation
+        run: echo "AMGAI_REQUIRE_ANDROID_COMPILE=true" >> "$GITHUB_ENV"
 
       - name: Run tests and Android compilation with full diagnostics
         id: verify
