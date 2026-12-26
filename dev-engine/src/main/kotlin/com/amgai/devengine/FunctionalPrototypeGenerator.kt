@@ -217,13 +217,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                             return;
                         }
                         savedItems.add(entered);
-                        StringBuilder serialized = new StringBuilder();
-                        for (String item : savedItems) {
-                            if (serialized.length() > 0) serialized.append((char) 10);
-                            serialized.append(item.replace(String.valueOf((char) 10), " "));
-                        }
-                        getSharedPreferences("amgai_prototype_data", MODE_PRIVATE).edit()
-                            .putString("items", serialized.toString()).apply();
+                        persistSavedItems();
                         if (lastInput != null) lastInput.setText("");
                         renderLocalItems("");
                         Toast.makeText(this, "أُضيف العنصر إلى بيانات التطبيق المستقل.", Toast.LENGTH_SHORT).show();
@@ -244,10 +238,22 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                     for (String value : savedItems) {
                         if (!query.isEmpty() && !value.toLowerCase(java.util.Locale.ROOT)
                             .contains(query.toLowerCase(java.util.Locale.ROOT))) continue;
-                        TextView row = new TextView(this);
-                        row.setText("• " + value);
-                        row.setTextColor(Color.WHITE);
-                        row.setPadding(0, 8, 0, 8);
+                        LinearLayout row = new LinearLayout(this);
+                        row.setOrientation(LinearLayout.HORIZONTAL);
+                        TextView itemText = new TextView(this);
+                        itemText.setText(value);
+                        itemText.setTextColor(Color.WHITE);
+                        itemText.setPadding(0, 8, 8, 8);
+                        row.addView(itemText, new LinearLayout.LayoutParams(0, -2, 1f));
+                        Button remove = new Button(this);
+                        remove.setText("حذف");
+                        final String itemToRemove = value;
+                        remove.setOnClickListener(v -> {
+                            savedItems.remove(itemToRemove);
+                            persistSavedItems();
+                            renderLocalItems(query);
+                        });
+                        row.addView(remove);
                         localItems.addView(row);
                         shown++;
                     }
@@ -257,6 +263,15 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                         empty.setTextColor(Color.LTGRAY);
                         localItems.addView(empty);
                     }
+                }
+                private void persistSavedItems() {
+                    StringBuilder serialized = new StringBuilder();
+                    for (String item : savedItems) {
+                        if (serialized.length() > 0) serialized.append((char) 10);
+                        serialized.append(item.replace(String.valueOf((char) 10), " "));
+                    }
+                    getSharedPreferences("amgai_prototype_data", MODE_PRIVATE).edit()
+                        .putString("items", serialized.toString()).apply();
                 }
                 private int findScreen(String id) {
                     for (int i=0; i<screens.length; i++) if (screens[i].id.equals(id)) return i;
