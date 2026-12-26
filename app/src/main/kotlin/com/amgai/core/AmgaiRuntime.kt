@@ -614,6 +614,11 @@ object AmgaiRuntime {
         val dispatcher = object : RealGameActionDispatcher {
             override fun isReady(): Boolean = accessibilityConnected && GameAccessibilityService.instance != null
             override fun activePackageName(): String? = GameAccessibilityService.lastForegroundPackage
+            override fun isTargetGameForeground(): Boolean {
+                val foregroundPackage = activePackageName() ?: return false
+                val selectedPlugin = pluginRegistry.getById(currentControlGameId) ?: return false
+                return selectedPlugin.matchesPackage(foregroundPackage)
+            }
             override fun isBusy(): Boolean = GameAccessibilityService.isBusyWithWatchdog()
             override fun dispatch(action: ActionType, binding: ControlBinding, continuousAction: FloatArray): Boolean {
                 return GameAccessibilityService.instance?.dispatchAction(action, binding, continuousAction) ?: false
