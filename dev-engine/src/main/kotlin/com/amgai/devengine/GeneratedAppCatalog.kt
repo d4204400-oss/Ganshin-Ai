@@ -6,6 +6,8 @@ import java.security.MessageDigest
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.StandardCopyOption
 
+data class GeneratedAppVersionSnapshot(val versionCode: Int, val versionName: String, val recordedAt: Long)
+
 data class GeneratedAppRecord(
     val projectName: String,
     val packageName: String,
@@ -47,6 +49,7 @@ class GeneratedAppCatalog(private val workspaceDir: File) {
         require(version.versionCode > 0 && version.versionName.isNotBlank()) { "Invalid app version." }
         val relative = workspace.toPath().relativize(project.toPath()).toString().replace(File.separatorChar, '/')
         val existing = find(packageName)
+        val previousHistory = versionHistory(packageName)
         val record = GeneratedAppRecord(
             projectName = project.name,
             packageName = packageName,
@@ -86,7 +89,70 @@ class GeneratedAppCatalog(private val workspaceDir: File) {
             temporary.delete()
         }
         legacyRecordFile(packageName).takeIf { it != target && it.exists() }?.delete()
+        val history = when {
+            previousHistory.isEmpty() -> listOf(GeneratedAppVersionSnapshot(version.versionCode, version.versionName, now))
+            previousHistory.last().versionCode != version.versionCode ||
+                previousHistory.last().versionName != version.versionName ->
+                previousHistory + GeneratedAppVersionSnapshot(version.versionCode, version.versionName, now)
+            else -> previousHistory
+        }
+        writeVersionHistory(packageName, history)
         return record
+    }
+
+    fun versionHistory(packageName: String): List<GeneratedAppVersionSnapshot> {
+        val file = historyFile(packageName)
+        if (!file.isFile) return emptyList()
+        return runCatching {
+            val p = Properties().apply { file.inputStream().use(::load) }
+            val count = p.getProperty("count")?.toIntOrNull() ?: return@runCatching emptyList()
+            require(count in 0..500)
+            (0 until count).mapNotNull { index ->
+                val code = p.getProperty("entry.$index.versionCode")?.toIntOrNull() ?: return@mapNotNull null
+                val name = p.getProperty("entry.$index.versionName") ?: return@mapNotNull null
+                val time = p.getProperty("entry.$index.recordedAt")?.toLongOrNull() ?: return@mapNotNull null
+                if (code <= 0 || !name.matches(Regex("[0-9]+(\\.[0-9]+)*"))) null
+                else GeneratedAppVersionSnapshot(code, name, time)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun restoreVersion(packageName: String, snapshot: GeneratedAppVersionSnapshot, now: Long = System.currentTimeMillis()): GeneratedAppRecord {
+        val record = find(packageName) ?: error("Generated app is not registered.")
+        require(versionHistory(packageName).contains(snapshot)) { "Version snapshot does not belong to this app." }
+        val project = resolveProject(record)
+        val restored = GeneratedAppVersionManager.setVersion(
+            project, GeneratedAppVersion(snapshot.versionCode, snapshot.versionName)
+        )
+        return register(project, record.packageName, record.appTitle, restored, now)
+    }
+
+    private fun writeVersionHistory(packageName: String, entries: List<GeneratedAppVersionSnapshot>) {
+        val target = historyFile(packageName)
+        val properties = Properties().apply {
+            setProperty("count", entries.size.toString())
+            entries.forEachIndexed { index, entry ->
+                setProperty("entry.$index.versionCode", entry.versionCode.toString())
+                setProperty("entry.$index.versionName", entry.versionName)
+                setProperty("entry.$index.recordedAt", entry.recordedAt.toString())
+            }
+        }
+        val temporary = File.createTempFile(target.name, ".tmp", root)
+        try {
+            temporary.outputStream().use { properties.store(it, "AMGAI generated app version history") }
+            try {
+                java.nio.file.Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally { temporary.delete() }
+    }
+
+    private fun historyFile(packageName: String): File {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(packageName.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return File(root, "$digest.history")
     }
 
     fun find(packageName: String): GeneratedAppRecord? =
