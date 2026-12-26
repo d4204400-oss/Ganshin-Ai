@@ -41,7 +41,7 @@ class FunctionalPrototypeGeneratorTest {
         assertTrue(source.contains("inputFields.add(field)"))
         assertTrue(source.contains("private String readInputValues()"))
         assertTrue(source.contains("for (android.widget.EditText field : inputFields) field.setText(\"\");"))
-        assertTrue(source.contains("lastInput.getText().toString().trim()"))
+        assertTrue(source.contains("field.getText().toString().trim()"))
         assertTrue(source.contains("نموذج مستقل — "))
         assertTrue(source.contains("Toast.LENGTH_LONG"))
         assertTrue(source.contains("getSharedPreferences(\"amgai_prototype_data\", MODE_PRIVATE)"))
