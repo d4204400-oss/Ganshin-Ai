@@ -116,10 +116,14 @@ class WorkspacePermissions(
     fun canAnalyzeVisibleUi(): Boolean =
         has(WorkspaceCapability.ANALYZE_VISIBLE_UI)
 
+    fun canGenerateCode(): Boolean =
+        has(WorkspaceCapability.GENERATE_CODE) && has(WorkspaceCapability.CREATE)
+
+    fun canRefactorCode(): Boolean =
+        has(WorkspaceCapability.REFACTOR_GENERATED_CODE) && has(WorkspaceCapability.MODIFY)
+
     fun canGenerateOrRefactorCode(): Boolean =
-        has(WorkspaceCapability.GENERATE_CODE) &&
-            has(WorkspaceCapability.REFACTOR_GENERATED_CODE) &&
-            has(WorkspaceCapability.CREATE)
+        canGenerateCode() && canRefactorCode()
 
     fun canBuildGeneratedProjects(): Boolean =
         has(WorkspaceCapability.BUILD) &&
