@@ -90,6 +90,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
             import android.widget.ScrollView;
             import android.widget.TextView;
             import android.widget.Toast;
+            import java.util.ArrayList;
 
             public class MainActivity extends Activity {
                 private static class Screen {
@@ -117,8 +118,13 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                     $transitionRows
                 };
                 private android.widget.EditText lastInput;
+                private LinearLayout localItems;
+                private final ArrayList<String> savedItems = new ArrayList<>();
                 @Override public void onCreate(Bundle state) {
                     super.onCreate(state);
+                    String[] stored = getSharedPreferences("amgai_prototype_data", MODE_PRIVATE)
+                        .getString("items", "").split("\\n");
+                    for (String item : stored) if (!item.trim().isEmpty()) savedItems.add(item);
                     showScreen(0);
                 }
                 private void showScreen(int index) {
@@ -158,16 +164,20 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                         } else {
                             Button observed = new Button(this);
                             observed.setText(control.label);
-                            observed.setOnClickListener(v -> {
-                                String entered = lastInput == null ? "" : lastInput.getText().toString().trim();
-                                String message = entered.isEmpty()
-                                    ? "نموذج مستقل: تم تفعيل العنصر «" + control.label + "». وظيفته الأصلية غير مؤكدة."
-                                    : "نموذج مستقل — " + control.label + ": " + entered;
-                                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
-                            });
+                            observed.setOnClickListener(v -> runLocalAction(control.label));
+
                             page.addView(observed);
                         }
                     }
+                    TextView dataTitle = new TextView(this);
+                    dataTitle.setText("بيانات النموذج المحلي");
+                    dataTitle.setTextColor(Color.CYAN);
+                    dataTitle.setPadding(0, 24, 0, 8);
+                    page.addView(dataTitle);
+                    localItems = new LinearLayout(this);
+                    localItems.setOrientation(LinearLayout.VERTICAL);
+                    page.addView(localItems);
+                    renderLocalItems("");
                     TextView navTitle = new TextView(this);
                     navTitle.setText("التنقل بين الشاشات المستنتجة");
                     navTitle.setTextColor(Color.CYAN);
@@ -195,6 +205,58 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                     }
                     scroll.addView(page);
                     setContentView(scroll);
+                }
+                private void runLocalAction(String label) {
+                    String normalized = label.toLowerCase(java.util.Locale.ROOT);
+                    String entered = lastInput == null ? "" : lastInput.getText().toString().trim();
+                    if (normalized.contains("إضافة") || normalized.contains("اضافة") ||
+                        normalized.contains("add") || normalized.contains("حفظ") ||
+                        normalized.contains("save")) {
+                        if (entered.isEmpty()) {
+                            Toast.makeText(this, "أدخل نصاً أولاً لإضافته إلى بيانات النموذج.", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        savedItems.add(entered);
+                        StringBuilder serialized = new StringBuilder();
+                        for (String item : savedItems) {
+                            if (serialized.length() > 0) serialized.append('\\n');
+                            serialized.append(item.replace("\\n", " "));
+                        }
+                        getSharedPreferences("amgai_prototype_data", MODE_PRIVATE).edit()
+                            .putString("items", serialized.toString()).apply();
+                        if (lastInput != null) lastInput.setText("");
+                        renderLocalItems("");
+                        Toast.makeText(this, "أُضيف العنصر إلى بيانات التطبيق المستقل.", Toast.LENGTH_SHORT).show();
+                    } else if (normalized.contains("بحث") || normalized.contains("search")) {
+                        renderLocalItems(entered);
+                        Toast.makeText(this, "اكتمل البحث في البيانات المحلية.", Toast.LENGTH_SHORT).show();
+                    } else {
+                        String message = entered.isEmpty()
+                            ? "نموذج مستقل: تم تفعيل العنصر «" + label + "». وظيفته الأصلية غير مؤكدة."
+                            : "نموذج مستقل — " + label + ": " + entered;
+                        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                    }
+                }
+                private void renderLocalItems(String query) {
+                    if (localItems == null) return;
+                    localItems.removeAllViews();
+                    int shown = 0;
+                    for (String value : savedItems) {
+                        if (!query.isEmpty() && !value.toLowerCase(java.util.Locale.ROOT)
+                            .contains(query.toLowerCase(java.util.Locale.ROOT))) continue;
+                        TextView row = new TextView(this);
+                        row.setText("• " + value);
+                        row.setTextColor(Color.WHITE);
+                        row.setPadding(0, 8, 0, 8);
+                        localItems.addView(row);
+                        shown++;
+                    }
+                    if (shown == 0) {
+                        TextView empty = new TextView(this);
+                        empty.setText(query.isEmpty() ? "لا توجد عناصر محفوظة بعد." : "لا توجد نتائج مطابقة.");
+                        empty.setTextColor(Color.LTGRAY);
+                        localItems.addView(empty);
+                    }
                 }
                 private int findScreen(String id) {
                     for (int i=0; i<screens.length; i++) if (screens[i].id.equals(id)) return i;
