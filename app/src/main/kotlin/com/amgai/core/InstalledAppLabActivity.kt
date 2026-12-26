@@ -14,6 +14,10 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.amgai.devengine.AutonomousDevEngine
+import com.amgai.devengine.FunctionalAppSpec
+import com.amgai.devengine.FunctionalScreenSpec
+import com.amgai.devengine.FunctionalTransitionSpec
+import com.amgai.devengine.FunctionalPrototypeGenerator
 import com.amgai.devengine.CapabilityProposalState
 import com.amgai.gamecore.RecognizedText
 import java.io.File
@@ -26,6 +30,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
@@ -157,6 +162,64 @@ class InstalledAppLabActivity : AppCompatActivity() {
                     } else {
                         val map = runCatching { JSONObject(mapFile.readText()) }.getOrNull()
                         status.text = "أُنشئ وصف وظيفي مبدئي: ${map?.optJSONArray("screens")?.length() ?: 0} شاشة و${map?.optJSONArray("observedTransitions")?.length() ?: 0} انتقال. الاستنتاجات احتمالية ومحفوظة محلياً."
+                    }
+                }
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        actions.addView(Button(this).apply {
+            text = "إنشاء تطبيق مستقل"
+            setOnClickListener {
+                val target = selectedPackage
+                if (target == null) {
+                    status.text = "اختر تطبيقاً أولاً."
+                } else {
+                    status.text = "يجري تجهيز نموذج مستقل من الوصف الوظيفي المحفوظ..."
+                    labScope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val mapFile = VisibleUiFunctionalMap.build(filesDir, target)
+                                    ?: error("أنشئ الوصف الوظيفي أولاً بعد جمع ملاحظات مرئية.")
+                                val map = JSONObject(mapFile.readText())
+                                val screenArray = map.optJSONArray("screens") ?: error("لا توجد شاشات في الوصف.")
+                                val screens = (0 until screenArray.length()).mapNotNull { index ->
+                                    val item = screenArray.optJSONObject(index) ?: return@mapNotNull null
+                                    val labels = item.optJSONArray("visibleLabels") ?: org.json.JSONArray()
+                                    FunctionalScreenSpec(
+                                        id = item.optString("signature"),
+                                        title = item.optString("possiblePurpose").ifBlank { "شاشة مستنتجة" },
+                                        possiblePurpose = item.optString("possiblePurpose").ifBlank { "وظيفة غير محددة" },
+                                        visibleLabels = (0 until labels.length()).map { labels.optString(it) }.filter { it.isNotBlank() }
+                                    )
+                                }
+                                val edgeArray = map.optJSONArray("observedTransitions") ?: org.json.JSONArray()
+                                val transitions = (0 until edgeArray.length()).mapNotNull { index ->
+                                    val item = edgeArray.optJSONObject(index) ?: return@mapNotNull null
+                                    FunctionalTransitionSpec(
+                                        fromScreenId = item.optString("from"),
+                                        toScreenId = item.optString("to"),
+                                        observations = item.optInt("observations", 1)
+                                    )
+                                }
+                                val safeSuffix = Integer.toHexString(target.hashCode())
+                                val projectName = "Rebuilt_$safeSuffix"
+                                val packageName = "com.amgai.rebuilt.app$safeSuffix"
+                                val workspace = File(filesDir, "app-lab/workspace")
+                                val engine = AutonomousDevEngine(workspace)
+                                val spec = FunctionalAppSpec(
+                                    projectName = projectName,
+                                    packageName = packageName,
+                                    appTitle = "نموذج مستقل",
+                                    screens = screens,
+                                    transitions = transitions
+                                )
+                                val generated = FunctionalPrototypeGenerator(engine).generate(spec)
+                                generated.rootDir.absolutePath
+                            }
+                        }
+                        status.text = result.fold(
+                            onSuccess = { "تم إنشاء نموذج مستقل داخل مساحة عمل AMGAI: $it. هذا نموذج أولي قابل للتطوير وليس نسخة مطابقة للتطبيق الأصلي." },
+                            onFailure = { "تعذر إنشاء النموذج المستقل: ${it.message ?: "خطأ غير معروف"}" }
+                        )
                     }
                 }
             }
