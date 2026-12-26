@@ -1,5 +1,6 @@
 package com.amgai.gamecore
 
+import com.amgai.aicore.ActionType
 import java.util.Locale
 
 enum class GenshinKnowledgeDomain {
@@ -76,6 +77,7 @@ class GenshinKnowledgeBase(initialEntries: Collection<GenshinKnowledgeEntry> = e
         summary: String,
         tags: Collection<String>,
         frameSignature: Long,
+        action: ActionType,
         measuredReward: Double,
         confidence: Double
     ): GenshinKnowledgeEntry? {
@@ -87,11 +89,12 @@ class GenshinKnowledgeBase(initialEntries: Collection<GenshinKnowledgeEntry> = e
 
         val cleanTitle = title.trim()
         val cleanSummary = summary.trim()
-        val cleanTags = tags.map { it.trim().lowercase(Locale.ROOT).take(64) }
+        val cleanTags = (tags.map { it.trim().lowercase(Locale.ROOT).take(64) } +
+            "action:${action.name.lowercase(Locale.ROOT)}")
             .filter { it.isNotBlank() }.distinct().take(16).toSet()
         val id = "observed_" + cleanTitle.lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9]+"), "_").trim('_').take(72)
-            .ifBlank { "scene" }
+            .replace(Regex("[^a-z0-9]+"), "_").trim('_').take(64)
+            .ifBlank { "scene" } + "_" + action.name.lowercase(Locale.ROOT)
         val candidate = pending.getOrPut(id) {
             PendingObservation(domain, cleanTitle, cleanSummary, cleanTags)
         }
@@ -148,6 +151,37 @@ class GenshinKnowledgeBase(initialEntries: Collection<GenshinKnowledgeEntry> = e
             .take(limit.coerceIn(1, 50))
             .map { it.second }
             .toList()
+    }
+
+    /**
+     * Convert measured, repeated Genshin outcomes into a small soft policy prior.
+     * It never masks an action and only uses observations explicitly tagged with
+     * the action that was dispatched in the game.
+     */
+    @Synchronized
+    fun actionBias(domain: GenshinKnowledgeDomain): FloatArray {
+        val totals = linkedMapOf<ActionType, Pair<Double, Double>>()
+        entries.values.asSequence()
+            .filter { it.domain == domain && it.observationCount >= 2L }
+            .forEach { entry ->
+                val actionName = entry.tags.firstOrNull { it.startsWith("action:") }
+                    ?.removePrefix("action:")?.uppercase(Locale.ROOT) ?: return@forEach
+                val action = runCatching { ActionType.valueOf(actionName) }.getOrNull()
+                    ?: return@forEach
+                val mean = entry.measuredOutcomeSum / entry.observationCount.toDouble()
+                if (!mean.isFinite()) return@forEach
+                val previous = totals[action] ?: (0.0 to 0.0)
+                totals[action] = (previous.first + mean * entry.confidence) to
+                    (previous.second + entry.confidence)
+            }
+        val bias = FloatArray(ActionType.COUNT)
+        totals.forEach { (action, value) ->
+            if (value.second > 0.0) {
+                bias[action.index] = ((value.first / value.second) * 0.08)
+                    .coerceIn(-0.12, 0.12).toFloat()
+            }
+        }
+        return bias
     }
 
     @Synchronized
