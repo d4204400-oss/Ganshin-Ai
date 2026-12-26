@@ -128,6 +128,7 @@ class FunctionalPrototypeGenerator(private val engine: AutonomousDevEngine) {
                     showScreen(0);
                 }
                 private void showScreen(int index) {
+                    lastInput = null;
                     Screen screen = screens[index];
                     ScrollView scroll = new ScrollView(this);
                     LinearLayout page = new LinearLayout(this);
