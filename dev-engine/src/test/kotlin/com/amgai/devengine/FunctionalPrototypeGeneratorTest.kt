@@ -15,7 +15,7 @@ class FunctionalPrototypeGeneratorTest {
             packageName = "com.amgai.rebuilt.catalog",
             appTitle = "تطبيق مستقل",
             screens = listOf(
-                FunctionalScreenSpec("a".repeat(64), "الرئيسية", "موجز المحتوى", listOf("بحث", "عناصر"), listOf(FunctionalControlSpec("BUTTON", "بحث"), FunctionalControlSpec("INPUT_FIELD", "Search..."), FunctionalControlSpec("INPUT_FIELD", "اسم العنصر"), FunctionalControlSpec("CHECKBOX", "تذكرني"))),
+                FunctionalScreenSpec("a".repeat(64), "الرئيسية", "موجز المحتوى", listOf("بحث", "عناصر"), listOf(FunctionalControlSpec("BUTTON", "بحث"), FunctionalControlSpec("INPUT_FIELD", "Search..."), FunctionalControlSpec("INPUT_FIELD", "اسم العنصر"), FunctionalControlSpec("CHECKBOX", "تذكرني"), FunctionalControlSpec("SWITCH", "Enable notifications"))),
                 FunctionalScreenSpec("b".repeat(64), "الإعدادات", "التفضيلات", listOf("اللغة"))
             ),
             transitions = listOf(
@@ -43,6 +43,10 @@ class FunctionalPrototypeGeneratorTest {
         assertTrue(source.contains("checkBoxes.add(checkBox)"))
         assertTrue(source.contains("checkBox.isChecked()"))
         assertTrue(source.contains("checkBox.setChecked(false)"))
+        assertTrue(source.contains("new Switch(this)"))
+        assertTrue(source.contains("switches.add(toggle)"))
+        assertTrue(source.contains("switches.clear()"))
+        assertTrue(source.contains("toggle.isChecked()"))
         assertTrue(source.contains("private String readInputValues()"))
         assertTrue(source.contains("for (android.widget.EditText field : inputFields) field.setText(\"\");"))
         assertTrue(source.contains("field.getText().toString().trim()"))
