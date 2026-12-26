@@ -79,6 +79,25 @@ class GeneratedAppCatalogTest {
     }
 
     @Test
+    fun recordsVersionChangesAndRestoresPreviousMetadata() {
+        val workspace = Files.createTempDirectory("amgai-catalog-history").toFile()
+        try {
+            val project = project(workspace)
+            val catalog = GeneratedAppCatalog(workspace)
+            catalog.register(project, "com.example.history", "History", now = 100L)
+            val first = catalog.versionHistory("com.example.history").single()
+            val next = GeneratedAppVersionManager.incrementPatch(project)
+            catalog.register(project, "com.example.history", "History", next, now = 200L)
+            val history = catalog.versionHistory("com.example.history")
+            assertEquals(listOf("1.0", "1.1"), history.map { it.versionName })
+            val restored = catalog.restoreVersion("com.example.history", first, now = 300L)
+            assertEquals(1, restored.versionCode)
+            assertEquals("1.0", GeneratedAppVersionManager.read(project).versionName)
+            assertEquals(listOf("1.0", "1.1", "1.0"), catalog.versionHistory("com.example.history").map { it.versionName })
+        } finally { workspace.deleteRecursively() }
+    }
+
+    @Test
     fun rejectsProjectOutsideWorkspace() {
         val workspace = Files.createTempDirectory("amgai-catalog-boundary").toFile()
         val outside = Files.createTempDirectory("amgai-outside").toFile()
