@@ -15,6 +15,14 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
@@ -29,6 +37,10 @@ class InstalledAppLabActivity : AppCompatActivity() {
     private lateinit var list: LinearLayout
     private lateinit var status: TextView
     private var selectedPackage: String? = null
+    private lateinit var visualText: TextView
+    private val labScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var visualAnalysisJob: Job? = null
+    private var lastAnalyzedFrameTimestampMs: Long = 0L
 
     private val captureRequest = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -39,6 +51,7 @@ class InstalledAppLabActivity : AppCompatActivity() {
                 putExtra(ScreenCaptureService.EXTRA_DATA_INTENT, result.data)
             }
             ContextCompat.startForegroundService(this, service)
+            startVisualTextAnalysis()
             val target = selectedPackage
             val launch = target?.let { packageManager.getLaunchIntentForPackage(it) }
             if (launch != null) {
@@ -78,6 +91,13 @@ class InstalledAppLabActivity : AppCompatActivity() {
             setTextColor(0xFF38BDF8.toInt())
         }
         root.addView(status)
+        visualText = TextView(this).apply {
+            text = "تحليل النص المرئي: بانتظار موافقة التقاط الشاشة."
+            textSize = 13f
+            setTextColor(0xFFE2E8F0.toInt())
+            setPadding(0, 12, 0, 12)
+        }
+        root.addView(visualText)
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(Button(this).apply {
             text = "تحديث القائمة"
@@ -97,6 +117,7 @@ class InstalledAppLabActivity : AppCompatActivity() {
         actions.addView(Button(this).apply {
             text = "إيقاف الرصد"
             setOnClickListener {
+                stopVisualTextAnalysis()
                 ScreenCaptureService.stop(this@InstalledAppLabActivity)
                 status.text = "تم طلب إيقاف التقاط الشاشة."
             }
@@ -108,6 +129,54 @@ class InstalledAppLabActivity : AppCompatActivity() {
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         loadApps()
+    }
+
+    private fun startVisualTextAnalysis() {
+        visualAnalysisJob?.cancel()
+        lastAnalyzedFrameTimestampMs = 0L
+        visualText.text = "تحليل النص المرئي: يعمل محلياً بعد موافقتك؛ لا تُحفظ لقطات الشاشة أو النصوص المستخرجة."
+        visualAnalysisJob = labScope.launch {
+            while (isActive) {
+                val frame = ScreenCaptureService.latestFrame
+                val timestamp = ScreenCaptureService.latestFrameTimestampMs
+                if (frame != null && timestamp > lastAnalyzedFrameTimestampMs &&
+                    ScreenCaptureService.latestFrameAgeMs() <= 2500L
+                ) {
+                    lastAnalyzedFrameTimestampMs = timestamp
+                    runCatching { OnDeviceTextRecognizer.recognize(frame) }
+                        .onSuccess { lines ->
+                            if (isActive) {
+                                val readable = lines.map { it.text.trim() }
+                                    .filter { it.isNotEmpty() }
+                                    .distinct()
+                                    .take(18)
+                                visualText.text = if (readable.isEmpty()) {
+                                    "وصل إطار مرئي، لكن لم يُكتشف نص واضح. محرك OCR المضمّن الحالي يدعم النص اللاتيني."
+                                } else {
+                                    "النص المرئي المكتشف (OCR لاتيني، عرض مؤقت فقط):\n" +
+                                        readable.joinToString("\n")
+                                }
+                            }
+                        }
+                        .onFailure {
+                            if (isActive) visualText.text = "تعذر تحليل النص من الإطار الحالي: " + (it.message ?: "خطأ غير معروف")
+                        }
+                }
+                delay(500L)
+            }
+        }
+    }
+
+    private fun stopVisualTextAnalysis() {
+        visualAnalysisJob?.cancel()
+        visualAnalysisJob = null
+        visualText.text = "توقف تحليل النص المرئي."
+    }
+
+    override fun onDestroy() {
+        stopVisualTextAnalysis()
+        labScope.cancel()
+        super.onDestroy()
     }
 
     @Suppress("DEPRECATION")
