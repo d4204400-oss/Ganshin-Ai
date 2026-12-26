@@ -190,7 +190,7 @@ class InstalledAppLabActivity : AppCompatActivity() {
                                         val control = controlArray.optJSONObject(controlIndex) ?: return@mapNotNull null
                                         val kind = control.optString("kind")
                                         val label = control.optString("label").trim()
-                                        if (kind !in setOf("BUTTON", "NAVIGATION") || label.isBlank()) null
+                                        if (kind !in setOf("BUTTON", "NAVIGATION", "INPUT_FIELD") || label.isBlank()) null
                                         else FunctionalControlSpec(kind = kind, label = label)
                                     }.take(20)
                                     FunctionalScreenSpec(
