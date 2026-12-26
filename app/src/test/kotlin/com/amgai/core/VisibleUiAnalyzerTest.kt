@@ -49,6 +49,19 @@ class VisibleUiAnalyzerTest {
     }
 
     @Test
+    fun recognizesExpandedEnglishAndArabicInputPlaceholders() {
+        val labels = listOf("Search apps", "Enter your query", "Type a message", "ابحث عن التطبيقات", "اكتب للبحث")
+        val snapshot = VisibleUiAnalyzer.analyze(
+            packageId = "example.app",
+            frameWidth = 1000,
+            frameHeight = 2000,
+            recognized = labels.map { line(it) }
+        )
+        assertEquals(labels.size, snapshot.elements.size)
+        assertTrue(snapshot.elements.all { it.kind == VisibleElementKind.INPUT_FIELD })
+    }
+
+    @Test
     fun excludesLikelyPersonalAndDynamicValues() {
         val snapshot = VisibleUiAnalyzer.analyze(
             packageId = "example.app",
