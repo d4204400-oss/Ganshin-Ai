@@ -46,6 +46,10 @@ class FunctionalPrototypeGeneratorTest {
         assertTrue(source.contains("بيانات النموذج المحلي"))
         assertTrue(source.contains("serialized.append((char) 10)"))
         assertTrue(source.contains("item.replace(String.valueOf((char) 10), \" \")"))
+        assertTrue(source.contains('remove.setText("حذف")'))
+        assertTrue(source.contains("savedItems.remove(itemToRemove)"))
+        assertTrue(source.contains("persistSavedItems();"))
+        assertTrue(source.contains("private void persistSavedItems()"))
         assertFalse(source.contains("original.package"))
         workspace.deleteRecursively()
     }
