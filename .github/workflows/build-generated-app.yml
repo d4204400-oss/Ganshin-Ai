@@ -3,8 +3,8 @@ name: Build generated Android app
 on:
   workflow_dispatch:
     inputs:
-      project_path:
-        description: "Repository path to an exported standalone generated Android project"
+      archive_path:
+        description: "Repository path to the ZIP exported by AMGAI (inside generated-apps-archives/)"
         required: true
         type: string
       artifact_name:
@@ -24,19 +24,36 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Validate project path
+      - name: Safely unpack exported project
         id: project
         shell: bash
         env:
-          PROJECT_PATH: ${{ inputs.project_path }}
+          ARCHIVE_PATH: ${{ inputs.archive_path }}
         run: |
           set -euo pipefail
-          [[ "$PROJECT_PATH" =~ ^generated-apps/[A-Za-z0-9._/-]+$ ]] || { echo "Project must be inside generated-apps/ and use a simple path"; exit 1; }
-          [[ "$PROJECT_PATH" != *"/../"* && "$PROJECT_PATH" != */.. ]] || { echo "Path traversal is not allowed"; exit 1; }
-          test -f "$PROJECT_PATH/settings.gradle"
-          test -f "$PROJECT_PATH/build.gradle"
-          test -f "$PROJECT_PATH/app/build.gradle"
-          echo "path=$PROJECT_PATH" >> "$GITHUB_OUTPUT"
+          [[ "$ARCHIVE_PATH" =~ ^generated-apps-archives/[A-Za-z0-9._/-]+\.zip$ ]] || { echo "Archive must be a ZIP inside generated-apps-archives/"; exit 1; }
+          [[ "$ARCHIVE_PATH" != *"/../"* && "$ARCHIVE_PATH" != */.. ]] || { echo "Path traversal is not allowed"; exit 1; }
+          test -s "$ARCHIVE_PATH"
+          DEST="$RUNNER_TEMP/amgai-generated-project"
+          mkdir -p "$DEST"
+          python3 - "$ARCHIVE_PATH" "$DEST" <<'PY'
+          import os, pathlib, stat, sys, zipfile
+          archive, destination = sys.argv[1], pathlib.Path(sys.argv[2]).resolve()
+          with zipfile.ZipFile(archive) as zf:
+              for info in zf.infolist():
+                  name = pathlib.PurePosixPath(info.filename)
+                  mode = info.external_attr >> 16
+                  if name.is_absolute() or ".." in name.parts or stat.S_ISLNK(mode):
+                      raise SystemExit("Unsafe path or symlink in project archive")
+                  target = (destination / pathlib.Path(*name.parts)).resolve()
+                  if destination not in target.parents and target != destination:
+                      raise SystemExit("Archive entry escapes destination")
+              zf.extractall(destination)
+          PY
+          test -f "$DEST/settings.gradle"
+          test -f "$DEST/build.gradle"
+          test -f "$DEST/app/build.gradle"
+          echo "path=$DEST" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
