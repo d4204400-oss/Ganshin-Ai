@@ -41,6 +41,26 @@ class GeneratedAppCatalogTest {
     }
 
     @Test
+    fun keepsDistinctPackagesWithCollidingLegacyHashes() {
+        val workspace = Files.createTempDirectory("amgai-catalog-hash-collision").toFile()
+        try {
+            val first = project(workspace).apply { name }
+            val second = File(workspace, "GeneratedOther").apply { mkdirs() }
+            File(second, "settings.gradle").writeText("rootProject.name='other'")
+            File(second, "app/build.gradle").apply {
+                parentFile.mkdirs()
+                writeText("android { defaultConfig { versionCode 1; versionName '1.0' } }")
+            }
+            val catalog = GeneratedAppCatalog(workspace)
+            catalog.register(first, "com.example.Aa", "First")
+            catalog.register(second, "com.example.BB", "Second")
+            assertEquals(2, catalog.all().size)
+            assertEquals("First", catalog.find("com.example.Aa")?.appTitle)
+            assertEquals("Second", catalog.find("com.example.BB")?.appTitle)
+        } finally { workspace.deleteRecursively() }
+    }
+
+    @Test
     fun rejectsProjectOutsideWorkspace() {
         val workspace = Files.createTempDirectory("amgai-catalog-boundary").toFile()
         val outside = Files.createTempDirectory("amgai-outside").toFile()
