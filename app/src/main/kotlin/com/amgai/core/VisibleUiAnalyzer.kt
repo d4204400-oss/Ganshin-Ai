@@ -116,8 +116,8 @@ object VisibleUiAnalyzer {
     )
     private val selectHints = setOf("select...", "choose...", "select an option", "choose an option", "اختر...", "اختر خياراً", "اختر خيارا", "حدد خياراً", "حدد خيارا")
     private val selectHintPatterns = listOf(
-        Regex("""^(?:select|choose)\\s+(?:a|an|your)?\\s*(?:option|category|country|language|item)[.…]*$"""),
-        Regex("""^(?:اختر|حدد)\\s+(?:ال)?(?:خيار|فئة|دولة|لغة|عنصر)(?:اً|ا)?[.…]*$""")
+        Regex("""^(?:select|choose)\s+(?:a|an|your)?\s*(?:option|category|country|language|item)[.…]*$"""),
+        Regex("""^(?:اختر|حدد)\s+(?:ال)?(?:خيار|فئة|دولة|لغة|عنصر)(?:اً|ا)?[.…]*$""")
     )
     private val navigationWords = setOf(
         "home", "profile", "menu", "more", "discover", "library",
