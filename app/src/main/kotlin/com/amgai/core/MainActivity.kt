@@ -199,7 +199,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(8), 0, dp(8))
         }
         val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val labels = listOf("الرئيسية واللعب", "التطور والذاكرة", "التطوير وAPK", "تعديل تجريبي", "الصوت والمحادثة", "التشخيص", "الحساب والمزامنة")
+        val labels = listOf("الرئيسية واللعب", "التطور والذاكرة", "التطوير وAPK", "تعديل تجريبي", "الصوت والمحادثة", "التشخيص", "الحساب والمزامنة", "مختبر التطبيقات")
         labels.forEachIndexed { idx, label ->
             val b = Button(this).apply {
                 text = label
@@ -209,6 +209,10 @@ class MainActivity : AppCompatActivity() {
                 background = roundedBg(if (idx == currentTab) "#0284C7" else "#1B2842", 16)
                 setPadding(dp(12), dp(6), dp(12), dp(6))
                 setOnClickListener {
+                    if (idx == 7) {
+                        startActivity(Intent(this@MainActivity, InstalledAppLabActivity::class.java))
+                        return@setOnClickListener
+                    }
                     currentTab = idx
                     for (i in 0 until tabRow.childCount) {
                         (tabRow.getChildAt(i) as? Button)?.background =
