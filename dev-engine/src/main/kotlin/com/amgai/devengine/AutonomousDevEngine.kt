@@ -140,10 +140,22 @@ class AutonomousDevEngine(
             val reasons = analysis.issues.filter { it.severity == "SECURITY" }.joinToString("; ") { it.message }
             return false to "رُفضت الكتابة أمنياً: $reasons"
         }
-        if (target.exists()) createBackup(target)
+        if (target.exists()) {
+            val backup = runCatching { createBackup(target) }.getOrNull()
+            if (backup == null) {
+                return false to "رُفضت الكتابة: تعذر إنشاء نسخة احتياطية آمنة قبل استبدال الملف."
+            }
+        }
         target.parentFile?.mkdirs()
-        target.writeText(content)
-        return true to "تم حفظ ${target.name} بنجاح (مع نسخة احتياطية عند التعديل)."
+        if (!workspacePermissions.isInsideWorkspace(target)) {
+            return false to "رُفضت الكتابة: تغيّر مسار الملف خارج مساحة عمل AMGAI."
+        }
+        return runCatching {
+            target.writeText(content)
+            true to "تم حفظ ${target.name} بنجاح (مع نسخة احتياطية عند التعديل)."
+        }.getOrElse {
+            false to "تعذرت كتابة الملف: ${it.message ?: "خطأ غير معروف"}"
+        }
     }
 
     fun analyzeCode(code: String, language: CodeLanguage): CodeAnalysisReport {
