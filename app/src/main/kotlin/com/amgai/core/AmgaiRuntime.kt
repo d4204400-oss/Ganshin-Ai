@@ -621,6 +621,9 @@ object AmgaiRuntime {
             }
             override fun isBusy(): Boolean = GameAccessibilityService.isBusyWithWatchdog()
             override fun dispatch(action: ActionType, binding: ControlBinding, continuousAction: FloatArray): Boolean {
+                // Recheck immediately before Accessibility dispatch: the foreground app
+                // can change while the policy is analyzing a frame and selecting an action.
+                if (!isTargetGameForeground()) return false
                 return GameAccessibilityService.instance?.dispatchAction(action, binding, continuousAction) ?: false
             }
         }
