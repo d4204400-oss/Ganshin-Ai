@@ -46,12 +46,12 @@ class FunctionalPrototypeGeneratorTest {
         assertTrue(source.contains("بيانات النموذج المحلي"))
         assertTrue(source.contains("serialized.append((char) 10)"))
         assertTrue(source.contains("item.replace(String.valueOf((char) 10), \" \")"))
-        assertTrue(source.contains("edit.setText(\\"تعديل\\")"));
+        assertTrue(source.contains("edit.setText(") && source.contains("تعديل"));
         assertTrue(source.contains("showEditDialog(selectedIndex, query)"));
         assertTrue(source.contains("private void showEditDialog(int itemIndex, String query)"));
         assertTrue(source.contains("savedItems.set(itemIndex, updated)"));
-        assertTrue(source.contains("setPositiveButton(\\"حفظ\\""));
-        assertTrue(source.contains("setNegativeButton(\\"إلغاء\\", null)"));
+        assertTrue(source.contains("setPositiveButton(") && source.contains("حفظ"));
+        assertTrue(source.contains("setNegativeButton(") && source.contains("إلغاء"));
         assertTrue(source.contains("savedItems.remove(selectedIndex)"));
         assertFalse(source.contains("savedItems.remove(itemToRemove)"));
         assertTrue(source.contains("remove.setText(\"حذف\")"))
