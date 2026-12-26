@@ -5,6 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.nio.file.Files
+import java.time.Instant
 
 class CapabilityEvolutionAuditTest {
     @Test
@@ -18,7 +19,10 @@ class CapabilityEvolutionAuditTest {
                 "Export a generated workspace report",
                 CapabilityScope.WORKSPACE_INTERNAL
             )
-            manager.activate("workspace.audit.export", implementationTestsPassed = true)
+            manager.activate(
+                "workspace.audit.export",
+                CapabilityValidationReport("unit-test-runner", Instant.now().toString(), 2, 0, true)
+            )
             val disabled = manager.disable(
                 "workspace.audit.export",
                 reason = "Disabled after regression review",
