@@ -41,4 +41,23 @@ class AutonomousDevEngineCapabilityGateTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun existingFileIsNotReplacedWhenBackupCreationIsDenied() {
+        val root = Files.createTempDirectory("amgai-backup-required").toFile()
+        try {
+            val engine = AutonomousDevEngine(root)
+            val target = java.io.File(root, "generated/Existing.kt")
+            target.parentFile.mkdirs()
+            target.writeText("class Original")
+            engine.workspacePermissions.revoke(WorkspaceCapability.CREATE)
+
+            val result = engine.writeFileSafely(target, "class Replacement", CodeLanguage.KOTLIN)
+
+            assertFalse(result.first)
+            assertTrue(target.readText() == "class Original")
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
